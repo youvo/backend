@@ -2,7 +2,7 @@
 
 namespace Drupal\Tests\lettermint\Unit;
 
-use Drupal\lettermint\LinkMatcher;
+use Drupal\lettermint\Services\LinkMatcher;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;

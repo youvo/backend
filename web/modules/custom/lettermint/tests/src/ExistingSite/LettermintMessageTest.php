@@ -123,7 +123,7 @@ class LettermintMessageTest extends ExistingSiteBase {
     $untracked->save();
     $this->markEntityForCleanup($untracked);
 
-    /** @var \Drupal\lettermint\TrackingPolicy $policy */
+    /** @var \Drupal\lettermint\Services\TrackingPolicy $policy */
     $policy = \Drupal::service('lettermint.tracking_policy');
 
     $message = LettermintMessage::create([

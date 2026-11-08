@@ -6,7 +6,7 @@ use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintMessageLink;
 use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
-use Drupal\lettermint\LinkMatcher;
+use Drupal\lettermint\Services\LinkMatcher;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
