@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\lettermint\Traits;
 
+use Drupal\Component\Serialization\Json;
 use Drupal\Core\Site\Settings;
 use Drupal\Tests\youvo\Traits\RequestTrait;
 use PHPUnit\Framework\Attributes\After;
@@ -63,7 +64,7 @@ trait LettermintWebhookTrait {
    *   Headers that replace the signed ones; NULL removes a header.
    */
   protected function postWebhook(array $envelope, ?string $secret = NULL, ?int $signedAt = NULL, array $headers = []): Response {
-    $body = (string) json_encode($envelope);
+    $body = Json::encode($envelope);
     $signed_at = $signedAt ?? time();
     $secret ??= (string) (Settings::get('lettermint', [])['webhook_secret'] ?? '');
     $headers += [

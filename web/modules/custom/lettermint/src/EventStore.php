@@ -3,6 +3,7 @@
 namespace Drupal\lettermint;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Serialization\Json;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\IntegrityConstraintViolationException;
 use Drupal\Core\Entity\EntityStorageException;
@@ -105,7 +106,7 @@ class EventStore {
       'device_type' => $this->string($data['device_type'] ?? NULL, 64),
       'client_name' => $this->string($data['client_name'] ?? NULL, 64),
       'user_agent' => $this->string($data['user_agent'] ?? NULL),
-      'payload' => json_encode($envelope),
+      'payload' => Json::encode($envelope),
       'processed' => FALSE,
     ];
   }

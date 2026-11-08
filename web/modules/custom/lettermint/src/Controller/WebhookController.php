@@ -7,7 +7,7 @@ use Drupal\Core\Queue\QueueFactory;
 use Drupal\Core\Utility\Error;
 use Drupal\lettermint\EventStore;
 use Drupal\lettermint\LettermintClientFactory;
-use Drupal\lettermint\WebhookListening;
+use Drupal\lettermint\WebhookConfig;
 use Lettermint\Exceptions\WebhookVerificationException;
 use Lettermint\Webhook;
 use Psr\Log\LoggerInterface;
@@ -42,7 +42,7 @@ class WebhookController implements ContainerInjectionInterface {
   public function __construct(
     protected LettermintClientFactory $clientFactory,
     protected EventStore $eventStore,
-    protected WebhookListening $listening,
+    protected WebhookConfig $webhookConfig,
     protected QueueFactory $queueFactory,
     protected LoggerInterface $logger,
   ) {}
@@ -54,7 +54,7 @@ class WebhookController implements ContainerInjectionInterface {
     return new static(
       $container->get('lettermint.client_factory'),
       $container->get('lettermint.event_store'),
-      $container->get('lettermint.webhook_listening'),
+      $container->get('lettermint.webhook_config'),
       $container->get('queue'),
       $container->get('logger.channel.lettermint'),
     );
@@ -85,8 +85,8 @@ class WebhookController implements ContainerInjectionInterface {
       if ($payload->event === 'webhook.test') {
         return new Response('', 200);
       }
-      if (!$this->listening->accepts($payload->event)) {
-        return new Response('', 204);
+      if (!$this->webhookConfig->accepts($payload->event)) {
+        return new Response('', 200);
       }
       $event = $this->eventStore->storeOnce($payload->toArray());
       if ($event !== NULL) {
@@ -104,7 +104,7 @@ class WebhookController implements ContainerInjectionInterface {
       return new Response('', 500);
     }
 
-    return new Response('', 204);
+    return new Response('', 200);
   }
 
 }

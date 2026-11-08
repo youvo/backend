@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint\Entity;
 
+use Drupal\Component\Serialization\Json;
 use Drupal\Core\Entity\Attribute\ContentEntityType;
 use Drupal\Core\Entity\ContentEntityBase;
 use Drupal\Core\Entity\EntityTypeInterface;
@@ -52,7 +53,7 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
    * Gets the decoded webhook envelope.
    */
   public function getPayload(): array {
-    $payload = json_decode((string) $this->get('payload')->value, TRUE);
+    $payload = Json::decode((string) $this->get('payload')->value);
     return is_array($payload) ? $payload : [];
   }
 

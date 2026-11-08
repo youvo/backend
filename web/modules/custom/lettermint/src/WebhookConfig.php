@@ -5,9 +5,9 @@ namespace Drupal\lettermint;
 use Drupal\Core\Config\ConfigFactoryInterface;
 
 /**
- * Decides which webhook events the site stores and processes.
+ * Reads which webhook events the site stores and processes.
  */
-class WebhookListening {
+class WebhookConfig {
 
   public function __construct(
     protected ConfigFactoryInterface $configFactory,

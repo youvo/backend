@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\lettermint\ExistingSite;
 
+use Drupal\Component\Serialization\Json;
 use Drupal\lettermint\EventStore;
 use Drupal\Tests\lettermint\Traits\LettermintWebhookTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -62,7 +63,7 @@ class WebhookControllerTest extends ExistingSiteBase {
   public function testValidDeliveryIsStoredAndQueued(): void {
 
     $envelope = $this->trackedEnvelope('message.delivered');
-    $this->assertSame(204, $this->postWebhook($envelope)->getStatusCode());
+    $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
 
     $row_ids = $this->rowIds($envelope['id']);
     $this->assertCount(1, $row_ids);
@@ -77,8 +78,8 @@ class WebhookControllerTest extends ExistingSiteBase {
   public function testDuplicateIsAcknowledged(): void {
 
     $envelope = $this->trackedEnvelope('message.delivered');
-    $this->assertSame(204, $this->postWebhook($envelope)->getStatusCode());
-    $this->assertSame(204, $this->postWebhook($envelope)->getStatusCode());
+    $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
+    $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
 
     $row_ids = $this->rowIds($envelope['id']);
     $this->assertCount(1, $row_ids);
@@ -107,7 +108,7 @@ class WebhookControllerTest extends ExistingSiteBase {
     // changed.
     $envelope = $this->trackedEnvelope('message.delivered');
     $signed_at = time();
-    $signature = $this->signWebhook((string) json_encode($envelope), static::SECRET, $signed_at);
+    $signature = $this->signWebhook(Json::encode($envelope), static::SECRET, $signed_at);
     $envelope['id'] = substr($envelope['id'], 0, -1) . (str_ends_with($envelope['id'], 'x') ? 'y' : 'x');
     $this->eventIds[] = $envelope['id'];
     $response = $this->postWebhook($envelope, signedAt: $signed_at, headers: ['X-Lettermint-Signature' => $signature]);
@@ -144,12 +145,12 @@ class WebhookControllerTest extends ExistingSiteBase {
     try {
       $config->set('webhook.events', array_values(array_diff($events, ['message.opened'])))->save();
       $envelope = $this->trackedEnvelope('message.opened');
-      $this->assertSame(204, $this->postWebhook($envelope)->getStatusCode());
+      $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
       $this->assertSame([], $this->rowIds($envelope['id']));
 
       $config->set('webhook.events', $events)->set('webhook.enabled', FALSE)->save();
       $envelope = $this->trackedEnvelope('message.delivered');
-      $this->assertSame(204, $this->postWebhook($envelope)->getStatusCode());
+      $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
       $this->assertSame([], $this->rowIds($envelope['id']));
     }
     finally {
@@ -196,7 +197,7 @@ class WebhookControllerTest extends ExistingSiteBase {
     try {
       $envelope = $this->trackedEnvelope('message.delivered');
       $response = $this->postWebhook($envelope, headers: ['User-Agent' => NULL]);
-      $this->assertSame(204, $response->getStatusCode());
+      $this->assertSame(200, $response->getStatusCode());
       $this->assertCount(1, $this->rowIds($envelope['id']));
     }
     finally {
