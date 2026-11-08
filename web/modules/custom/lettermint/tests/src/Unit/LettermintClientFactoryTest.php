@@ -1,0 +1,71 @@
+<?php
+
+namespace Drupal\Tests\lettermint\Unit;
+
+use Drupal\Core\Site\Settings;
+use Drupal\lettermint\LettermintClientFactory;
+use Drupal\Tests\UnitTestCase;
+use Lettermint\Lettermint;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+
+/**
+ * Tests the Lettermint client factory.
+ */
+#[CoversClass(LettermintClientFactory::class)]
+#[Group('lettermint')]
+class LettermintClientFactoryTest extends UnitTestCase {
+
+  /**
+   * A valid dummy sending token.
+   */
+  protected const string SENDING_TOKEN = 'lm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+  /**
+   * Tests a factory without any settings.
+   */
+  public function testNoTokens(): void {
+    $factory = new LettermintClientFactory(new Settings([]));
+    $this->assertNull($factory->get());
+    $this->assertNull($factory->getSync());
+    $this->assertNull($factory->getWebhookSecret());
+    $this->assertSame([], $factory->getCheckRecipients());
+  }
+
+  /**
+   * Tests that a sending token builds a cached client.
+   */
+  public function testTokens(): void {
+    $factory = new LettermintClientFactory(new Settings([
+      'lettermint' => ['sending_token' => static::SENDING_TOKEN],
+    ]));
+    $client = $factory->get();
+    $this->assertInstanceOf(Lettermint::class, $client);
+    $this->assertSame($client, $factory->get());
+    $this->assertNull($factory->getSync());
+  }
+
+  /**
+   * Tests that empty values behave like unset values.
+   */
+  public function testEmptyValues(): void {
+    $keys = ['sending_token', 'team_token', 'sync_token', 'webhook_secret'];
+    foreach ([NULL, '', FALSE] as $empty) {
+      $factory = new LettermintClientFactory(new Settings([
+        'lettermint' => array_fill_keys($keys, $empty),
+      ]));
+      $this->assertNull($factory->get());
+      $this->assertNull($factory->getSync());
+      $this->assertNull($factory->getWebhookSecret());
+    }
+
+    $factory = new LettermintClientFactory(new Settings([
+      'lettermint' => [
+        'sending_token' => static::SENDING_TOKEN,
+        'team_token' => FALSE,
+      ],
+    ]));
+    $this->assertInstanceOf(Lettermint::class, $factory->get());
+  }
+
+}

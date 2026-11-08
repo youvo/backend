@@ -1,0 +1,20 @@
+lettermint.settings:
+  type: config_object
+  label: 'Lettermint settings'
+  mapping:
+    webhook:
+      type: mapping
+      label: 'Webhook'
+      mapping:
+        enabled:
+          type: boolean
+          label: 'Accept webhook requests'
+        processing:
+          type: boolean
+          label: 'Process webhook events'
+        events:
+          type: sequence
+          label: 'Subscribed events'
+          sequence:
+            type: string
+            label: 'Event'

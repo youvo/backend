@@ -107,6 +107,7 @@ packages:
     league/oauth2-server: 9.4.1
     league/uri: 7.10.0
     league/uri-interfaces: 7.10.0
+    lettermint/lettermint-php: 3.3.0
     lullabot/mink-selenium2-driver: v1.7.4
     lullabot/php-webdriver: v2.0.7
     marc-mabe/php-enum: v4.7.2
