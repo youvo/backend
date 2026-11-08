@@ -16,6 +16,7 @@ class LettermintRouteTest extends ExistingSiteBase {
    * Tests the route types and the single default route.
    */
   public function testDefaultRoute(): void {
+
     $outgoing = LettermintRoute::create([
       'id' => 'test-outgoing',
       'label' => 'Test outgoing',

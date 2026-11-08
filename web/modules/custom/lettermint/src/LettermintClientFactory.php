@@ -57,7 +57,7 @@ class LettermintClientFactory {
   }
 
   /**
-   * Gets the recipients that are checked before sending.
+   * Gets the recipients that check scenarios may send to.
    *
    * @return string[]
    *   The recipient addresses.

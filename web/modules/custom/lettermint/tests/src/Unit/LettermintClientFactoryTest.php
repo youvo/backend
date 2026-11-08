@@ -51,6 +51,7 @@ class LettermintClientFactoryTest extends UnitTestCase {
    * Tests that empty values behave like unset values.
    */
   public function testEmptyValues(): void {
+
     $keys = ['sending_token', 'team_token', 'sync_token', 'webhook_secret'];
     foreach ([NULL, '', FALSE] as $empty) {
       new Settings([

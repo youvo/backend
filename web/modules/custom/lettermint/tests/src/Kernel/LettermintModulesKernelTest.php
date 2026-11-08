@@ -25,6 +25,7 @@ class LettermintModulesKernelTest extends KernelTestBase {
    * Tests that the module installs alone.
    */
   public function testModulesInstallAlone(): void {
+
     $this->installConfig(['lettermint']);
     $events = $this->config('lettermint.settings')->get('webhook.events');
     $this->assertCount(13, $events);
