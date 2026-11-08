@@ -3,6 +3,7 @@
 namespace Drupal\Tests\lettermint\Kernel;
 
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\lettermint\Entity\LettermintRoute;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -27,6 +28,15 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $this->installConfig(['lettermint']);
     $events = $this->config('lettermint.settings')->get('webhook.events');
     $this->assertCount(13, $events);
+
+    $route = LettermintRoute::create([
+      'id' => 'outgoing',
+      'label' => 'Outgoing',
+      'route_type' => LettermintRoute::ROUTE_TYPE_TRANSACTIONAL,
+      'default' => TRUE,
+    ]);
+    $route->save();
+    $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());
   }
 
 }

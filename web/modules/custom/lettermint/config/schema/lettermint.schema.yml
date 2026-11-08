@@ -18,3 +18,30 @@ lettermint.settings:
           sequence:
             type: string
             label: 'Event'
+
+lettermint.lettermint_route.*:
+  type: config_entity
+  label: 'Lettermint route'
+  mapping:
+    id:
+      type: string
+      label: 'Slug'
+    label:
+      type: label
+      label: 'Label'
+    route_type:
+      type: string
+      label: 'Route type'
+      constraints:
+        Choice:
+          - transactional
+          - broadcast
+    track_opens:
+      type: boolean
+      label: 'Track opens'
+    track_clicks:
+      type: boolean
+      label: 'Track clicks'
+    default:
+      type: boolean
+      label: 'Default route'
