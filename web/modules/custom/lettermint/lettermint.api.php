@@ -19,14 +19,14 @@ use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
  * Runs at send time and again when engagement events arrive, so switching
  * tracking off here also drops engagement on messages already sent.
  *
- * @param bool $tracked
- *   Whether the message is tracked.
+ * @param array{opens: bool, clicks: bool} $tracking
+ *   Whether opens and clicks are tracked.
  * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
  *   The message.
  */
-function hook_lettermint_message_tracking_alter(bool &$tracked, LettermintMessageInterface $message): void {
+function hook_lettermint_message_tracking_alter(array &$tracking, LettermintMessageInterface $message): void {
   if ($message->getTag('topic') === 'security') {
-    $tracked = FALSE;
+    $tracking = ['opens' => FALSE, 'clicks' => FALSE];
   }
 }
 

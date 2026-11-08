@@ -70,9 +70,22 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   public function getDeliveryStatus(): ?string;
 
   /**
-   * Checks whether opens and clicks are tracked.
+   * Checks whether opens are tracked.
    */
-  public function isTracked(): bool;
+  public function tracksOpens(): bool;
+
+  /**
+   * Checks whether clicks are tracked.
+   */
+  public function tracksClicks(): bool;
+
+  /**
+   * Sets whether opens and clicks are tracked.
+   *
+   * @param array{opens: bool, clicks: bool} $tracking
+   *   The tracking settings, as the tracking policy returns them.
+   */
+  public function setTracking(array $tracking): static;
 
   /**
    * Checks whether this is a test send.

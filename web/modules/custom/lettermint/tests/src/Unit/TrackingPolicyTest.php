@@ -18,7 +18,7 @@ use PHPUnit\Framework\Attributes\Group;
 class TrackingPolicyTest extends UnitTestCase {
 
   /**
-   * Tests that the stored flag decides, and the alter hook can override it.
+   * Tests that the stored settings decide and the alter hook overrides them.
    */
   public function testStillTracked(): void {
 
@@ -28,25 +28,27 @@ class TrackingPolicyTest extends UnitTestCase {
     $entity_type_manager->expects($this->never())->method('getStorage');
 
     $tracked = $this->createMock(LettermintMessageInterface::class);
-    $tracked->method('isTracked')->willReturn(TRUE);
-    $untracked = $this->createMock(LettermintMessageInterface::class);
-    $untracked->method('isTracked')->willReturn(FALSE);
+    $tracked->method('tracksOpens')->willReturn(TRUE);
+    $tracked->method('tracksClicks')->willReturn(TRUE);
+    $opens_only = $this->createMock(LettermintMessageInterface::class);
+    $opens_only->method('tracksOpens')->willReturn(TRUE);
+    $opens_only->method('tracksClicks')->willReturn(FALSE);
 
     $module_handler = $this->createMock(ModuleHandlerInterface::class);
     $module_handler->expects($this->exactly(2))
       ->method('alter')
-      ->with('lettermint_message_tracking');
+      ->with('lettermint_message_tracking', $this->anything(), $this->isInstanceOf(LettermintMessageInterface::class));
     $policy = new TrackingPolicy($module_handler, $entity_type_manager);
-    $this->assertTrue($policy->stillTracked($tracked));
-    $this->assertFalse($policy->stillTracked($untracked));
+    $this->assertSame(['opens' => TRUE, 'clicks' => TRUE], $policy->stillTracked($tracked));
+    $this->assertSame(['opens' => TRUE, 'clicks' => FALSE], $policy->stillTracked($opens_only));
 
     $module_handler = $this->createMock(ModuleHandlerInterface::class);
     $module_handler->method('alter')
       ->willReturnCallback(function (string $type, &$data): void {
-        $data = FALSE;
+        $data['clicks'] = FALSE;
       });
     $policy = new TrackingPolicy($module_handler, $entity_type_manager);
-    $this->assertFalse($policy->stillTracked($tracked));
+    $this->assertSame(['opens' => TRUE, 'clicks' => FALSE], $policy->stillTracked($tracked));
   }
 
 }

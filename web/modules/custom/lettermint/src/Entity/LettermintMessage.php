@@ -109,10 +109,26 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
   }
 
   /**
-   * Checks whether opens and clicks are tracked.
+   * Checks whether opens are tracked.
    */
-  public function isTracked(): bool {
-    return (bool) $this->get('tracked')->value;
+  public function tracksOpens(): bool {
+    return (bool) $this->get('track_opens')->value;
+  }
+
+  /**
+   * Checks whether clicks are tracked.
+   */
+  public function tracksClicks(): bool {
+    return (bool) $this->get('track_clicks')->value;
+  }
+
+  /**
+   * Sets whether opens and clicks are tracked.
+   */
+  public function setTracking(array $tracking): static {
+    $this->set('track_opens', $tracking['opens']);
+    $this->set('track_clicks', $tracking['clicks']);
+    return $this;
   }
 
   /**
@@ -265,8 +281,12 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
     $fields['bounce_reason'] = BaseFieldDefinition::create('string_long')
       ->setLabel(new TranslatableMarkup('Bounce reason'));
 
-    $fields['tracked'] = BaseFieldDefinition::create('boolean')
-      ->setLabel(new TranslatableMarkup('Tracked'))
+    $fields['track_opens'] = BaseFieldDefinition::create('boolean')
+      ->setLabel(new TranslatableMarkup('Track opens'))
+      ->setDefaultValue(FALSE);
+
+    $fields['track_clicks'] = BaseFieldDefinition::create('boolean')
+      ->setLabel(new TranslatableMarkup('Track clicks'))
       ->setDefaultValue(FALSE);
 
     $fields['tags'] = BaseFieldDefinition::create('lettermint_tag')

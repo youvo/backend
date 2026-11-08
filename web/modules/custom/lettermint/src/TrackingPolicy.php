@@ -18,33 +18,39 @@ class TrackingPolicy {
   ) {}
 
   /**
-   * Decides at send time whether the message is tracked.
+   * Decides at send time whether opens and clicks of the message are tracked.
+   *
+   * @return array{opens: bool, clicks: bool}
+   *   The tracking settings.
    */
-  public function decide(LettermintMessageInterface $message): bool {
+  public function decide(LettermintMessageInterface $message): array {
 
-    $tracked = FALSE;
+    $tracking = ['opens' => FALSE, 'clicks' => FALSE];
     $route_id = $message->getRouteId();
     if ($route_id !== '') {
       $route = $this->entityTypeManager->getStorage('lettermint_route')->load($route_id);
       if ($route instanceof LettermintRouteInterface) {
-        $tracked = $route->tracksOpens() || $route->tracksClicks();
+        $tracking = ['opens' => $route->tracksOpens(), 'clicks' => $route->tracksClicks()];
       }
     }
 
-    $this->moduleHandler->alter('lettermint_message_tracking', $tracked, $message);
-    return $tracked;
+    $this->moduleHandler->alter('lettermint_message_tracking', $tracking, $message);
+    return $tracking;
   }
 
   /**
-   * Checks whether engagement on a sent message is still recorded.
+   * Checks whether opens and clicks of a sent message are still recorded.
    *
-   * Starts from the flag stored at send time, so a later change of the
-   * route's setting doesn't drop engagement on messages already sent.
+   * Starts from the settings stored at send time, so a later change of the
+   * route's settings doesn't drop engagement on messages already sent.
+   *
+   * @return array{opens: bool, clicks: bool}
+   *   The tracking settings.
    */
-  public function stillTracked(LettermintMessageInterface $message): bool {
-    $tracked = $message->isTracked();
-    $this->moduleHandler->alter('lettermint_message_tracking', $tracked, $message);
-    return $tracked;
+  public function stillTracked(LettermintMessageInterface $message): array {
+    $tracking = ['opens' => $message->tracksOpens(), 'clicks' => $message->tracksClicks()];
+    $this->moduleHandler->alter('lettermint_message_tracking', $tracking, $message);
+    return $tracking;
   }
 
 }

@@ -131,13 +131,17 @@ class LettermintMessageTest extends ExistingSiteBase {
       'route' => 'test-msg-tracked',
     ]);
     $this->assertSame('test-msg-tracked', $message->getRoute()?->id());
-    $this->assertTrue($policy->decide($message));
+    $tracking = $policy->decide($message);
+    $this->assertSame(['opens' => TRUE, 'clicks' => FALSE], $tracking);
+    $message->setTracking($tracking);
+    $this->assertTrue($message->tracksOpens());
+    $this->assertFalse($message->tracksClicks());
 
     $message = LettermintMessage::create([
       'message_type' => 'broadcast',
       'route' => 'test-msg-untracked',
     ]);
-    $this->assertFalse($policy->decide($message));
+    $this->assertSame(['opens' => FALSE, 'clicks' => FALSE], $policy->decide($message));
   }
 
 }
