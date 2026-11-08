@@ -1,0 +1,11 @@
+lettermint.webhook:
+  path: '/lettermint/webhook'
+  methods: [POST]
+  defaults:
+    _controller: '\Drupal\lettermint\Controller\WebhookController::receive'
+  requirements:
+    # The controller verifies the signature of every delivery.
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+    _maintenance_access: TRUE

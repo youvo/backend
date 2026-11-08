@@ -13,3 +13,7 @@ services:
   logger.channel.lettermint:
     parent: logger.channel_base
     arguments: ['lettermint']
+  lettermint.webhook_listening:
+    class: Drupal\lettermint\WebhookListening
+    arguments: ['@config.factory']
+  Drupal\lettermint\WebhookListening: '@lettermint.webhook_listening'

@@ -1,0 +1,110 @@
+<?php
+
+namespace Drupal\lettermint\Controller;
+
+use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
+use Drupal\Core\Queue\QueueFactory;
+use Drupal\Core\Utility\Error;
+use Drupal\lettermint\EventStore;
+use Drupal\lettermint\LettermintClientFactory;
+use Drupal\lettermint\WebhookListening;
+use Lettermint\Exceptions\WebhookVerificationException;
+use Lettermint\Webhook;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * Receives the webhook deliveries of Lettermint.
+ *
+ * The route is public, so the signature is the only protection. The
+ * controller answers every request itself and never throws: the blocker mode
+ * turns kernel exceptions into a 403, which Lettermint doesn't retry.
+ */
+class WebhookController implements ContainerInjectionInterface {
+
+  /**
+   * The largest accepted body, in bytes.
+   */
+  const int MAX_BODY_SIZE = 1048576;
+
+  /**
+   * The largest accepted age of a signature, in seconds.
+   */
+  const int TOLERANCE = 300;
+
+  /**
+   * The queue of stored events.
+   */
+  const string QUEUE = 'lettermint_event';
+
+  public function __construct(
+    protected LettermintClientFactory $clientFactory,
+    protected EventStore $eventStore,
+    protected WebhookListening $listening,
+    protected QueueFactory $queueFactory,
+    protected LoggerInterface $logger,
+  ) {}
+
+  /**
+   * Creates the controller with its services.
+   */
+  public static function create(ContainerInterface $container): static {
+    return new static(
+      $container->get('lettermint.client_factory'),
+      $container->get('lettermint.event_store'),
+      $container->get('lettermint.webhook_listening'),
+      $container->get('queue'),
+      $container->get('logger.channel.lettermint'),
+    );
+  }
+
+  /**
+   * Verifies a delivery, stores its event once and queues it.
+   */
+  public function receive(Request $request): Response {
+
+    // The header spares reading a large body; the body length decides.
+    if ((int) $request->headers->get('Content-Length', '0') > static::MAX_BODY_SIZE) {
+      return new Response('', 413);
+    }
+    $body = $request->getContent();
+    if (strlen($body) > static::MAX_BODY_SIZE) {
+      return new Response('', 413);
+    }
+
+    $secret = $this->clientFactory->getWebhookSecret();
+    if ($secret === NULL) {
+      $this->logger->error('Refused a Lettermint webhook: no webhook secret is configured.');
+      return new Response('', 503);
+    }
+
+    try {
+      $payload = (new Webhook($secret, tolerance: static::TOLERANCE))->verify($body, $request->headers);
+      if ($payload->event === 'webhook.test') {
+        return new Response('', 200);
+      }
+      if (!$this->listening->accepts($payload->event)) {
+        return new Response('', 204);
+      }
+      $event = $this->eventStore->storeOnce($payload->toArray());
+      if ($event !== NULL) {
+        $this->queueFactory->get(static::QUEUE)->createItem(['event' => (int) $event->id()]);
+      }
+    }
+    catch (WebhookVerificationException $e) {
+      // The reason only; the body and headers may hold personal data.
+      $this->logger->warning('Rejected a Lettermint webhook: @reason.', ['@reason' => $e->reason]);
+      return new Response('', 401);
+    }
+    catch (\Throwable $e) {
+      // A 500 makes Lettermint retry the delivery.
+      Error::logException($this->logger, $e);
+      return new Response('', 500);
+    }
+
+    return new Response('', 204);
+  }
+
+}

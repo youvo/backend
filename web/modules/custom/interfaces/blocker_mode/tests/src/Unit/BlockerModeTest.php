@@ -79,6 +79,7 @@ class BlockerModeTest extends UnitTestCase {
     return [
       'login' => ['user.login', FALSE],
       'mail door' => ['mailer_door.go', FALSE],
+      'lettermint webhook' => ['lettermint.webhook', FALSE],
       'logbook' => ['logbook.page', TRUE],
     ];
   }
