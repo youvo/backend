@@ -2,3 +2,7 @@ services:
   lettermint.client_factory:
     class: Drupal\lettermint\LettermintClientFactory
   Drupal\lettermint\LettermintClientFactory: '@lettermint.client_factory'
+  lettermint.tracking_policy:
+    class: Drupal\lettermint\TrackingPolicy
+    arguments: ['@module_handler', '@entity_type.manager']
+  Drupal\lettermint\TrackingPolicy: '@lettermint.tracking_policy'

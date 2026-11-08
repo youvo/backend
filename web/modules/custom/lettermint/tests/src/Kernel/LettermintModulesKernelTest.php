@@ -3,6 +3,7 @@
 namespace Drupal\Tests\lettermint\Kernel;
 
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintRoute;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -38,6 +39,16 @@ class LettermintModulesKernelTest extends KernelTestBase {
     ]);
     $route->save();
     $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());
+
+    $this->installEntitySchema('lettermint_message');
+    $this->installEntitySchema('lettermint_message_link');
+    $message = LettermintMessage::create([
+      'message_type' => 'transactional',
+      'route' => 'outgoing',
+    ]);
+    $message->addTag('topic', 'invite');
+    $message->save();
+    $this->assertSame('invite', LettermintMessage::load($message->id())?->getTag('topic'));
   }
 
 }
