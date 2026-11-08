@@ -1,6 +1,6 @@
 <?php
 
-namespace Drupal\lettermint;
+namespace Drupal\lettermint\Entity;
 
 use Drupal\Core\Config\Entity\ConfigEntityInterface;
 
