@@ -4,14 +4,12 @@ namespace Drupal\Tests\lettermint\Traits;
 
 use Drupal\Core\Site\Settings;
 use Drupal\Tests\youvo\Traits\RequestTrait;
+use PHPUnit\Framework\Attributes\After;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Posts signed Lettermint webhook deliveries in ExistingSite tests.
- *
- * A test class that calls setWebhookSecret() calls restoreSettings() from its
- * tearDown().
  */
 trait LettermintWebhookTrait {
 
@@ -40,7 +38,11 @@ trait LettermintWebhookTrait {
 
   /**
    * Restores the settings from before setWebhookSecret().
+   *
+   * Runs after every test, so that the process-wide settings singleton doesn't
+   * keep the test secret even when the test class's cleanup fails.
    */
+  #[After]
   public function restoreSettings(): void {
     if ($this->originalSettings !== NULL) {
       new Settings($this->originalSettings);

@@ -53,8 +53,6 @@ class WebhookControllerTest extends ExistingSiteBase {
       $this->cleanupEvent($event_id);
     }
     $this->deleteQueueItems($row_ids);
-
-    $this->restoreSettings();
     parent::tearDown();
   }
 
