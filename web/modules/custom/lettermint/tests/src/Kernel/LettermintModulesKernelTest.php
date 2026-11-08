@@ -49,6 +49,23 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $message->addTag('topic', 'invite');
     $message->save();
     $this->assertSame('invite', LettermintMessage::load($message->id())?->getTag('topic'));
+
+    $this->installEntitySchema('lettermint_event');
+    $envelope = [
+      'id' => 'evt-kernel',
+      'event' => 'message.delivered',
+      'data' => ['message_id' => 'lm-kernel'],
+    ];
+    $store = $this->container->get('lettermint.event_store');
+    $this->assertNotNull($store->storeOnce($envelope));
+    $this->assertNull($store->storeOnce($envelope));
+    $count = $this->container->get('entity_type.manager')->getStorage('lettermint_event')
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('event_id', 'evt-kernel')
+      ->count()
+      ->execute();
+    $this->assertSame(1, (int) $count);
   }
 
 }

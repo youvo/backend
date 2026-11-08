@@ -6,3 +6,10 @@ services:
     class: Drupal\lettermint\TrackingPolicy
     arguments: ['@module_handler', '@entity_type.manager']
   Drupal\lettermint\TrackingPolicy: '@lettermint.tracking_policy'
+  lettermint.event_store:
+    class: Drupal\lettermint\EventStore
+    arguments: ['@entity_type.manager', '@database', '@datetime.time', '@logger.channel.lettermint']
+  Drupal\lettermint\EventStore: '@lettermint.event_store'
+  logger.channel.lettermint:
+    parent: logger.channel_base
+    arguments: ['lettermint']
