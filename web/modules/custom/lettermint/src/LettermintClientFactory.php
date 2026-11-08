@@ -21,13 +21,6 @@ class LettermintClientFactory {
   protected ?Lettermint $syncClient = NULL;
 
   /**
-   * Constructs a LettermintClientFactory.
-   */
-  public function __construct(
-    protected Settings $settings,
-  ) {}
-
-  /**
    * Gets the client built from the sending and team tokens.
    */
   public function get(): ?Lettermint {
@@ -70,7 +63,7 @@ class LettermintClientFactory {
    *   The recipient addresses.
    */
   public function getCheckRecipients(): array {
-    $recipients = $this->settings->get('lettermint', [])['check_recipients'] ?? [];
+    $recipients = Settings::get('lettermint', [])['check_recipients'] ?? [];
     return is_array($recipients) ? array_values($recipients) : [];
   }
 
@@ -80,7 +73,7 @@ class LettermintClientFactory {
    * The function getenv() returns FALSE for an unset variable.
    */
   protected function getSetting(string $key): ?string {
-    $value = $this->settings->get('lettermint', [])[$key] ?? NULL;
+    $value = Settings::get('lettermint', [])[$key] ?? NULL;
     return is_string($value) && $value !== '' ? $value : NULL;
   }
 

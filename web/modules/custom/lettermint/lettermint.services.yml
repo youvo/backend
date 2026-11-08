@@ -1,5 +1,4 @@
 services:
   lettermint.client_factory:
     class: Drupal\lettermint\LettermintClientFactory
-    arguments: [ '@settings' ]
   Drupal\lettermint\LettermintClientFactory: '@lettermint.client_factory'

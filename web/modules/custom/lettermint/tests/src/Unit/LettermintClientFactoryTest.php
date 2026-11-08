@@ -25,7 +25,8 @@ class LettermintClientFactoryTest extends UnitTestCase {
    * Tests a factory without any settings.
    */
   public function testNoTokens(): void {
-    $factory = new LettermintClientFactory(new Settings([]));
+    new Settings([]);
+    $factory = new LettermintClientFactory();
     $this->assertNull($factory->get());
     $this->assertNull($factory->getSync());
     $this->assertNull($factory->getWebhookSecret());
@@ -36,9 +37,10 @@ class LettermintClientFactoryTest extends UnitTestCase {
    * Tests that a sending token builds a cached client.
    */
   public function testTokens(): void {
-    $factory = new LettermintClientFactory(new Settings([
+    new Settings([
       'lettermint' => ['sending_token' => static::SENDING_TOKEN],
-    ]));
+    ]);
+    $factory = new LettermintClientFactory();
     $client = $factory->get();
     $this->assertInstanceOf(Lettermint::class, $client);
     $this->assertSame($client, $factory->get());
@@ -51,20 +53,22 @@ class LettermintClientFactoryTest extends UnitTestCase {
   public function testEmptyValues(): void {
     $keys = ['sending_token', 'team_token', 'sync_token', 'webhook_secret'];
     foreach ([NULL, '', FALSE] as $empty) {
-      $factory = new LettermintClientFactory(new Settings([
+      new Settings([
         'lettermint' => array_fill_keys($keys, $empty),
-      ]));
+      ]);
+      $factory = new LettermintClientFactory();
       $this->assertNull($factory->get());
       $this->assertNull($factory->getSync());
       $this->assertNull($factory->getWebhookSecret());
     }
 
-    $factory = new LettermintClientFactory(new Settings([
+    new Settings([
       'lettermint' => [
         'sending_token' => static::SENDING_TOKEN,
         'team_token' => FALSE,
       ],
-    ]));
+    ]);
+    $factory = new LettermintClientFactory();
     $this->assertInstanceOf(Lettermint::class, $factory->get());
   }
 
