@@ -17,3 +17,7 @@ services:
     class: Drupal\lettermint\WebhookConfig
     arguments: ['@config.factory']
   Drupal\lettermint\WebhookConfig: '@lettermint.webhook_config'
+  lettermint.link_matcher:
+    class: Drupal\lettermint\LinkMatcher
+    arguments: ['@entity_type.manager', '@module_handler']
+  Drupal\lettermint\LinkMatcher: '@lettermint.link_matcher'
