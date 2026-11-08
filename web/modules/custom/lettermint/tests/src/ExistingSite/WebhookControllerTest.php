@@ -143,7 +143,8 @@ class WebhookControllerTest extends ExistingSiteBase {
     $events = $config->get('webhook.events');
     $enabled = $config->get('webhook.enabled');
     try {
-      $config->set('webhook.events', array_values(array_diff($events, ['message.opened'])))->save();
+      $other_events = array_values(array_diff($events, ['message.opened']));
+      $config->set('webhook.events', $other_events)->save();
       $envelope = $this->trackedEnvelope('message.opened');
       $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
       $this->assertSame([], $this->rowIds($envelope['id']));
@@ -229,7 +230,11 @@ class WebhookControllerTest extends ExistingSiteBase {
       ->accessCheck(FALSE)
       ->condition('event_id', $event_id)
       ->execute();
-    return array_map('intval', array_values($ids));
+    $row_ids = [];
+    foreach ($ids as $id) {
+      $row_ids[] = (int) $id;
+    }
+    return $row_ids;
   }
 
   /**

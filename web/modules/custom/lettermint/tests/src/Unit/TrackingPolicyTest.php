@@ -44,7 +44,7 @@ class TrackingPolicyTest extends UnitTestCase {
 
     $module_handler = $this->createMock(ModuleHandlerInterface::class);
     $module_handler->method('alter')
-      ->willReturnCallback(function (string $type, &$data): void {
+      ->willReturnCallback(static function (string $type, &$data): void {
         $data['clicks'] = FALSE;
       });
     $policy = new TrackingPolicy($module_handler, $entity_type_manager);

@@ -34,10 +34,8 @@ class LinkMatcher {
       ->accessCheck(FALSE)
       ->condition('message', $message->id())
       ->execute();
-    $links = array_filter(
-      $storage->loadMultiple($ids),
-      fn ($link) => $link instanceof LettermintMessageLinkInterface,
-    );
+    /** @var \Drupal\lettermint\Entity\LettermintMessageLinkInterface[] $links */
+    $links = $storage->loadMultiple($ids);
 
     foreach ($links as $link) {
       if ($link->getDestinationUrl() === $url) {
@@ -96,21 +94,26 @@ class LinkMatcher {
     }
     $result .= $path;
 
-    $pairs = [];
-    foreach (explode('&', $parts['query'] ?? '') as $pair) {
-      if ($pair === '') {
+    $parameters = [];
+    foreach (explode('&', $parts['query'] ?? '') as $parameter) {
+      if ($parameter === '') {
         continue;
       }
-      [$key, $value] = array_pad(explode('=', $pair, 2), 2, NULL);
-      $pairs[] = [rawurldecode($key), $value === NULL ? NULL : rawurldecode($value)];
+      $key_and_value = explode('=', $parameter, 2);
+      $key = rawurldecode($key_and_value[0]);
+      if (isset($key_and_value[1])) {
+        $parameter = $key . '=' . rawurldecode($key_and_value[1]);
+      }
+      else {
+        $parameter = $key;
+      }
+      $parameters[] = ['key' => $key, 'parameter' => $parameter];
     }
-    if ($pairs) {
+
+    if ($parameters) {
       // The sort is stable, so repeated keys keep their order.
-      usort($pairs, fn (array $a, array $b) => $a[0] <=> $b[0]);
-      $result .= '?' . implode('&', array_map(
-        fn (array $pair) => $pair[1] === NULL ? $pair[0] : $pair[0] . '=' . $pair[1],
-        $pairs,
-      ));
+      usort($parameters, static fn (array $a, array $b): int => strcmp($a['key'], $b['key']));
+      $result .= '?' . implode('&', array_column($parameters, 'parameter'));
     }
 
     return $result;
