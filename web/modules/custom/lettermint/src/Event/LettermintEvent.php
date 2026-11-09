@@ -5,7 +5,7 @@ namespace Drupal\lettermint\Event;
 /**
  * The Lettermint webhook types the module dispatches as Drupal events.
  */
-enum LettermintEventType: string {
+enum LettermintEvent: string {
 
   case MessageCreated = 'message.created';
   case MessageSent = 'message.sent';
@@ -29,7 +29,7 @@ enum LettermintEventType: string {
    * @return class-string<\Drupal\lettermint\Event\LettermintWebhookEventBase>
    *   The event class.
    */
-  public function eventClass(): string {
+  public function class(): string {
     return match ($this) {
       self::MessageCreated => MessageCreatedEvent::class,
       self::MessageSent => MessageSentEvent::class,
