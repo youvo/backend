@@ -28,22 +28,13 @@ enum LettermintWebhook: string {
   case SuppressionRemoved = 'suppression.removed';
 
   /**
-   * Gets the Drupal event class of the webhook.
+   * Creates the Drupal event of the webhook for a stored event.
    *
    * Each case is named like its event class, without the Event suffix.
-   *
-   * @return class-string<\Drupal\lettermint\Event\LettermintWebhookEventBase>
-   *   The event class.
    */
-  public function eventClass(): string {
-    return __NAMESPACE__ . '\\' . $this->name . 'Event';
-  }
-
-  /**
-   * Creates the Drupal event of the webhook for a stored event.
-   */
-  public function createEvent(LettermintEventInterface $event, ?LettermintMessageInterface $message, ?LettermintMessageLinkInterface $link): LettermintWebhookEventBase {
-    return new ($this->eventClass())($event, $message, $link);
+  public function event(LettermintEventInterface $event, ?LettermintMessageInterface $message, ?LettermintMessageLinkInterface $link): LettermintWebhookEventBase {
+    $class = __NAMESPACE__ . '\\' . $this->name . 'Event';
+    return new $class($event, $message, $link);
   }
 
 }

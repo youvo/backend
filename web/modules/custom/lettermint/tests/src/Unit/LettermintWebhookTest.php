@@ -2,8 +2,8 @@
 
 namespace Drupal\Tests\lettermint\Unit;
 
+use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Event\LettermintWebhook;
-use Drupal\lettermint\Event\LettermintWebhookEventBase;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -16,11 +16,13 @@ use PHPUnit\Framework\Attributes\Group;
 class LettermintWebhookTest extends UnitTestCase {
 
   /**
-   * Tests that every webhook has an event class.
+   * Tests that every webhook creates its event.
    */
-  public function testEventClasses(): void {
+  public function testEvents(): void {
+    $stored_event = $this->createMock(LettermintEventInterface::class);
     foreach (LettermintWebhook::cases() as $webhook) {
-      $this->assertTrue(is_subclass_of($webhook->eventClass(), LettermintWebhookEventBase::class), $webhook->name);
+      $event = $webhook->event($stored_event, NULL, NULL);
+      $this->assertSame($webhook->name . 'Event', (new \ReflectionClass($event))->getShortName());
     }
   }
 
