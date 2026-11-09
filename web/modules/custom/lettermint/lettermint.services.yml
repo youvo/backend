@@ -25,3 +25,8 @@ services:
     class: Drupal\lettermint\Services\EventProcessor
     arguments: ['@entity_type.manager', '@event_dispatcher', '@lettermint.link_matcher']
   Drupal\lettermint\Services\EventProcessor: '@lettermint.event_processor'
+  lettermint.message_accumulator_subscriber:
+    class: Drupal\lettermint\EventSubscriber\MessageAccumulatorSubscriber
+    arguments: ['@entity_type.manager', '@database', '@lettermint.tracking_policy']
+    tags:
+      - { name: event_subscriber }
