@@ -2,6 +2,10 @@
 
 namespace Drupal\lettermint\Event;
 
+use Drupal\lettermint\Entity\LettermintEventInterface;
+use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
+
 /**
  * The Lettermint webhook types the module dispatches as Drupal events.
  */
@@ -33,6 +37,13 @@ enum LettermintWebhook: string {
    */
   public function eventClass(): string {
     return __NAMESPACE__ . '\\' . $this->name . 'Event';
+  }
+
+  /**
+   * Creates the Drupal event of the webhook for a stored event.
+   */
+  public function createEvent(LettermintEventInterface $event, ?LettermintMessageInterface $message, ?LettermintMessageLinkInterface $link): LettermintWebhookEventBase {
+    return new ($this->eventClass())($event, $message, $link);
   }
 
 }

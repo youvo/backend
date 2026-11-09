@@ -45,8 +45,7 @@ class EventProcessor {
     // The changes are not saved yet, so a failed dispatch leaves the row
     // untouched.
     if ($webhook !== NULL) {
-      $class = $webhook->eventClass();
-      $this->eventDispatcher->dispatch(new $class($event, $message, $link));
+      $this->eventDispatcher->dispatch($webhook->createEvent($event, $message, $link));
     }
 
     $event->setProcessed(TRUE)->save();
