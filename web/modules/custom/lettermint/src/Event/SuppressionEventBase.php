@@ -12,26 +12,20 @@ abstract class SuppressionEventBase extends LettermintWebhookEventBase {
   /**
    * Gets the data of the webhook envelope.
    *
+   * Only person-level events offer it; engagement events stay anonymous.
+   *
    * @return array<string, mixed>
    *   The data part of the envelope.
    */
-  /**
-   * The override only widens the visibility.
-   */
-  // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
   public function getData(): array {
-    return parent::getData();
+    return $this->storedEvent->getData();
   }
 
   /**
    * Gets the stored webhook event.
    */
-  /**
-   * The override only widens the visibility.
-   */
-  // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
   public function getStoredEvent(): LettermintEventInterface {
-    return parent::getStoredEvent();
+    return $this->storedEvent;
   }
 
   /**

@@ -64,7 +64,7 @@ abstract class LettermintWebhookEventBase extends Event {
    *   The tags as Lettermint sent them.
    */
   public function getTags(): array {
-    $tags = $this->getData()['tags'] ?? [];
+    $tags = $this->storedEvent->getData()['tags'] ?? [];
     return is_array($tags) ? $tags : [];
   }
 
@@ -75,30 +75,8 @@ abstract class LettermintWebhookEventBase extends Event {
    *   The metadata as Lettermint sent it.
    */
   public function getMetadata(): array {
-    $metadata = $this->getData()['metadata'] ?? [];
+    $metadata = $this->storedEvent->getData()['metadata'] ?? [];
     return is_array($metadata) ? $metadata : [];
-  }
-
-  /**
-   * Gets the data of the webhook envelope.
-   *
-   * Protected, so that the anonymous engagement events don't leak the
-   * recipient through it.
-   *
-   * @return array<string, mixed>
-   *   The data part of the envelope.
-   */
-  protected function getData(): array {
-    return $this->storedEvent->getData();
-  }
-
-  /**
-   * Gets the stored webhook event.
-   *
-   * Protected for the same reason as getData().
-   */
-  protected function getStoredEvent(): LettermintEventInterface {
-    return $this->storedEvent;
   }
 
 }
