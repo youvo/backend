@@ -5,5 +5,8 @@ namespace Drupal\lettermint\Event;
 /**
  * Dispatched for a message.sent webhook.
  */
-class MessageSentEvent extends MessageEventBase {
+class MessageSentEvent extends LettermintWebhookEventBase {
+
+  use PersonEventTrait;
+
 }

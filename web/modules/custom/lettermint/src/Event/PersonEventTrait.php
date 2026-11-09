@@ -6,9 +6,11 @@ use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 
 /**
- * Base class of the person-level message events.
+ * Adds the getters that identify a person to a webhook event.
+ *
+ * Only person-level events use it; opens and clicks stay anonymous.
  */
-abstract class MessageEventBase extends LettermintWebhookEventBase {
+trait PersonEventTrait {
 
   /**
    * Gets the message, or NULL when Drupal did not send it.
@@ -19,8 +21,6 @@ abstract class MessageEventBase extends LettermintWebhookEventBase {
 
   /**
    * Gets the data of the webhook envelope.
-   *
-   * Only person-level events offer it; engagement events stay anonymous.
    *
    * @return array<string, mixed>
    *   The data part of the envelope.
