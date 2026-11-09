@@ -26,21 +26,21 @@ trait PersonEventTrait {
    *   The data part of the envelope.
    */
   public function getData(): array {
-    return $this->storedEvent->getData();
+    return $this->event->getData();
   }
 
   /**
    * Gets the stored webhook event.
    */
-  public function getStoredEvent(): LettermintEventInterface {
-    return $this->storedEvent;
+  public function getEvent(): LettermintEventInterface {
+    return $this->event;
   }
 
   /**
    * Gets the recipient address.
    */
   public function getRecipient(): ?string {
-    return $this->storedEvent->get('recipient')->value;
+    return $this->event->get('recipient')->value;
   }
 
 }

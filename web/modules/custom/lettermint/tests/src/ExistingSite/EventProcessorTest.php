@@ -140,7 +140,7 @@ class EventProcessorTest extends ExistingSiteBase {
 
     foreach ([MessageOpenedEvent::class, MessageClickedEvent::class] as $class) {
       $reflection = new \ReflectionClass($class);
-      foreach (['getMessage', 'getRecipient', 'getStoredEvent', 'getData'] as $method) {
+      foreach (['getMessage', 'getRecipient', 'getEvent', 'getData'] as $method) {
         $public = $reflection->hasMethod($method) && $reflection->getMethod($method)->isPublic();
         $this->assertFalse($public, $class . ' must not have a public ' . $method);
       }
