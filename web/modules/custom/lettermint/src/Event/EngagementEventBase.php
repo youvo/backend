@@ -14,7 +14,7 @@ abstract class EngagementEventBase extends LettermintWebhookEventBase {
    * Gets the ID of the Lettermint message entity.
    */
   public function getMessageEntityId(): ?int {
-    return $this->message?->id() === NULL ? NULL : (int) $this->message->id();
+    return $this->storedEvent->getMessageEntityId();
   }
 
   /**

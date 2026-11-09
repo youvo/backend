@@ -11,7 +11,7 @@ class MessageClickedEvent extends EngagementEventBase {
    * Gets the ID of the clicked link, if it was matched.
    */
   public function getLinkId(): ?int {
-    return $this->link?->id() === NULL ? NULL : (int) $this->link->id();
+    return $this->storedEvent->getLinkId();
   }
 
   /**

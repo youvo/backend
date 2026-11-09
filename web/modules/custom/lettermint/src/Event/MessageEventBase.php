@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint\Event;
 
+use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 
 /**
@@ -14,6 +15,31 @@ abstract class MessageEventBase extends LettermintWebhookEventBase {
    */
   public function getMessage(): ?LettermintMessageInterface {
     return $this->message;
+  }
+
+  /**
+   * Gets the data of the webhook envelope.
+   *
+   * @return array<string, mixed>
+   *   The data part of the envelope.
+   */
+  /**
+   * The override only widens the visibility.
+   */
+  // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
+  public function getData(): array {
+    return parent::getData();
+  }
+
+  /**
+   * Gets the stored webhook event.
+   */
+  /**
+   * The override only widens the visibility.
+   */
+  // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
+  public function getStoredEvent(): LettermintEventInterface {
+    return parent::getStoredEvent();
   }
 
   /**

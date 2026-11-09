@@ -31,7 +31,7 @@ class EventProcessorTest extends ExistingSiteBase {
   protected \Closure $listener;
 
   /**
-   * {@inheritdoc}
+   * Registers the recording listener.
    */
   protected function setUp(): void {
     parent::setUp();
@@ -44,7 +44,7 @@ class EventProcessorTest extends ExistingSiteBase {
   }
 
   /**
-   * {@inheritdoc}
+   * Removes the recording listener.
    */
   protected function tearDown(): void {
     $this->container->get('event_dispatcher')->removeListener(MessageDeliveredEvent::class, $this->listener);
@@ -140,8 +140,9 @@ class EventProcessorTest extends ExistingSiteBase {
 
     foreach ([MessageOpenedEvent::class, MessageClickedEvent::class] as $class) {
       $reflection = new \ReflectionClass($class);
-      foreach (['getMessage', 'getRecipient'] as $method) {
-        $this->assertFalse($reflection->hasMethod($method), $class . ' must not have ' . $method);
+      foreach (['getMessage', 'getRecipient', 'getStoredEvent', 'getData'] as $method) {
+        $public = $reflection->hasMethod($method) && $reflection->getMethod($method)->isPublic();
+        $this->assertFalse($public, $class . ' must not have a public ' . $method);
       }
     }
   }
@@ -186,6 +187,39 @@ class EventProcessorTest extends ExistingSiteBase {
     $this->assertTrue($opened[0]->isPrivacyProxy());
     $this->assertFalse($opened[0]->isRevision());
     $this->assertTrue($opened[1]->isRevision());
+  }
+
+  /**
+   * Tests that an earlier revision counts although it is not processed yet.
+   */
+  public function testRevisionBeforeProcessing(): void {
+
+    $tracking_event_id = 'te-' . $this->randomMachineName();
+    $message_id = 'lm-' . $this->randomMachineName();
+    foreach ([1, 2] as $revision) {
+      $event = $this->store('message.opened', [
+        'message_id' => $message_id,
+        'tracking_event_id' => $tracking_event_id,
+        'classification_revision' => $revision,
+      ]);
+    }
+
+    $opened = [];
+    $listener = static function (MessageOpenedEvent $event) use (&$opened): void {
+      $opened[] = $event;
+    };
+    $dispatcher = $this->container->get('event_dispatcher');
+    $dispatcher->addListener(MessageOpenedEvent::class, $listener);
+
+    try {
+      \Drupal::service('lettermint.event_processor')->process($event);
+    }
+    finally {
+      $dispatcher->removeListener(MessageOpenedEvent::class, $listener);
+    }
+
+    $this->assertCount(1, $opened);
+    $this->assertTrue($opened[0]->isRevision());
   }
 
   /**

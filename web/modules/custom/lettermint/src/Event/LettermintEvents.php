@@ -5,7 +5,7 @@ namespace Drupal\lettermint\Event;
 /**
  * Maps the Lettermint webhook types to their Drupal event classes.
  */
-final class LettermintEvents {
+class LettermintEvents {
 
   const array CLASSES = [
     'message.created' => MessageCreatedEvent::class,

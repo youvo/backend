@@ -116,8 +116,8 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
    */
   public function hasEarlierRevision(): bool {
     $tracking_event_id = $this->getTrackingEventId();
-    $message_id = $this->getMessageEntityId();
-    if ($tracking_event_id === NULL || $message_id === NULL) {
+    $message_id = $this->get('message_id')->value;
+    if (empty($tracking_event_id) || empty($message_id)) {
       return FALSE;
     }
 
@@ -125,7 +125,7 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
       ->getQuery()
       ->accessCheck(FALSE)
       ->condition('tracking_event_id', $tracking_event_id)
-      ->condition('message', $message_id)
+      ->condition('message_id', $message_id)
       ->condition('classification_revision', $this->getClassificationRevision(), '<')
       ->count()
       ->execute();

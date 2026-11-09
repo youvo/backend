@@ -68,8 +68,8 @@ interface LettermintEventInterface extends ContentEntityInterface {
   /**
    * Checks whether an earlier revision of this event was stored.
    *
-   * Revisions share the tracking event ID and the message, and the earlier one
-   * has a lower classification revision.
+   * Revisions share the tracking event ID and the Lettermint message ID, and
+   * the earlier one has a lower classification revision.
    */
   public function hasEarlierRevision(): bool;
 

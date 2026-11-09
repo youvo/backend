@@ -82,17 +82,22 @@ abstract class LettermintWebhookEventBase extends Event {
   /**
    * Gets the data of the webhook envelope.
    *
+   * Protected, so that the anonymous engagement events don't leak the
+   * recipient through it.
+   *
    * @return array<string, mixed>
    *   The data part of the envelope.
    */
-  public function getData(): array {
+  protected function getData(): array {
     return $this->storedEvent->getData();
   }
 
   /**
    * Gets the stored webhook event.
+   *
+   * Protected for the same reason as getData().
    */
-  public function getStoredEvent(): LettermintEventInterface {
+  protected function getStoredEvent(): LettermintEventInterface {
     return $this->storedEvent;
   }
 

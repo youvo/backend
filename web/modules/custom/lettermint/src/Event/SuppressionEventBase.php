@@ -2,10 +2,37 @@
 
 namespace Drupal\lettermint\Event;
 
+use Drupal\lettermint\Entity\LettermintEventInterface;
+
 /**
  * Base class of the suppression events.
  */
 abstract class SuppressionEventBase extends LettermintWebhookEventBase {
+
+  /**
+   * Gets the data of the webhook envelope.
+   *
+   * @return array<string, mixed>
+   *   The data part of the envelope.
+   */
+  /**
+   * The override only widens the visibility.
+   */
+  // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
+  public function getData(): array {
+    return parent::getData();
+  }
+
+  /**
+   * Gets the stored webhook event.
+   */
+  /**
+   * The override only widens the visibility.
+   */
+  // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
+  public function getStoredEvent(): LettermintEventInterface {
+    return parent::getStoredEvent();
+  }
 
   /**
    * Gets the suppressed email address.
