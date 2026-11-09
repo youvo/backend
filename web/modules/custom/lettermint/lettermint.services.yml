@@ -21,3 +21,7 @@ services:
     class: Drupal\lettermint\Services\LinkMatcher
     arguments: ['@entity_type.manager', '@module_handler']
   Drupal\lettermint\Services\LinkMatcher: '@lettermint.link_matcher'
+  lettermint.event_processor:
+    class: Drupal\lettermint\Services\EventProcessor
+    arguments: ['@entity_type.manager', '@event_dispatcher', '@lettermint.link_matcher']
+  Drupal\lettermint\Services\EventProcessor: '@lettermint.event_processor'

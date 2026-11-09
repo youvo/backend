@@ -1,0 +1,258 @@
+<?php
+
+namespace Drupal\Tests\lettermint\ExistingSite;
+
+use Drupal\lettermint\Entity\LettermintEventInterface;
+use Drupal\lettermint\Entity\LettermintMessage;
+use Drupal\lettermint\Entity\LettermintMessageLink;
+use Drupal\lettermint\Event\MessageClickedEvent;
+use Drupal\lettermint\Event\MessageDeliveredEvent;
+use Drupal\lettermint\Event\MessageOpenedEvent;
+use Drupal\Tests\lettermint\Traits\LettermintWebhookTrait;
+use PHPUnit\Framework\Attributes\Group;
+use weitzman\DrupalTestTraits\ExistingSiteBase;
+
+/**
+ * Tests that stored webhook events are dispatched as Drupal events.
+ */
+#[Group('lettermint')]
+class EventProcessorTest extends ExistingSiteBase {
+
+  use LettermintWebhookTrait;
+
+  /**
+   * The events the test listener received.
+   */
+  protected \ArrayObject $received;
+
+  /**
+   * The listener registered for MessageDeliveredEvent.
+   */
+  protected \Closure $listener;
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    parent::setUp();
+    $received = new \ArrayObject();
+    $this->received = $received;
+    $this->listener = static function (MessageDeliveredEvent $event) use ($received): void {
+      $received->append($event);
+    };
+    $this->container->get('event_dispatcher')->addListener(MessageDeliveredEvent::class, $this->listener);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function tearDown(): void {
+    $this->container->get('event_dispatcher')->removeListener(MessageDeliveredEvent::class, $this->listener);
+    parent::tearDown();
+  }
+
+  /**
+   * Tests the message resolution by UUID, by message ID and for no message.
+   */
+  public function testResolvesMessage(): void {
+
+    $message = $this->createMessage('lm-' . $this->randomMachineName());
+
+    $by_uuid = $this->store('message.delivered', ['metadata' => ['message' => $message->uuid()]]);
+    $by_id = $this->store('message.delivered', ['message_id' => $message->getMessageId()]);
+    $unknown = $this->store('message.delivered', [
+      'message_id' => 'lm-unknown-' . $this->randomMachineName(),
+      'metadata' => ['message' => '00000000-0000-4000-8000-000000000000'],
+    ]);
+
+    $processor = \Drupal::service('lettermint.event_processor');
+    foreach ([$by_uuid, $by_id, $unknown] as $event) {
+      $processor->process($event);
+    }
+
+    $this->assertCount(3, $this->received);
+    $this->assertEquals($message->id(), $this->received[0]->getMessage()->id());
+    $this->assertEquals($message->id(), $this->received[1]->getMessage()->id());
+    $this->assertNull($this->received[2]->getMessage());
+    $this->assertSame('test', $this->received[0]->getRouteId());
+
+    foreach ([$by_uuid, $by_id, $unknown] as $event) {
+      $this->assertTrue($this->reload($event)->isProcessed());
+    }
+    $this->assertSame((int) $message->id(), $this->reload($by_uuid)->getMessageEntityId());
+    $this->assertNull($this->reload($unknown)->getMessageEntityId());
+  }
+
+  /**
+   * Tests that an event is dispatched once and unknown types are skipped.
+   */
+  public function testProcessedOnce(): void {
+
+    $event = $this->store('message.delivered');
+    $unknown = $this->store('message.unheard_of');
+    $processor = \Drupal::service('lettermint.event_processor');
+    $processor->process($event);
+    $processor->process($event);
+    $processor->process($unknown);
+
+    $this->assertCount(1, $this->received);
+    $this->assertTrue($this->reload($unknown)->isProcessed());
+  }
+
+  /**
+   * Tests that a click is matched to its link and exposes no person.
+   */
+  public function testClickAndAnonymity(): void {
+
+    $message = $this->createMessage('lm-' . $this->randomMachineName());
+    $link = LettermintMessageLink::create([
+      'message' => $message->id(),
+      'destination_url' => 'https://example.com/projects/1',
+    ]);
+    $link->save();
+    $this->markEntityForCleanup($link);
+
+    $clicked = [];
+    $listener = static function (MessageClickedEvent $event) use (&$clicked): void {
+      $clicked[] = $event;
+    };
+    $dispatcher = $this->container->get('event_dispatcher');
+    $dispatcher->addListener(MessageClickedEvent::class, $listener);
+
+    try {
+      $event = $this->store('message.clicked', [
+        'message_id' => $message->getMessageId(),
+        'recipient' => 'click@example.com',
+        'destination_url' => 'https://example.com/projects/1',
+        'tracking_event_id' => 'te-' . $this->randomMachineName(),
+      ]);
+      \Drupal::service('lettermint.event_processor')->process($event);
+    }
+    finally {
+      $dispatcher->removeListener(MessageClickedEvent::class, $listener);
+    }
+
+    $this->assertCount(1, $clicked);
+    $this->assertSame((int) $link->id(), $clicked[0]->getLinkId());
+    $this->assertSame((int) $message->id(), $clicked[0]->getMessageEntityId());
+    $this->assertSame('https://example.com/projects/1', $clicked[0]->getDestinationUrl());
+    $this->assertFalse($clicked[0]->isRevision());
+
+    foreach ([MessageOpenedEvent::class, MessageClickedEvent::class] as $class) {
+      $reflection = new \ReflectionClass($class);
+      foreach (['getMessage', 'getRecipient'] as $method) {
+        $this->assertFalse($reflection->hasMethod($method), $class . ' must not have ' . $method);
+      }
+    }
+  }
+
+  /**
+   * Tests that a revised open knows about its earlier revision.
+   */
+  public function testRevision(): void {
+
+    $message = $this->createMessage('lm-' . $this->randomMachineName());
+    $tracking_event_id = 'te-' . $this->randomMachineName();
+    $first = $this->store('message.opened', [
+      'message_id' => $message->getMessageId(),
+      'tracking_event_id' => $tracking_event_id,
+      'classification_revision' => 1,
+      'bot' => ['classification' => 'privacy_proxy'],
+    ]);
+    $second = $this->store('message.opened', [
+      'message_id' => $message->getMessageId(),
+      'tracking_event_id' => $tracking_event_id,
+      'classification_revision' => 2,
+      'bot' => ['classification' => 'human'],
+    ]);
+
+    $opened = [];
+    $listener = static function (MessageOpenedEvent $event) use (&$opened): void {
+      $opened[] = $event;
+    };
+    $dispatcher = $this->container->get('event_dispatcher');
+    $dispatcher->addListener(MessageOpenedEvent::class, $listener);
+
+    try {
+      $processor = \Drupal::service('lettermint.event_processor');
+      $processor->process($first);
+      $processor->process($second);
+    }
+    finally {
+      $dispatcher->removeListener(MessageOpenedEvent::class, $listener);
+    }
+
+    $this->assertCount(2, $opened);
+    $this->assertTrue($opened[0]->isPrivacyProxy());
+    $this->assertFalse($opened[0]->isRevision());
+    $this->assertTrue($opened[1]->isRevision());
+  }
+
+  /**
+   * Tests that a failing subscriber leaves the row unprocessed.
+   */
+  public function testSubscriberFailureKeepsRowUnprocessed(): void {
+
+    $message = $this->createMessage('lm-' . $this->randomMachineName());
+    $event = $this->store('message.delivered', ['message_id' => $message->getMessageId()]);
+    $failing = static function (): void {
+      throw new \RuntimeException('Subscriber failed.');
+    };
+    $dispatcher = $this->container->get('event_dispatcher');
+    $dispatcher->addListener(MessageDeliveredEvent::class, $failing);
+
+    try {
+      $this->expectException(\RuntimeException::class);
+      \Drupal::service('lettermint.event_processor')->process($event);
+    }
+    finally {
+      $dispatcher->removeListener(MessageDeliveredEvent::class, $failing);
+      $reloaded = $this->reload($event);
+      $this->assertFalse($reloaded->isProcessed());
+      $this->assertNull($reloaded->getMessageEntityId());
+    }
+  }
+
+  /**
+   * Stores an event of a type and marks it for cleanup.
+   *
+   * @param string $type
+   *   The event type.
+   * @param array<string, mixed> $data
+   *   The event data.
+   *
+   * @return \Drupal\lettermint\Entity\LettermintEventInterface
+   *   The stored event.
+   */
+  protected function store(string $type, array $data = []): LettermintEventInterface {
+    $envelope = $this->envelope($type, $data);
+    $event = \Drupal::service('lettermint.event_store')->storeOnce($envelope);
+    $this->assertNotNull($event);
+    $this->markEntityForCleanup($event);
+    return $event;
+  }
+
+  /**
+   * Loads the stored state of an event.
+   */
+  protected function reload(LettermintEventInterface $event): LettermintEventInterface {
+    $reloaded = \Drupal::entityTypeManager()->getStorage('lettermint_event')->loadUnchanged($event->id());
+    $this->assertInstanceOf(LettermintEventInterface::class, $reloaded);
+    return $reloaded;
+  }
+
+  /**
+   * Creates a message that Lettermint accepted.
+   */
+  protected function createMessage(string $message_id): LettermintMessage {
+    $message = LettermintMessage::create([
+      'message_type' => 'transactional',
+      'email' => 'processor@example.com',
+    ]);
+    $message->markAccepted($message_id, time());
+    $message->save();
+    $this->markEntityForCleanup($message);
+    return $message;
+  }
+
+}

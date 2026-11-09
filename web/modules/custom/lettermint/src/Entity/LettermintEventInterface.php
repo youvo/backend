@@ -46,6 +46,16 @@ interface LettermintEventInterface extends ContentEntityInterface {
   public function getLinkId(): ?int;
 
   /**
+   * Sets the ID of the Lettermint message entity.
+   */
+  public function setMessageEntityId(?int $id): static;
+
+  /**
+   * Sets the ID of the Lettermint message link entity.
+   */
+  public function setLinkId(?int $id): static;
+
+  /**
    * Gets the tracking event ID that ties repeated opens or clicks together.
    */
   public function getTrackingEventId(): ?string;
@@ -54,6 +64,14 @@ interface LettermintEventInterface extends ContentEntityInterface {
    * Gets the revision of the bot classification.
    */
   public function getClassificationRevision(): int;
+
+  /**
+   * Checks whether an earlier revision of this event was stored.
+   *
+   * Revisions share the tracking event ID and the message, and the earlier one
+   * has a lower classification revision.
+   */
+  public function hasEarlierRevision(): bool;
 
   /**
    * Checks whether the event counts for engagement metrics.

@@ -82,6 +82,22 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
   }
 
   /**
+   * Sets the ID of the Lettermint message entity.
+   */
+  public function setMessageEntityId(?int $id): static {
+    $this->set('message', $id);
+    return $this;
+  }
+
+  /**
+   * Sets the ID of the Lettermint message link entity.
+   */
+  public function setLinkId(?int $id): static {
+    $this->set('link', $id);
+    return $this;
+  }
+
+  /**
    * Gets the tracking event ID that ties repeated opens or clicks together.
    */
   public function getTrackingEventId(): ?string {
@@ -93,6 +109,27 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
    */
   public function getClassificationRevision(): int {
     return (int) $this->get('classification_revision')->value;
+  }
+
+  /**
+   * Checks whether an earlier revision of this event was stored.
+   */
+  public function hasEarlierRevision(): bool {
+    $tracking_event_id = $this->getTrackingEventId();
+    $message_id = $this->getMessageEntityId();
+    if ($tracking_event_id === NULL || $message_id === NULL) {
+      return FALSE;
+    }
+
+    $count = $this->entityTypeManager()->getStorage('lettermint_event')
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('tracking_event_id', $tracking_event_id)
+      ->condition('message', $message_id)
+      ->condition('classification_revision', $this->getClassificationRevision(), '<')
+      ->count()
+      ->execute();
+    return $count > 0;
   }
 
   /**
