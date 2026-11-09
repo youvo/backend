@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint\Services;
 
+use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
@@ -63,60 +64,17 @@ class LinkMatcher {
   /**
    * Normalizes a URL, so that equivalent forms of it compare equal.
    *
-   * The result is only compared, never used as a URL, so decoded characters
-   * are not encoded again.
+   * Drops the fragment and a trailing slash, decodes the path and sorts the
+   * query parameters.
    */
   public static function normalize(string $url): string {
-
-    $parts = parse_url($url);
-    if ($parts === FALSE) {
-      return $url;
+    $parts = UrlHelper::parse($url);
+    $normalized = rtrim(rawurldecode((string) $parts['path']), '/');
+    if ($parts['query']) {
+      ksort($parts['query']);
+      $normalized .= '?' . UrlHelper::buildQuery($parts['query']);
     }
-
-    $result = '';
-    if (isset($parts['scheme'])) {
-      $result .= strtolower($parts['scheme']) . ':';
-    }
-    if (isset($parts['host'])) {
-      $result .= '//';
-      if (isset($parts['user'])) {
-        $result .= $parts['user'] . (isset($parts['pass']) ? ':' . $parts['pass'] : '') . '@';
-      }
-      $result .= strtolower($parts['host']);
-      if (isset($parts['port'])) {
-        $result .= ':' . $parts['port'];
-      }
-    }
-
-    $path = rawurldecode($parts['path'] ?? '');
-    if ($path !== '/') {
-      $path = rtrim($path, '/');
-    }
-    $result .= $path;
-
-    $parameters = [];
-    foreach (explode('&', $parts['query'] ?? '') as $parameter) {
-      if ($parameter === '') {
-        continue;
-      }
-      $key_and_value = explode('=', $parameter, 2);
-      $key = rawurldecode($key_and_value[0]);
-      if (isset($key_and_value[1])) {
-        $parameter = $key . '=' . rawurldecode($key_and_value[1]);
-      }
-      else {
-        $parameter = $key;
-      }
-      $parameters[] = ['key' => $key, 'parameter' => $parameter];
-    }
-
-    if ($parameters) {
-      // The sort is stable, so repeated keys keep their order.
-      usort($parameters, static fn (array $a, array $b): int => strcmp($a['key'], $b['key']));
-      $result .= '?' . implode('&', array_column($parameters, 'parameter'));
-    }
-
-    return $result;
+    return $normalized;
   }
 
 }

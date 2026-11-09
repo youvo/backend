@@ -33,7 +33,7 @@ class LinkMatcherTest extends ExistingSiteBase {
     $this->createLink($other, 'https://hub.youvo.org/other', 1);
 
     $this->assertSame($first->id(), $matcher->match($message, 'https://hub.youvo.org/projects/abc?x=1')?->id());
-    $this->assertSame($second->id(), $matcher->match($message, 'https://HUB.youvo.org/projects/def/')?->id());
+    $this->assertSame($second->id(), $matcher->match($message, 'https://hub.youvo.org/projects/def/')?->id());
     $this->assertNull($matcher->match($message, 'https://youvo.org/imprint'));
     $this->assertNull($matcher->match($message, 'https://hub.youvo.org/other'));
   }

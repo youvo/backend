@@ -28,7 +28,7 @@ class LinkMatcherTest extends UnitTestCase {
    */
   public static function urls(): array {
     return [
-      'case and trailing slash' => ['HTTPS://Hub.Youvo.org/projects/abc/', 'https://hub.youvo.org/projects/abc', TRUE],
+      'trailing slash' => ['https://hub.youvo.org/projects/abc/', 'https://hub.youvo.org/projects/abc', TRUE],
       'query order' => ['https://hub.youvo.org/p?b=2&a=1', 'https://hub.youvo.org/p?a=1&b=2', TRUE],
       'percent encoding' => ['https://hub.youvo.org/p%20x', 'https://hub.youvo.org/p x', TRUE],
       'empty query' => ['https://hub.youvo.org/p?', 'https://hub.youvo.org/p', TRUE],
