@@ -24,29 +24,15 @@ enum LettermintWebhook: string {
   case SuppressionRemoved = 'suppression.removed';
 
   /**
-   * Gets the Drupal event class of the type.
+   * Gets the Drupal event class of the webhook.
+   *
+   * Each case is named like its event class, without the Event suffix.
    *
    * @return class-string<\Drupal\lettermint\Event\LettermintWebhookEventBase>
    *   The event class.
    */
   public function eventClass(): string {
-    return match ($this) {
-      self::MessageCreated => MessageCreatedEvent::class,
-      self::MessageSent => MessageSentEvent::class,
-      self::MessageDelivered => MessageDeliveredEvent::class,
-      self::MessageSoftBounced => MessageSoftBouncedEvent::class,
-      self::MessageHardBounced => MessageHardBouncedEvent::class,
-      self::MessageFailed => MessageFailedEvent::class,
-      self::MessageSuppressed => MessageSuppressedEvent::class,
-      self::MessagePolicyRejected => MessagePolicyRejectedEvent::class,
-      self::MessageSpamComplaint => MessageSpamComplaintEvent::class,
-      self::MessageUnsubscribed => MessageUnsubscribedEvent::class,
-      self::MessageOpened => MessageOpenedEvent::class,
-      self::MessageClicked => MessageClickedEvent::class,
-      self::MessageAutoReplied => MessageAutoRepliedEvent::class,
-      self::SuppressionAdded => SuppressionAddedEvent::class,
-      self::SuppressionRemoved => SuppressionRemovedEvent::class,
-    };
+    return __NAMESPACE__ . '\\' . $this->name . 'Event';
   }
 
 }
