@@ -16,7 +16,7 @@ use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
 abstract class LettermintWebhookEventBase extends Event {
 
   public function __construct(
-    protected LettermintEventInterface $event,
+    protected LettermintEventInterface $storedEvent,
     protected ?LettermintMessageInterface $message,
     protected ?LettermintMessageLinkInterface $link,
   ) {}
@@ -25,35 +25,35 @@ abstract class LettermintWebhookEventBase extends Event {
    * Gets the ID of the webhook envelope.
    */
   public function getEventId(): string {
-    return $this->event->getEventId();
+    return $this->storedEvent->getEventId();
   }
 
   /**
    * Gets the Lettermint event type, such as message.delivered.
    */
   public function getType(): string {
-    return $this->event->getType();
+    return $this->storedEvent->getType();
   }
 
   /**
    * Gets the Lettermint ID of the message.
    */
   public function getMessageId(): ?string {
-    return $this->event->get('message_id')->value;
+    return $this->storedEvent->get('message_id')->value;
   }
 
   /**
    * Gets the time the event occurred at Lettermint.
    */
   public function getOccurredAt(): int {
-    return $this->event->getOccurredAt();
+    return $this->storedEvent->getOccurredAt();
   }
 
   /**
    * Gets the ID of the route the message went through.
    */
   public function getRouteId(): ?string {
-    $route_id = $this->event->getPayload()['context']['route_id'] ?? NULL;
+    $route_id = $this->storedEvent->getPayload()['context']['route_id'] ?? NULL;
     return is_string($route_id) ? $route_id : NULL;
   }
 
@@ -64,7 +64,7 @@ abstract class LettermintWebhookEventBase extends Event {
    *   The tags as Lettermint sent them.
    */
   public function getTags(): array {
-    $tags = $this->event->getData()['tags'] ?? [];
+    $tags = $this->storedEvent->getData()['tags'] ?? [];
     return is_array($tags) ? $tags : [];
   }
 
@@ -75,7 +75,7 @@ abstract class LettermintWebhookEventBase extends Event {
    *   The metadata as Lettermint sent it.
    */
   public function getMetadata(): array {
-    $metadata = $this->event->getData()['metadata'] ?? [];
+    $metadata = $this->storedEvent->getData()['metadata'] ?? [];
     return is_array($metadata) ? $metadata : [];
   }
 
@@ -83,35 +83,35 @@ abstract class LettermintWebhookEventBase extends Event {
    * Gets the ID of the Lettermint message entity.
    */
   public function getMessageEntityId(): ?int {
-    return $this->event->getMessageEntityId();
+    return $this->storedEvent->getMessageEntityId();
   }
 
   /**
    * Gets the tracking event ID that ties repeated opens or clicks together.
    */
   public function getTrackingEventId(): ?string {
-    return $this->event->getTrackingEventId();
+    return $this->storedEvent->getTrackingEventId();
   }
 
   /**
    * Gets the revision of the bot classification.
    */
   public function getClassificationRevision(): int {
-    return $this->event->getClassificationRevision();
+    return $this->storedEvent->getClassificationRevision();
   }
 
   /**
    * Gets the bot classification.
    */
   public function getClassification(): ?string {
-    return $this->event->get('classification')->value;
+    return $this->storedEvent->get('classification')->value;
   }
 
   /**
    * Checks whether the event counts for engagement metrics.
    */
   public function countsForMetrics(): bool {
-    return $this->event->countsForMetrics();
+    return $this->storedEvent->countsForMetrics();
   }
 
   /**
@@ -125,7 +125,7 @@ abstract class LettermintWebhookEventBase extends Event {
    * Checks whether an earlier revision of the same event was stored.
    */
   public function isRevision(): bool {
-    return $this->event->hasEarlierRevision();
+    return $this->storedEvent->hasEarlierRevision();
   }
 
 }
