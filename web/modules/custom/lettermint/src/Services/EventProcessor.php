@@ -5,7 +5,7 @@ namespace Drupal\lettermint\Services;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
-use Drupal\lettermint\Event\LettermintEvents;
+use Drupal\lettermint\Event\LettermintEventType;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 /**
@@ -31,10 +31,11 @@ class EventProcessor {
       return;
     }
 
+    $type = LettermintEventType::tryFrom($event->getType());
     $message = $this->resolveMessage($event);
     $link = NULL;
     $destination_url = $event->getData()['destination_url'] ?? NULL;
-    if ($event->getType() === 'message.clicked' && $message && is_string($destination_url) && $destination_url !== '') {
+    if ($type === LettermintEventType::MessageClicked && $message && is_string($destination_url) && $destination_url !== '') {
       $link = $this->linkMatcher->match($message, $destination_url);
     }
 
@@ -43,8 +44,8 @@ class EventProcessor {
 
     // The changes are not saved yet, so a failed dispatch leaves the row
     // untouched.
-    $class = LettermintEvents::classFor($event->getType());
-    if ($class !== NULL) {
+    if ($type !== NULL) {
+      $class = $type->eventClass();
       $this->eventDispatcher->dispatch(new $class($event, $message, $link));
     }
 
