@@ -93,7 +93,9 @@ class MessageAccumulatorTest extends ExistingSiteBase {
       'message_id' => $message->getMessageId(),
       'response' => ['content' => '421 Try again later'],
     ]);
-    $this->assertSame('hard_bounced', $this->reload($message)->getDeliveryStatus());
+    $reloaded = $this->reload($message);
+    $this->assertSame('hard_bounced', $reloaded->getDeliveryStatus());
+    $this->assertSame('550 No such user', $reloaded->get('bounce_reason')->value);
   }
 
   /**

@@ -94,7 +94,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
       return;
     }
     $this->resolveDeliveryStatus($message, DeliveryStatus::SoftBounced);
-    $this->setBounceReason($message, $event->getData());
+    $this->setBounceReason($message, DeliveryStatus::SoftBounced, $event->getData());
     $message->save();
   }
 
@@ -108,7 +108,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     }
     $this->setEarliest($message, 'hard_bounced_at', $event->getOccurredAt());
     $this->resolveDeliveryStatus($message, DeliveryStatus::HardBounced);
-    $this->setBounceReason($message, $event->getData());
+    $this->setBounceReason($message, DeliveryStatus::HardBounced, $event->getData());
     $message->save();
   }
 
@@ -263,14 +263,19 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
   /**
    * Sets the bounce reason from the response of the receiving server.
    *
+   * Only when the bounce's status won, so that the reason always belongs to
+   * the stored status and a soft bounce keeps a hard bounce's reason.
+   *
    * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
-   *   The message.
+   *   The message, with the resolved delivery status.
+   * @param \Drupal\lettermint\DeliveryStatus $status
+   *   The status of the bounce.
    * @param array<string, mixed> $data
    *   The data of the bounce event.
    */
-  protected function setBounceReason(LettermintMessageInterface $message, array $data): void {
+  protected function setBounceReason(LettermintMessageInterface $message, DeliveryStatus $status, array $data): void {
     $reason = $data['response']['content'] ?? NULL;
-    if (is_string($reason) && $reason !== '') {
+    if ($message->getDeliveryStatus() === $status->value && is_string($reason) && $reason !== '') {
       $message->set('bounce_reason', $reason);
     }
   }
@@ -289,7 +294,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    * Counts the human opens or clicks of a message or link.
    *
    * The current event is not saved as processed yet and has no message or
-   * link reference in the database, so it is included by its ID.
+   * link reference in the database, so it is included by its envelope ID.
    *
    * @param \Drupal\lettermint\Event\LettermintWebhookEventBase $event
    *   The open or click event being processed.
@@ -308,7 +313,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
       ->condition('e.processed', 1);
     $query->condition($query->orConditionGroup()
       ->condition($processed)
-      ->condition('e.id', $event->getStoredEventEntityId()));
+      ->condition('e.event_id', $event->getEventId()));
     $rows = $query->execute()->fetchAll();
 
     // Lettermint revises the classification of an open or click under the

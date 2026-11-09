@@ -80,13 +80,6 @@ abstract class LettermintWebhookEventBase extends Event {
   }
 
   /**
-   * Gets the ID of the stored webhook event entity.
-   */
-  public function getStoredEventEntityId(): int {
-    return (int) $this->storedEvent->id();
-  }
-
-  /**
    * Gets the ID of the Lettermint message entity.
    */
   public function getMessageEntityId(): ?int {

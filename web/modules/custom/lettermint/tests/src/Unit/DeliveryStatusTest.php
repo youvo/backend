@@ -19,14 +19,14 @@ class DeliveryStatusTest extends UnitTestCase {
    * Tests which status wins.
    */
   #[DataProvider('providerResolve')]
-  public function testResolve(string $current, string $incoming, string $expected): void {
+  public function testResolve(?string $current, string $incoming, string $expected): void {
     $this->assertSame($expected, DeliveryStatus::resolve($current, $incoming));
   }
 
   /**
    * Provides the current, the incoming and the expected status.
    *
-   * @return array<array{string, string, string}>
+   * @return array<array{?string, string, string}>
    *   The test cases.
    */
   public static function providerResolve(): array {
@@ -38,6 +38,7 @@ class DeliveryStatusTest extends UnitTestCase {
       ['suppressed', 'hard_bounced', 'hard_bounced'],
       ['hard_bounced', 'failed', 'hard_bounced'],
       ['failed', 'suppressed', 'failed'],
+      [NULL, 'soft_bounced', 'soft_bounced'],
     ];
   }
 
