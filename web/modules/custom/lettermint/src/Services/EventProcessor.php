@@ -5,7 +5,7 @@ namespace Drupal\lettermint\Services;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
-use Drupal\lettermint\Event\LettermintEvent;
+use Drupal\lettermint\Event\LettermintWebhook;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 /**
@@ -31,11 +31,11 @@ class EventProcessor {
       return;
     }
 
-    $type = LettermintEvent::tryFrom($event->getType());
+    $webhook = LettermintWebhook::tryFrom($event->getType());
     $message = $this->resolveMessage($event);
     $link = NULL;
     $destination_url = $event->getData()['destination_url'] ?? NULL;
-    if ($type === LettermintEvent::MessageClicked && $message && is_string($destination_url) && $destination_url !== '') {
+    if ($webhook === LettermintWebhook::MessageClicked && $message && is_string($destination_url) && $destination_url !== '') {
       $link = $this->linkMatcher->match($message, $destination_url);
     }
 
@@ -44,8 +44,8 @@ class EventProcessor {
 
     // The changes are not saved yet, so a failed dispatch leaves the row
     // untouched.
-    if ($type !== NULL) {
-      $class = $type->class();
+    if ($webhook !== NULL) {
+      $class = $webhook->eventClass();
       $this->eventDispatcher->dispatch(new $class($event, $message, $link));
     }
 
