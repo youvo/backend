@@ -1,0 +1,17 @@
+webhook:
+  enabled: true
+  processing: true
+  events:
+    - message.created
+    - message.delivered
+    - message.soft_bounced
+    - message.hard_bounced
+    - message.failed
+    - message.suppressed
+    - message.policy_rejected
+    - message.spam_complaint
+    - message.unsubscribed
+    - message.opened
+    - message.clicked
+    - suppression.added
+    - suppression.removed

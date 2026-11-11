@@ -1,0 +1,120 @@
+<?php
+
+namespace Drupal\lettermint\Entity;
+
+use Drupal\Core\Entity\ContentEntityInterface;
+
+/**
+ * Provides an interface for Lettermint messages.
+ */
+interface LettermintMessageInterface extends ContentEntityInterface {
+
+  /**
+   * The send state of a message before it is sent.
+   */
+  const string STATUS_QUEUED = 'queued';
+
+  /**
+   * The send state of a message Lettermint accepted.
+   */
+  const string STATUS_ACCEPTED = 'accepted';
+
+  /**
+   * Gets the message type, transactional or broadcast.
+   */
+  public function getMessageType(): string;
+
+  /**
+   * Gets the ID of the route.
+   */
+  public function getRouteId(): string;
+
+  /**
+   * Gets the route.
+   */
+  public function getRoute(): ?LettermintRouteInterface;
+
+  /**
+   * Gets the ID of the recipient user.
+   */
+  public function getUserId(): ?int;
+
+  /**
+   * Gets the recipient address.
+   */
+  public function getEmail(): ?string;
+
+  /**
+   * Gets the Lettermint message ID.
+   */
+  public function getMessageId(): ?string;
+
+  /**
+   * Sets the Lettermint message ID.
+   */
+  public function setMessageId(string $message_id): static;
+
+  /**
+   * Gets the idempotency key.
+   */
+  public function getIdempotencyKey(): ?string;
+
+  /**
+   * Gets the send state.
+   */
+  public function getStatus(): string;
+
+  /**
+   * Gets the last known delivery outcome.
+   */
+  public function getDeliveryStatus(): ?string;
+
+  /**
+   * Checks whether opens are tracked.
+   */
+  public function tracksOpens(): bool;
+
+  /**
+   * Checks whether clicks are tracked.
+   */
+  public function tracksClicks(): bool;
+
+  /**
+   * Sets whether opens and clicks are tracked.
+   *
+   * @param array{opens: bool, clicks: bool} $tracking
+   *   The tracking settings, as the tracking policy returns them.
+   */
+  public function setTracking(array $tracking): static;
+
+  /**
+   * Checks whether this is a test send.
+   */
+  public function isTest(): bool;
+
+  /**
+   * Gets the tags in the format of the Lettermint API.
+   *
+   * @return list<array{name: string, value: string}>
+   *   The tags in delta order.
+   */
+  public function getTags(): array;
+
+  /**
+   * Gets the value of a tag.
+   */
+  public function getTag(string $name): ?string;
+
+  /**
+   * Adds a tag, replacing the value of an existing tag with that name.
+   */
+  public function addTag(string $name, string $value): static;
+
+  /**
+   * Marks the message as accepted by Lettermint.
+   *
+   * Keeps the first acceptance time. The caller saves the message.
+   */
+  public function markAccepted(string $message_id, int $time): static;
+
+}

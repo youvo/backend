@@ -102,6 +102,7 @@
         "drupal/views_autocomplete_filters": "^2.0",
         "drush/drush": "^13.3",
         "lcobucci/clock": "^3.2",
+        "lettermint/lettermint-php": "^3.3",
         "mglaman/composer-drupal-lenient": "*",
         "npm-asset/chart.js": "4.5.1",
         "npm-asset/chartjs-adapter-date-fns": "3.0.0",

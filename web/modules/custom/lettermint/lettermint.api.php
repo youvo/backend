@@ -1,0 +1,59 @@
+<?php
+
+/**
+ * @file
+ * Hooks provided by the Lettermint module.
+ */
+
+use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
+
+/**
+ * @addtogroup hooks
+ * @{
+ */
+
+/**
+ * Alters whether opens and clicks of a message are tracked.
+ *
+ * Runs at send time and again when engagement events arrive, so switching
+ * tracking off here also drops engagement on messages already sent.
+ *
+ * @param array{opens: bool, clicks: bool} $tracking
+ *   Whether opens and clicks are tracked.
+ * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
+ *   The message.
+ */
+function hook_lettermint_message_tracking_alter(array &$tracking, LettermintMessageInterface $message): void {
+  if ($message->getTag('topic') === 'security') {
+    $tracking = ['opens' => FALSE, 'clicks' => FALSE];
+  }
+}
+
+/**
+ * Resolves a clicked URL to a link of the message.
+ *
+ * Called when no link of the message matches the URL exactly.
+ *
+ * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
+ *   The message the click came from.
+ * @param string $url
+ *   The clicked destination URL.
+ *
+ * @return \Drupal\lettermint\Entity\LettermintMessageLinkInterface|null
+ *   A link of this message, or NULL if the URL is unknown to the module.
+ */
+function hook_lettermint_message_link_resolve(LettermintMessageInterface $message, string $url): ?LettermintMessageLinkInterface {
+  $links = \Drupal::entityTypeManager()
+    ->getStorage('lettermint_message_link')
+    ->loadByProperties([
+      'message' => $message->id(),
+      'destination_url' => strtok($url, '?'),
+    ]);
+  $link = reset($links);
+  return $link instanceof LettermintMessageLinkInterface ? $link : NULL;
+}
+
+/**
+ * @} End of "addtogroup hooks".
+ */

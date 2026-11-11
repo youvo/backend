@@ -1,0 +1,11 @@
+uuid: c32d8331-949c-401b-a8dc-00d853fb53cf
+langcode: en
+status: true
+dependencies:
+  module:
+    - lettermint
+id: lettermint_message_link--lettermint_message_link
+disabled: true
+path: lettermint_message_link/lettermint_message_link
+resourceType: lettermint_message_link--lettermint_message_link
+resourceFields: {  }

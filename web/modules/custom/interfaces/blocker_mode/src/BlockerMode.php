@@ -57,6 +57,8 @@ class BlockerMode implements BlockerModeInterface {
       $allowed_routes[] = 'user.logout';
       // The mail door verifies its own signature.
       $allowed_routes[] = 'mailer_door.go';
+      // Lettermint webhooks are verified by their signature.
+      $allowed_routes[] = 'lettermint.webhook';
       if (in_array($route_name, $allowed_routes, TRUE)) {
         return FALSE;
       }

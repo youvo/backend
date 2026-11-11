@@ -1,0 +1,32 @@
+services:
+  lettermint.client_factory:
+    class: Drupal\lettermint\Service\LettermintClientFactory
+  Drupal\lettermint\Service\LettermintClientFactory: '@lettermint.client_factory'
+  lettermint.tracking_policy:
+    class: Drupal\lettermint\Service\TrackingPolicy
+    arguments: ['@module_handler', '@entity_type.manager']
+  Drupal\lettermint\Service\TrackingPolicy: '@lettermint.tracking_policy'
+  lettermint.event_store:
+    class: Drupal\lettermint\Service\EventStore
+    arguments: ['@entity_type.manager', '@database', '@datetime.time', '@logger.channel.lettermint']
+  Drupal\lettermint\Service\EventStore: '@lettermint.event_store'
+  logger.channel.lettermint:
+    parent: logger.channel_base
+    arguments: ['lettermint']
+  lettermint.webhook_config:
+    class: Drupal\lettermint\Service\WebhookConfig
+    arguments: ['@config.factory']
+  Drupal\lettermint\Service\WebhookConfig: '@lettermint.webhook_config'
+  lettermint.link_matcher:
+    class: Drupal\lettermint\Service\LinkMatcher
+    arguments: ['@entity_type.manager', '@module_handler']
+  Drupal\lettermint\Service\LinkMatcher: '@lettermint.link_matcher'
+  lettermint.event_processor:
+    class: Drupal\lettermint\Service\EventProcessor
+    arguments: ['@entity_type.manager', '@event_dispatcher', '@lettermint.link_matcher']
+  Drupal\lettermint\Service\EventProcessor: '@lettermint.event_processor'
+  lettermint.message_accumulator_subscriber:
+    class: Drupal\lettermint\EventSubscriber\MessageAccumulatorSubscriber
+    arguments: ['@entity_type.manager', '@database', '@lettermint.tracking_policy']
+    tags:
+      - { name: event_subscriber }

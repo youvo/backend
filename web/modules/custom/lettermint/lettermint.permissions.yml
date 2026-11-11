@@ -1,0 +1,8 @@
+administer lettermint:
+  title: 'Administer Lettermint'
+  description: 'Configure the Lettermint integration.'
+  restrict access: true
+
+view lettermint messages:
+  title: 'View Lettermint messages'
+  description: 'View messages and events tracked by Lettermint.'
