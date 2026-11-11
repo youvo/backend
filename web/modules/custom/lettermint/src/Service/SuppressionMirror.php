@@ -12,6 +12,7 @@ class SuppressionMirror {
 
   public function __construct(
     protected EntityTypeManagerInterface $entityTypeManager,
+    protected LettermintClientFactory $clientFactory,
   ) {}
 
   /**
@@ -33,7 +34,8 @@ class SuppressionMirror {
     $suppression = $this->load($suppression_id);
     if ($suppression === NULL) {
       /** @var \Drupal\lettermint\Entity\LettermintSuppressionInterface $suppression */
-      $suppression = $this->entityTypeManager->getStorage('lettermint_suppression')
+      $suppression = $this->entityTypeManager
+        ->getStorage('lettermint_suppression')
         ->create(['suppression_id' => $suppression_id]);
     }
 
@@ -50,6 +52,7 @@ class SuppressionMirror {
     $suppression->set('reason', $data['reason'] ?? NULL);
     $suppression->set('created_at', $created_at);
     $suppression->save();
+
     return $suppression;
   }
 
@@ -58,6 +61,41 @@ class SuppressionMirror {
    */
   public function remove(string $suppression_id): void {
     $this->load($suppression_id)?->delete();
+  }
+
+  /**
+   * Replaces the mirror with the suppressions Lettermint lists.
+   *
+   * The local rows missing from the list are deleted only after the whole
+   * list was read. An API error propagates and deletes nothing.
+   *
+   * @return array{saved: int, removed: int}|null
+   *   The numbers of saved and removed rows, or NULL without a client.
+   */
+  public function sync(): ?array {
+
+    $client = $this->clientFactory->get();
+    if ($client === NULL) {
+      return NULL;
+    }
+
+    $seen = [];
+    foreach ($client->suppressions->iterate() as $remote) {
+      /** @var array<string, mixed> $data */
+      $data = $remote->toArray();
+      $this->upsert($data);
+      $seen[] = (string) $data['id'];
+    }
+
+    $storage = $this->entityTypeManager->getStorage('lettermint_suppression');
+    $query = $storage->getQuery()->accessCheck(FALSE);
+    if (!empty($seen)) {
+      $query->condition('suppression_id', $seen, 'NOT IN');
+    }
+    $stale = $storage->loadMultiple($query->execute());
+    $storage->delete($stale);
+
+    return ['saved' => count($seen), 'removed' => count($stale)];
   }
 
   /**
@@ -73,15 +111,18 @@ class SuppressionMirror {
 
     $storage = $this->entityTypeManager->getStorage('lettermint_suppression');
     $query = $storage->getQuery()->accessCheck(FALSE);
+
+    // A suppression applies to the address itself or to its whole domain.
     $address = $query->andConditionGroup()
       ->condition('type', 'email')
       ->condition('value', $email);
     $whole_domain = $query->andConditionGroup()
       ->condition('type', 'domain')
       ->condition('value', $domain);
-    $ids = $query
-      ->condition($query->orConditionGroup()->condition($address)->condition($whole_domain))
-      ->execute();
+    $address_or_domain = $query->orConditionGroup()
+      ->condition($address)
+      ->condition($whole_domain);
+    $ids = $query->condition($address_or_domain)->execute();
 
     /** @var \Drupal\lettermint\Entity\LettermintSuppressionInterface[] $suppressions */
     $suppressions = $storage->loadMultiple($ids);
@@ -92,7 +133,8 @@ class SuppressionMirror {
    * Loads the row of a suppression ID.
    */
   protected function load(string $suppression_id): ?LettermintSuppressionInterface {
-    $suppressions = $this->entityTypeManager->getStorage('lettermint_suppression')
+    $suppressions = $this->entityTypeManager
+      ->getStorage('lettermint_suppression')
       ->loadByProperties(['suppression_id' => $suppression_id]);
     $suppression = reset($suppressions);
     return $suppression instanceof LettermintSuppressionInterface ? $suppression : NULL;

@@ -63,6 +63,7 @@ services:
     class: Drupal\lettermint\Service\SuppressionMirror
     arguments:
       - '@entity_type.manager'
+      - '@lettermint.client_factory'
   Drupal\lettermint\Service\SuppressionMirror: '@lettermint.suppression_mirror'
 
   lettermint.suppression_mirror_subscriber:

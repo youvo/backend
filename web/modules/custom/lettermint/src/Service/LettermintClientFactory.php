@@ -57,6 +57,20 @@ class LettermintClientFactory {
   }
 
   /**
+   * Gets the ID of the webhook that posts to this site.
+   */
+  public function getWebhookId(): ?string {
+    return $this->getSetting('webhook_id');
+  }
+
+  /**
+   * Gets the ID of the Lettermint project of this site.
+   */
+  public function getProjectId(): ?string {
+    return $this->getSetting('project_id');
+  }
+
+  /**
    * Gets the recipients that check scenarios may send to.
    *
    * @return string[]
