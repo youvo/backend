@@ -66,6 +66,16 @@ class LettermintModulesKernelTest extends KernelTestBase {
       ->count()
       ->execute();
     $this->assertSame(1, (int) $count);
+
+    $this->installEntitySchema('lettermint_suppression');
+    $mirror = $this->container->get('lettermint.suppression_mirror');
+    $suppression = $mirror->upsert([
+      'id' => 'sup-kernel',
+      'type' => 'email',
+      'value' => 'Kernel@Example.org',
+    ]);
+    $found = $mirror->forEmail('kernel@example.org');
+    $this->assertSame([(int) $suppression->id()], array_keys($found));
   }
 
 }

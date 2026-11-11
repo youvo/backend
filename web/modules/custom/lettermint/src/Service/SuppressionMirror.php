@@ -1,0 +1,101 @@
+<?php
+
+namespace Drupal\lettermint\Service;
+
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\lettermint\Entity\LettermintSuppressionInterface;
+
+/**
+ * Mirrors the Lettermint suppressions in Drupal.
+ */
+class SuppressionMirror {
+
+  public function __construct(
+    protected EntityTypeManagerInterface $entityTypeManager,
+  ) {}
+
+  /**
+   * Stores a suppression, or updates the row of its ID.
+   *
+   * The webhook payload is unverified: an email key stands in for a missing
+   * value, and a missing type means an email suppression.
+   *
+   * @param array<string, mixed> $data
+   *   The suppression as Lettermint describes it: id, type, value, scope,
+   *   route_id, applies_to, reason and created_at.
+   *
+   * @return \Drupal\lettermint\Entity\LettermintSuppressionInterface
+   *   The stored suppression.
+   */
+  public function upsert(array $data): LettermintSuppressionInterface {
+
+    $suppression_id = (string) $data['id'];
+    $suppression = $this->load($suppression_id);
+    if ($suppression === NULL) {
+      /** @var \Drupal\lettermint\Entity\LettermintSuppressionInterface $suppression */
+      $suppression = $this->entityTypeManager->getStorage('lettermint_suppression')
+        ->create(['suppression_id' => $suppression_id]);
+    }
+
+    $created_at = $data['created_at'] ?? NULL;
+    if (is_string($created_at)) {
+      $created_at = strtotime($created_at) ?: NULL;
+    }
+
+    $suppression->set('type', $data['type'] ?? 'email');
+    $suppression->set('value', mb_strtolower((string) ($data['value'] ?? $data['email'] ?? '')));
+    $suppression->set('scope', $data['scope'] ?? NULL);
+    $suppression->set('route_id', $data['route_id'] ?? NULL);
+    $suppression->set('applies_to', $data['applies_to'] ?? NULL);
+    $suppression->set('reason', $data['reason'] ?? NULL);
+    $suppression->set('created_at', $created_at);
+    $suppression->save();
+    return $suppression;
+  }
+
+  /**
+   * Deletes the row of a suppression ID, if there is one.
+   */
+  public function remove(string $suppression_id): void {
+    $this->load($suppression_id)?->delete();
+  }
+
+  /**
+   * Finds the suppressions that apply to an email address.
+   *
+   * @return \Drupal\lettermint\Entity\LettermintSuppressionInterface[]
+   *   The suppressions of the address and of its domain.
+   */
+  public function forEmail(string $email): array {
+
+    $email = mb_strtolower($email);
+    $domain = substr($email, strrpos($email, '@') + 1);
+
+    $storage = $this->entityTypeManager->getStorage('lettermint_suppression');
+    $query = $storage->getQuery()->accessCheck(FALSE);
+    $address = $query->andConditionGroup()
+      ->condition('type', 'email')
+      ->condition('value', $email);
+    $whole_domain = $query->andConditionGroup()
+      ->condition('type', 'domain')
+      ->condition('value', $domain);
+    $ids = $query
+      ->condition($query->orConditionGroup()->condition($address)->condition($whole_domain))
+      ->execute();
+
+    /** @var \Drupal\lettermint\Entity\LettermintSuppressionInterface[] $suppressions */
+    $suppressions = $storage->loadMultiple($ids);
+    return $suppressions;
+  }
+
+  /**
+   * Loads the row of a suppression ID.
+   */
+  protected function load(string $suppression_id): ?LettermintSuppressionInterface {
+    $suppressions = $this->entityTypeManager->getStorage('lettermint_suppression')
+      ->loadByProperties(['suppression_id' => $suppression_id]);
+    $suppression = reset($suppressions);
+    return $suppression instanceof LettermintSuppressionInterface ? $suppression : NULL;
+  }
+
+}

@@ -1,0 +1,11 @@
+uuid: 604addb1-5043-4edb-aacb-8decff9e47d5
+langcode: en
+status: true
+dependencies:
+  module:
+    - lettermint
+id: lettermint_suppression--lettermint_suppression
+disabled: true
+path: lettermint_suppression/lettermint_suppression
+resourceType: lettermint_suppression--lettermint_suppression
+resourceFields: {  }
