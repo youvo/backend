@@ -1,0 +1,11 @@
+uuid: 94b03081-0936-4a51-9abc-33ae139e1a07
+langcode: en
+status: true
+dependencies:
+  module:
+    - lettermint
+id: lettermint_event--lettermint_event
+disabled: true
+path: lettermint_event/lettermint_event
+resourceType: lettermint_event--lettermint_event
+resourceFields: {  }

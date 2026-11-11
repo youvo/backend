@@ -1,0 +1,11 @@
+uuid: 04bb36c2-5818-47e9-99b6-f1bcf3693c42
+langcode: en
+status: true
+dependencies:
+  module:
+    - lettermint
+id: lettermint_route--lettermint_route
+disabled: true
+path: lettermint_route/lettermint_route
+resourceType: lettermint_route--lettermint_route
+resourceFields: {  }
