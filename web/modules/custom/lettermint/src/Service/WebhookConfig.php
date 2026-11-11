@@ -31,4 +31,17 @@ class WebhookConfig {
     return (bool) $this->configFactory->get('lettermint.settings')->get('webhook.processing');
   }
 
+  /**
+   * Gets the event types the webhook should send.
+   *
+   * @return string[]
+   *   The configured event types.
+   */
+  public function getEvents(): array {
+    $events = $this->configFactory
+      ->get('lettermint.settings')
+      ->get('webhook.events');
+    return is_array($events) ? $events : [];
+  }
+
 }

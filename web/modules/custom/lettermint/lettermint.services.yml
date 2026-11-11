@@ -80,3 +80,15 @@ services:
       - '@entity_type.manager'
       - '@database'
   Drupal\lettermint\Service\PrivacyCleanup: '@lettermint.privacy_cleanup'
+
+  # Health: the check of the webhook and its deliveries.
+  lettermint.webhook_health:
+    class: Drupal\lettermint\Service\WebhookHealth
+    arguments:
+      - '@lettermint.client_factory'
+      - '@database'
+      - '@event_dispatcher'
+      - '@logger.channel.lettermint'
+      - '@state'
+      - '@lettermint.webhook_config'
+  Drupal\lettermint\Service\WebhookHealth: '@lettermint.webhook_health'

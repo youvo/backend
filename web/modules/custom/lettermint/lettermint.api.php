@@ -57,3 +57,15 @@ function hook_lettermint_message_link_resolve(LettermintMessageInterface $messag
 /**
  * @} End of "addtogroup hooks".
  */
+
+/**
+ * Events dispatched by the Lettermint module, besides the webhook events.
+ *
+ * - \Drupal\lettermint\Event\WebhookHealthEvent: the hourly webhook health
+ *   check found problems that differ from those of the check before,
+ *   including when they were resolved. getProblems() returns sentences that
+ *   start with a fixed prefix ("Webhook disabled", "Webhook events differ:",
+ *   "No webhook call since:", "Failed deliveries:", "Stuck events:",
+ *   "Lettermint API error:"), and getFailedDeliveries() the failed deliveries
+ *   since the check before.
+ */
