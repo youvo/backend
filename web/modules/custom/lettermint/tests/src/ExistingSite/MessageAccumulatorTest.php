@@ -186,6 +186,34 @@ class MessageAccumulatorTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a revision arriving after a higher one sets no time.
+   */
+  public function testLateEarlierRevision(): void {
+
+    $message = $this->createMessage();
+    $tracking_event_id = 'te-' . $this->randomMachineName();
+    $this->process('message.opened', [
+      'opened_at' => $this->at(150),
+      'message_id' => $message->getMessageId(),
+      'tracking_event_id' => $tracking_event_id,
+      'classification_revision' => 2,
+      'bot' => ['classification' => 'genuine'],
+    ]);
+    $this->process('message.opened', [
+      'opened_at' => $this->at(100),
+      'message_id' => $message->getMessageId(),
+      'tracking_event_id' => $tracking_event_id,
+      'classification_revision' => 1,
+      'bot' => ['classification' => 'privacy_proxy'],
+    ]);
+
+    $reloaded = $this->reload($message);
+    $this->assertNull($reloaded->get('privacy_opened_at')->value);
+    $this->assertSame(150, (int) $reloaded->get('opened_at')->value);
+    $this->assertSame(1, (int) $reloaded->get('open_count')->value);
+  }
+
+  /**
    * Tests that clicks count on the message and on the matched link.
    */
   public function testClickOnLink(): void {

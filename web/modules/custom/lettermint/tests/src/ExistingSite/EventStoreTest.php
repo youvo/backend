@@ -3,7 +3,9 @@
 namespace Drupal\Tests\lettermint\ExistingSite;
 
 use Drupal\Core\Entity\EntityStorageException;
+use Drupal\lettermint\Service\EventStore;
 use PHPUnit\Framework\Attributes\Group;
+use Psr\Log\LoggerInterface;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
 /**
@@ -55,12 +57,19 @@ class EventStoreTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that an envelope without an ID is not stored.
+   * Tests that an envelope without an ID is logged and not stored.
    */
   public function testMissingId(): void {
 
     $message_id = 'lm-' . $this->randomMachineName();
-    $store = \Drupal::service('lettermint.event_store');
+    $logger = $this->createMock(LoggerInterface::class);
+    $logger->expects($this->once())->method('warning');
+    $store = new EventStore(
+      \Drupal::entityTypeManager(),
+      \Drupal::database(),
+      \Drupal::time(),
+      $logger,
+    );
     $this->assertNull($store->storeOnce([
       'event' => 'message.delivered',
       'data' => ['message_id' => $message_id],

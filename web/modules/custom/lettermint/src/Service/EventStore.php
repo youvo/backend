@@ -45,6 +45,9 @@ class EventStore {
     // A NULL never collides in the unique key, so it would not dedupe.
     $event_id = $envelope['id'] ?? NULL;
     if (!is_string($event_id) || $event_id === '') {
+      $this->logger->warning('Dropped a @type Lettermint event without an ID.', [
+        '@type' => $envelope['event'] ?? 'untyped',
+      ]);
       return NULL;
     }
     // A truncated ID could collide with another envelope.

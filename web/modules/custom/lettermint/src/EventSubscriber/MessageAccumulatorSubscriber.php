@@ -167,8 +167,10 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
       return;
     }
 
-    $field = $event->isPrivacyProxy() ? 'privacy_opened_at' : 'opened_at';
-    $this->setEarliest($message, $field, $event->getOccurredAt());
+    if (!$this->isSuperseded($event)) {
+      $field = $event->isPrivacyProxy() ? 'privacy_opened_at' : 'opened_at';
+      $this->setEarliest($message, $field, $event->getOccurredAt());
+    }
     $message->set('open_count', $this->countHuman($event, 'message', (int) $message->id()));
     $message->save();
   }
@@ -183,7 +185,10 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
       return;
     }
 
-    $this->setEarliest($message, 'clicked_at', $event->getOccurredAt());
+    $superseded = $this->isSuperseded($event);
+    if (!$superseded) {
+      $this->setEarliest($message, 'clicked_at', $event->getOccurredAt());
+    }
     $message->set('click_count', $this->countHuman($event, 'message', (int) $message->id()));
     $message->save();
 
@@ -195,7 +200,9 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     if (!$link instanceof LettermintMessageLinkInterface) {
       return;
     }
-    $this->setEarliest($link, 'clicked_at', $event->getOccurredAt());
+    if (!$superseded) {
+      $this->setEarliest($link, 'clicked_at', $event->getOccurredAt());
+    }
     $link->set('click_count', $this->countHuman($event, 'link', $link_id));
     $link->save();
   }
@@ -288,6 +295,28 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     if ($current === NULL || $time < (int) $current) {
       $entity->set($field, $time);
     }
+  }
+
+  /**
+   * Checks whether a higher revision of the open or click was stored.
+   *
+   * A revision that arrives late carries an outdated classification, so it
+   * must not set the time of the first open or click.
+   */
+  protected function isSuperseded(LettermintWebhookEventBase $event): bool {
+    $tracking_event_id = $event->getTrackingEventId();
+    $message_id = $event->getMessageId();
+    if (empty($tracking_event_id) || empty($message_id)) {
+      return FALSE;
+    }
+    $count = $this->database->select('lettermint_event', 'e')
+      ->condition('e.tracking_event_id', $tracking_event_id)
+      ->condition('e.message_id', $message_id)
+      ->condition('e.classification_revision', $event->getClassificationRevision(), '>')
+      ->countQuery()
+      ->execute()
+      ->fetchField();
+    return $count > 0;
   }
 
   /**
