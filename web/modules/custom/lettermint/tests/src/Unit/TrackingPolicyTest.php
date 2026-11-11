@@ -5,7 +5,7 @@ namespace Drupal\Tests\lettermint\Unit;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
-use Drupal\lettermint\Services\TrackingPolicy;
+use Drupal\lettermint\Service\TrackingPolicy;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;

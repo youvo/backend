@@ -3,7 +3,7 @@
 namespace Drupal\Tests\lettermint\ExistingSite;
 
 use Drupal\Component\Serialization\Json;
-use Drupal\lettermint\Services\EventStore;
+use Drupal\lettermint\Service\EventStore;
 use Drupal\Tests\lettermint\Traits\LettermintWebhookTrait;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;

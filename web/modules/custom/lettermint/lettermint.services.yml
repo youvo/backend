@@ -1,30 +1,30 @@
 services:
   lettermint.client_factory:
-    class: Drupal\lettermint\Services\LettermintClientFactory
-  Drupal\lettermint\Services\LettermintClientFactory: '@lettermint.client_factory'
+    class: Drupal\lettermint\Service\LettermintClientFactory
+  Drupal\lettermint\Service\LettermintClientFactory: '@lettermint.client_factory'
   lettermint.tracking_policy:
-    class: Drupal\lettermint\Services\TrackingPolicy
+    class: Drupal\lettermint\Service\TrackingPolicy
     arguments: ['@module_handler', '@entity_type.manager']
-  Drupal\lettermint\Services\TrackingPolicy: '@lettermint.tracking_policy'
+  Drupal\lettermint\Service\TrackingPolicy: '@lettermint.tracking_policy'
   lettermint.event_store:
-    class: Drupal\lettermint\Services\EventStore
+    class: Drupal\lettermint\Service\EventStore
     arguments: ['@entity_type.manager', '@database', '@datetime.time', '@logger.channel.lettermint']
-  Drupal\lettermint\Services\EventStore: '@lettermint.event_store'
+  Drupal\lettermint\Service\EventStore: '@lettermint.event_store'
   logger.channel.lettermint:
     parent: logger.channel_base
     arguments: ['lettermint']
   lettermint.webhook_config:
-    class: Drupal\lettermint\Services\WebhookConfig
+    class: Drupal\lettermint\Service\WebhookConfig
     arguments: ['@config.factory']
-  Drupal\lettermint\Services\WebhookConfig: '@lettermint.webhook_config'
+  Drupal\lettermint\Service\WebhookConfig: '@lettermint.webhook_config'
   lettermint.link_matcher:
-    class: Drupal\lettermint\Services\LinkMatcher
+    class: Drupal\lettermint\Service\LinkMatcher
     arguments: ['@entity_type.manager', '@module_handler']
-  Drupal\lettermint\Services\LinkMatcher: '@lettermint.link_matcher'
+  Drupal\lettermint\Service\LinkMatcher: '@lettermint.link_matcher'
   lettermint.event_processor:
-    class: Drupal\lettermint\Services\EventProcessor
+    class: Drupal\lettermint\Service\EventProcessor
     arguments: ['@entity_type.manager', '@event_dispatcher', '@lettermint.link_matcher']
-  Drupal\lettermint\Services\EventProcessor: '@lettermint.event_processor'
+  Drupal\lettermint\Service\EventProcessor: '@lettermint.event_processor'
   lettermint.message_accumulator_subscriber:
     class: Drupal\lettermint\EventSubscriber\MessageAccumulatorSubscriber
     arguments: ['@entity_type.manager', '@database', '@lettermint.tracking_policy']

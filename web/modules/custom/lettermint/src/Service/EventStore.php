@@ -1,6 +1,6 @@
 <?php
 
-namespace Drupal\lettermint\Services;
+namespace Drupal\lettermint\Service;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Serialization\Json;

@@ -1,6 +1,6 @@
 <?php
 
-namespace Drupal\lettermint\Services;
+namespace Drupal\lettermint\Service;
 
 use Drupal\Core\Site\Settings;
 use Lettermint\Lettermint;

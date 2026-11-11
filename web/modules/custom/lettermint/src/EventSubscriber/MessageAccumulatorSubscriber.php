@@ -20,7 +20,7 @@ use Drupal\lettermint\Event\MessageSoftBouncedEvent;
 use Drupal\lettermint\Event\MessageSpamComplaintEvent;
 use Drupal\lettermint\Event\MessageSuppressedEvent;
 use Drupal\lettermint\Event\MessageUnsubscribedEvent;
-use Drupal\lettermint\Services\TrackingPolicy;
+use Drupal\lettermint\Service\TrackingPolicy;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**

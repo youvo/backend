@@ -35,7 +35,7 @@ class EventStoreTest extends ExistingSiteBase {
       ],
     ];
 
-    /** @var \Drupal\lettermint\Services\EventStore $store */
+    /** @var \Drupal\lettermint\Service\EventStore $store */
     $store = \Drupal::service('lettermint.event_store');
     $event = $store->storeOnce($envelope);
     $this->assertNotNull($event);

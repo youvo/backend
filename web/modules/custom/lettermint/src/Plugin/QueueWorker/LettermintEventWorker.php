@@ -9,8 +9,8 @@ use Drupal\Core\Queue\QueueWorkerBase;
 use Drupal\Core\Queue\SuspendQueueException;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintEventInterface;
-use Drupal\lettermint\Services\EventProcessor;
-use Drupal\lettermint\Services\WebhookConfig;
+use Drupal\lettermint\Service\EventProcessor;
+use Drupal\lettermint\Service\WebhookConfig;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**

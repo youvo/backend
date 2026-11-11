@@ -3,7 +3,7 @@
 namespace Drupal\Tests\lettermint\Unit;
 
 use Drupal\Core\Site\Settings;
-use Drupal\lettermint\Services\LettermintClientFactory;
+use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\Tests\UnitTestCase;
 use Lettermint\Lettermint;
 use PHPUnit\Framework\Attributes\CoversClass;
