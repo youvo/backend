@@ -3,9 +3,13 @@
 namespace Drupal\lettermint\Hook;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\State\StateInterface;
+use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Service\PrivacyCleanup;
 use Drupal\lettermint\Service\SuppressionMirror;
+use Drupal\user\UserInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -25,6 +29,8 @@ class LettermintHooks {
   const string SUPPRESSION_SYNC_STATE = 'lettermint.suppression_sync';
 
   public function __construct(
+    protected EntityTypeManagerInterface $entityTypeManager,
+    protected PrivacyCleanup $privacyCleanup,
     protected SuppressionMirror $suppressionMirror,
     protected StateInterface $state,
     protected TimeInterface $time,
@@ -34,20 +40,13 @@ class LettermintHooks {
 
   /**
    * Implements hook_cron().
+   *
+   * Syncs the suppression mirror once a day. A failed sync is logged and
+   * retried on the next cron run. Without a client nothing is recorded, so
+   * the first cron after a token is added syncs.
    */
   #[Hook('cron')]
-  public function cron(): void {
-    $this->syncSuppressions();
-  }
-
-  /**
-   * Syncs the suppression mirror once a day.
-   *
-   * A failed sync is logged and retried on the next cron run. Without a
-   * client nothing is recorded, so the first cron after a token is added
-   * syncs.
-   */
-  protected function syncSuppressions(): void {
+  public function cronSyncSuppressions(): void {
 
     $request_time = $this->time->getRequestTime();
     $last_sync = $this->state->get(static::SUPPRESSION_SYNC_STATE);
@@ -69,6 +68,37 @@ class LettermintHooks {
     if ($result !== NULL) {
       $this->state->set(static::SUPPRESSION_SYNC_STATE, $request_time);
     }
+  }
+
+  /**
+   * Implements hook_cron().
+   *
+   * Removes personal data from messages and events after 30 days.
+   */
+  #[Hook('cron')]
+  public function cronPrivacyCleanup(): void {
+    $this->privacyCleanup->run($this->time->getRequestTime());
+  }
+
+  /**
+   * Implements hook_user_delete().
+   */
+  #[Hook('user_delete')]
+  public function userDelete(UserInterface $account): void {
+    $this->privacyCleanup->anonymizeUser((int) $account->id());
+  }
+
+  /**
+   * Implements hook_ENTITY_TYPE_delete() for lettermint_message.
+   */
+  #[Hook('lettermint_message_delete')]
+  public function messageDelete(LettermintMessageInterface $message): void {
+    $storage = $this->entityTypeManager->getStorage('lettermint_message_link');
+    $link_ids = $storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('message', $message->id())
+      ->execute();
+    $storage->delete($storage->loadMultiple($link_ids));
   }
 
 }
