@@ -21,6 +21,11 @@ class LettermintClientFactory {
   protected ?Lettermint $syncClient = NULL;
 
   /**
+   * The project ID given at runtime, if any.
+   */
+  protected ?string $projectId = NULL;
+
+  /**
    * Gets the client built from the sending and team tokens.
    */
   public function get(): ?Lettermint {
@@ -50,6 +55,15 @@ class LettermintClientFactory {
   }
 
   /**
+   * Uses a sync token given at runtime, e.g. typed into a drush prompt.
+   *
+   * The token then never has to be stored on the server.
+   */
+  public function useSyncToken(string $token): void {
+    $this->syncClient = new Lettermint(teamToken: $token);
+  }
+
+  /**
    * Gets the webhook secret.
    */
   public function getWebhookSecret(): ?string {
@@ -67,7 +81,14 @@ class LettermintClientFactory {
    * Gets the ID of the Lettermint project of this site.
    */
   public function getProjectId(): ?string {
-    return $this->getSetting('project_id');
+    return $this->projectId ?? $this->getSetting('project_id');
+  }
+
+  /**
+   * Uses a project ID given at runtime, e.g. typed into a drush prompt.
+   */
+  public function useProjectId(string $project_id): void {
+    $this->projectId = $project_id;
   }
 
   /**

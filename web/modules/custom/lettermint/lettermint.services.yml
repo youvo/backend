@@ -106,3 +106,11 @@ services:
       - '@datetime.time'
       - '@lettermint.webhook_health'
   Drupal\lettermint\Service\WebhookStatus: '@lettermint.webhook_status'
+
+  # Sync: the push of the config routes and the webhook settings to Lettermint.
+  lettermint.sync:
+    class: Drupal\lettermint\Service\LettermintSync
+    arguments:
+      - '@lettermint.client_factory'
+      - '@lettermint.webhook_config'
+  Drupal\lettermint\Service\LettermintSync: '@lettermint.sync'
