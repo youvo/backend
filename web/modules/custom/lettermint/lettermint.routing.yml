@@ -3,9 +3,18 @@ lettermint.webhook:
   methods: [POST]
   defaults:
     _controller: '\Drupal\lettermint\Controller\WebhookController::receive'
+    _disable_route_normalizer: TRUE
   requirements:
     # The controller verifies the signature of every delivery.
     _access: 'TRUE'
   options:
     no_cache: TRUE
     _maintenance_access: TRUE
+
+lettermint.settings:
+  path: '/admin/config/services/lettermint'
+  defaults:
+    _form: '\Drupal\lettermint\Form\LettermintSettingsForm'
+    _title: 'Lettermint'
+  requirements:
+    _permission: 'administer lettermint'

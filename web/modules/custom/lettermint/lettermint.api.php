@@ -55,6 +55,19 @@ function hook_lettermint_message_link_resolve(LettermintMessageInterface $messag
 }
 
 /**
+ * Lists the webhook events a module needs.
+ *
+ * Needed events are always sent: the settings form shows them checked and
+ * locked, and only events no module needs can be switched off.
+ *
+ * @return string[]
+ *   The Lettermint webhook event types, such as "message.opened".
+ */
+function hook_lettermint_needed_webhook_events(): array {
+  return ['message.opened', 'message.clicked'];
+}
+
+/**
  * @} End of "addtogroup hooks".
  */
 

@@ -3,12 +3,8 @@
 namespace Drupal\lettermint\Hook;
 
 use Drupal\Component\Datetime\TimeInterface;
-use Drupal\Core\Datetime\DateFormatterInterface;
-use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\State\StateInterface;
-use Drupal\Core\StringTranslation\StringTranslationTrait;
-use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint\Service\WebhookHealth;
 
 /**
@@ -16,16 +12,12 @@ use Drupal\lettermint\Service\WebhookHealth;
  */
 class WebhookHealthHooks {
 
-  use StringTranslationTrait;
-
   /**
    * The seconds between two webhook health checks.
    */
   const int CHECK_INTERVAL = 3600;
 
   public function __construct(
-    protected LettermintClientFactory $clientFactory,
-    protected DateFormatterInterface $dateFormatter,
     protected StateInterface $state,
     protected TimeInterface $time,
     protected WebhookHealth $webhookHealth,
@@ -46,46 +38,7 @@ class WebhookHealthHooks {
       return;
     }
 
-    $since = $checked_at ?? $request_time - static::CHECK_INTERVAL;
-    $result = $this->webhookHealth->check($request_time, $since);
-    if ($result !== NULL) {
-      $this->webhookHealth->report($result, $request_time);
-    }
-  }
-
-  /**
-   * Implements hook_runtime_requirements().
-   *
-   * Shows the result of the latest webhook health check on the status report.
-   */
-  #[Hook('runtime_requirements')]
-  public function runtimeRequirements(): array {
-
-    $requirement = ['title' => $this->t('Lettermint webhook health')];
-    $health = $this->state->get(WebhookHealth::STATE);
-    if ($this->clientFactory->get() === NULL || $this->clientFactory->getWebhookId() === NULL) {
-      $requirement['value'] = $this->t('Not configured');
-      $requirement['severity'] = RequirementSeverity::Info;
-    }
-    elseif ($health === NULL) {
-      $requirement['value'] = $this->t('Not checked yet');
-      $requirement['severity'] = RequirementSeverity::Info;
-    }
-    else {
-      $requirement['value'] = $this->t('Checked @date', [
-        '@date' => $this->dateFormatter->format($health['checked_at'], 'short'),
-      ]);
-      $requirement['severity'] = RequirementSeverity::OK;
-      if (!empty($health['problems'])) {
-        $requirement['description'] = [
-          '#theme' => 'item_list',
-          '#items' => $health['problems'],
-        ];
-        $requirement['severity'] = RequirementSeverity::Error;
-      }
-    }
-
-    return ['lettermint_webhook_health' => $requirement];
+    $this->webhookHealth->run($request_time);
   }
 
 }

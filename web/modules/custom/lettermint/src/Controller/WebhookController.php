@@ -8,6 +8,7 @@ use Drupal\Core\Utility\Error;
 use Drupal\lettermint\Service\EventStore;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint\Service\WebhookConfig;
+use Drupal\lettermint\Service\WebhookStatus;
 use Lettermint\Exceptions\WebhookVerificationException;
 use Lettermint\Webhook;
 use Psr\Log\LoggerInterface;
@@ -45,6 +46,7 @@ class WebhookController implements ContainerInjectionInterface {
     protected WebhookConfig $webhookConfig,
     protected QueueFactory $queueFactory,
     protected LoggerInterface $logger,
+    protected WebhookStatus $webhookStatus,
   ) {}
 
   /**
@@ -57,6 +59,7 @@ class WebhookController implements ContainerInjectionInterface {
       $container->get('lettermint.webhook_config'),
       $container->get('queue'),
       $container->get('logger.channel.lettermint'),
+      $container->get('lettermint.webhook_status'),
     );
   }
 
@@ -82,7 +85,9 @@ class WebhookController implements ContainerInjectionInterface {
 
     try {
       $payload = (new Webhook($secret, tolerance: static::TOLERANCE))->verify($body, $request->headers);
+      // A test proves that receiving works, but is no event of a message.
       if ($payload->event === 'webhook.test') {
+        $this->webhookStatus->recordTest($payload->toArray()['data'] ?? []);
         return new Response('', 200);
       }
       if (!$this->webhookConfig->accepts($payload->event)) {

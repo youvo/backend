@@ -83,6 +83,23 @@ class WebhookHealthTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a run checks and stores the result like the cron job.
+   */
+  public function testRun(): void {
+
+    $now = time();
+    $health = $this->health([
+      $this->webhook(['last_called_at' => gmdate('Y-m-d\TH:i:s\Z', $now)]),
+      ...$this->noDeliveries(),
+    ]);
+    $result = $health->run($now);
+
+    $this->assertNotNull($result);
+    $this->assertSame($now, $health->lastResult()['checked_at']);
+    $this->assertSame($result['problems'], $health->lastResult()['problems']);
+  }
+
+  /**
    * Tests the problems of a disabled, outdated and failing webhook.
    */
   public function testProblems(): void {

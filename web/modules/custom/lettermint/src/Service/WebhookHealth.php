@@ -138,6 +138,36 @@ class WebhookHealth {
   }
 
   /**
+   * Checks the webhook and reports the result.
+   *
+   * Failed deliveries count since the latest check, or since the last
+   * DELAY seconds before the first one.
+   *
+   * @return array{problems: string[], failed_deliveries: array<int, array<string, string>>}|null
+   *   The result, or NULL without a client or webhook ID.
+   */
+  public function run(int $now): ?array {
+
+    $since = $this->lastResult()['checked_at'] ?? $now - static::DELAY;
+    $result = $this->check($now, $since);
+    if ($result !== NULL) {
+      $this->report($result, $now);
+    }
+
+    return $result;
+  }
+
+  /**
+   * Gets the result of the latest check.
+   *
+   * @return array{checked_at: int, problems: string[], failed_deliveries: array<int, array<string, string>>}|null
+   *   The result, or NULL before the first check.
+   */
+  public function lastResult(): ?array {
+    return $this->state->get(static::STATE);
+  }
+
+  /**
    * Describes how the events of the webhook differ from the configured ones.
    *
    * @param string[] $events
