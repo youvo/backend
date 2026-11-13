@@ -124,3 +124,10 @@ services:
       - '@entity_type.manager'
       - '@lettermint.webhook_config'
   Drupal\lettermint\Service\WebhookOperations: '@lettermint.webhook_operations'
+
+  # Stats: the counts of messages and their outcomes.
+  lettermint.stats:
+    class: Drupal\lettermint\Service\LettermintStats
+    arguments:
+      - '@database'
+  Drupal\lettermint\Service\LettermintStats: '@lettermint.stats'
