@@ -20,7 +20,16 @@ class LettermintModulesKernelTest extends KernelTestBase {
    *
    * @var string[]
    */
-  protected static $modules = ['system', 'user', 'options', 'lettermint'];
+  protected static $modules = [
+    'system',
+    'user',
+    'options',
+    'filter',
+    'mailer_transport',
+    'symfony_mailer',
+    'lettermint',
+    'lettermint_transactional',
+  ];
 
   /**
    * Tests that the module installs alone.
@@ -35,13 +44,7 @@ class LettermintModulesKernelTest extends KernelTestBase {
       ->getEvents();
     $this->assertCount(13, $sent);
 
-    $route = LettermintRoute::create([
-      'id' => 'outgoing',
-      'label' => 'Outgoing',
-      'route_type' => LettermintRoute::ROUTE_TYPE_TRANSACTIONAL,
-      'default' => TRUE,
-    ]);
-    $route->save();
+    $this->installConfig(['lettermint_transactional']);
     $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());
 
     $this->installEntitySchema('lettermint_message');

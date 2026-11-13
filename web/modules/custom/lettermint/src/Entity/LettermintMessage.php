@@ -184,14 +184,27 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
   /**
    * Marks the message as accepted by Lettermint.
    *
-   * Keeps the first acceptance time. The caller saves the message.
+   * Keeps the first acceptance time. A NULL message ID, as with SMTP, leaves
+   * the stored ID untouched. The caller saves the message.
    */
-  public function markAccepted(string $message_id, int $time): static {
+  public function markAccepted(?string $message_id, int $time): static {
     $this->set('status', static::STATUS_ACCEPTED);
     if ($this->get('accepted_at')->isEmpty()) {
       $this->set('accepted_at', $time);
     }
-    $this->setMessageId($message_id);
+    if ($message_id !== NULL) {
+      $this->setMessageId($message_id);
+    }
+    return $this;
+  }
+
+  /**
+   * Marks the message as rejected by the transport.
+   *
+   * The caller saves the message.
+   */
+  public function markFailedToSend(): static {
+    $this->set('status', static::STATUS_FAILED_TO_SEND);
     return $this;
   }
 

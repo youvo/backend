@@ -17,16 +17,7 @@ class LettermintRouteTest extends ExistingSiteBase {
    */
   public function testDefaultRoute(): void {
 
-    $outgoing = LettermintRoute::create([
-      'id' => 'test-outgoing',
-      'label' => 'Test outgoing',
-      'route_type' => LettermintRoute::ROUTE_TYPE_TRANSACTIONAL,
-      'track_opens' => FALSE,
-      'track_clicks' => FALSE,
-      'default' => TRUE,
-    ]);
-    $outgoing->save();
-    $this->markEntityForCleanup($outgoing);
+    $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());
 
     $news = LettermintRoute::create([
       'id' => 'test-news',
@@ -41,7 +32,6 @@ class LettermintRouteTest extends ExistingSiteBase {
 
     $this->assertFalse($news->isTransactional());
     $this->assertTrue($news->tracksClicks());
-    $this->assertTrue($outgoing->isDefault());
 
     $second = LettermintRoute::create([
       'id' => 'test-outgoing-2',

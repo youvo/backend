@@ -1,0 +1,8 @@
+name: Lettermint Transactional
+type: module
+description: Tracks the mails of the site as Lettermint messages.
+package: Lettermint
+core_version_requirement: ^11
+dependencies:
+  - lettermint:lettermint
+  - symfony_mailer:symfony_mailer
