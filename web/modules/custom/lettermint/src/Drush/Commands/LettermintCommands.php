@@ -2,9 +2,12 @@
 
 namespace Drupal\lettermint\Drush\Commands;
 
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint\Service\LettermintSync;
+use Drupal\lettermint\Service\WebhookConfig;
+use Drupal\lettermint\Service\WebhookOperations;
 use Drush\Attributes as CLI;
 use Drush\Commands\DrushCommands;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -14,9 +17,17 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  */
 class LettermintCommands extends DrushCommands {
 
+  /**
+   * The seconds of failed deliveries that --failed retries: 7 days.
+   */
+  const int RETRY_PERIOD = 604800;
+
   public function __construct(
     protected LettermintClientFactory $clientFactory,
     protected LettermintSync $lettermintSync,
+    protected TimeInterface $time,
+    protected WebhookConfig $webhookConfig,
+    protected WebhookOperations $webhookOperations,
   ) {
     parent::__construct();
   }
@@ -28,6 +39,9 @@ class LettermintCommands extends DrushCommands {
     return new static(
       $container->get('lettermint.client_factory'),
       $container->get('lettermint.sync'),
+      $container->get('datetime.time'),
+      $container->get('lettermint.webhook_config'),
+      $container->get('lettermint.webhook_operations'),
     );
   }
 
@@ -112,6 +126,198 @@ class LettermintCommands extends DrushCommands {
   }
 
   /**
+   * Creates the webhook that posts the events of the project to this site.
+   *
+   * Prints the settings and creates the webhook after confirmation. The
+   * signing secret is shown only this once.
+   */
+  #[CLI\Command(name: 'lettermint:webhook:create')]
+  #[CLI\Option(name: 'url', description: 'The URL Lettermint posts to. Defaults to the webhook URL of this site.')]
+  #[CLI\Usage(name: 'drush lettermint:webhook:create --uri=https://example.org', description: 'Create the webhook for the site at this base URL.')]
+  #[CLI\Usage(name: 'drush lettermint:webhook:create --url=https://example.org/lettermint/webhook', description: 'Create the webhook with another URL.')]
+  public function webhookCreate(array $options = ['url' => self::REQ]): int {
+
+    $this->io()->title('Lettermint webhook create');
+    if (!$this->requireSyncToken() || !$this->requireProjectId()) {
+      return static::EXIT_FAILURE;
+    }
+
+    $url = $options['url'] ?? $this->webhookConfig->getUrl();
+    $this->io()->table(['Setting', 'Value'], [
+      ['Endpoint URL', $url],
+      ['Events', implode(', ', $this->webhookConfig->getEvents())],
+      ['Enabled', $this->webhookConfig->isEnabled() ? 'On' : 'Off'],
+    ]);
+    if (!$this->io()->confirm('Create this webhook at Lettermint?')) {
+      $this->io()->warning('Nothing created.');
+      return static::EXIT_SUCCESS;
+    }
+
+    try {
+      $webhook = $this->webhookOperations->create($url);
+    }
+    catch (\RuntimeException $e) {
+      $this->io()->error($e->getMessage());
+      return static::EXIT_FAILURE;
+    }
+
+    $this->io()->section('Webhook');
+    $this->io()->table(['Key', 'Value'], [
+      ['ID', $webhook['id']],
+      ['Secret', $webhook['secret']],
+    ]);
+    $this->io()->text([
+      "<comment>Put the secret into \$settings['lettermint']['webhook_secret'], e.g. from the environment variable LETTERMINT_WEBHOOK_SECRET.</comment>",
+      "<comment>Put the ID into \$settings['lettermint']['webhook_id'].</comment>",
+    ]);
+    $this->io()->success('Created the webhook. Lettermint shows the secret only this once.');
+    return static::EXIT_SUCCESS;
+  }
+
+  /**
+   * Retries webhook deliveries.
+   */
+  #[CLI\Command(name: 'lettermint:webhook:retry')]
+  #[CLI\Argument(name: 'delivery_ids', description: 'The IDs of the deliveries to retry.')]
+  #[CLI\Option(name: 'failed', description: 'Retry the failed deliveries of the last 7 days.')]
+  #[CLI\Usage(name: 'drush lettermint:webhook:retry DELIVERY_ID', description: 'Retry one delivery.')]
+  #[CLI\Usage(name: 'drush lettermint:webhook:retry --failed', description: 'Retry the failed deliveries of the last 7 days.')]
+  public function webhookRetry(array $delivery_ids, array $options = ['failed' => FALSE]): int {
+
+    $this->io()->title('Lettermint webhook retry');
+    if (!$this->requireSyncToken() || !$this->requireWebhookId()) {
+      return static::EXIT_FAILURE;
+    }
+
+    if (empty($delivery_ids) && !$options['failed']) {
+      $this->io()->error('Give the IDs of the deliveries, or --failed.');
+      return static::EXIT_FAILURE;
+    }
+
+    try {
+      if ($options['failed']) {
+        $since = $this->time->getRequestTime() - static::RETRY_PERIOD;
+        $failed_ids = $this->webhookOperations->failedDeliveryIds($since);
+        $delivery_ids = array_unique([...$delivery_ids, ...$failed_ids]);
+      }
+      if (empty($delivery_ids)) {
+        $this->io()->success('No failed deliveries in the last 7 days.');
+        return static::EXIT_SUCCESS;
+      }
+      $results = $this->webhookOperations->retry($delivery_ids);
+    }
+    catch (\RuntimeException $e) {
+      $this->io()->error($e->getMessage());
+      return static::EXIT_FAILURE;
+    }
+
+    $rows = [];
+    $failed = 0;
+    foreach ($results as $delivery_id => $result) {
+      $rows[] = [$delivery_id, $result];
+      if ($result !== WebhookOperations::RETRIED) {
+        $failed++;
+      }
+    }
+    $this->io()->table(['Delivery', 'Result'], $rows);
+
+    if ($failed > 0) {
+      $this->io()->error(sprintf('%d of %d retries failed.', $failed, count($results)));
+      return static::EXIT_FAILURE;
+    }
+    $this->io()->success(sprintf('Retried %d %s.', count($results), count($results) === 1 ? 'delivery' : 'deliveries'));
+    return static::EXIT_SUCCESS;
+  }
+
+  /**
+   * Sends a test event to the webhook.
+   */
+  #[CLI\Command(name: 'lettermint:webhook:test')]
+  #[CLI\Usage(name: 'drush lettermint:webhook:test', description: 'Send a test event to this site.')]
+  public function webhookTest(): int {
+
+    $this->io()->title('Lettermint webhook test');
+    if (!$this->requireSyncToken() || !$this->requireWebhookId()) {
+      return static::EXIT_FAILURE;
+    }
+
+    try {
+      $message = $this->webhookOperations->test();
+    }
+    catch (\RuntimeException $e) {
+      $this->io()->error($e->getMessage());
+      return static::EXIT_FAILURE;
+    }
+
+    $this->io()->success([
+      $message,
+      'Once the test arrives, the Setup on the settings page shows "Test received …".',
+    ]);
+    return static::EXIT_SUCCESS;
+  }
+
+  /**
+   * Pings the Lettermint API with each configured client.
+   *
+   * Only clients configured in the settings are pinged; nothing is asked.
+   */
+  #[CLI\Command(name: 'lettermint:ping')]
+  #[CLI\Usage(name: 'drush lettermint:ping', description: 'Ping with the runtime and the sync client.')]
+  public function ping(): int {
+
+    $this->io()->title('Lettermint ping');
+    $results = $this->webhookOperations->ping();
+    if (empty($results)) {
+      $this->io()->warning("No client configured. Set a token in \$settings['lettermint'].");
+      return static::EXIT_SUCCESS;
+    }
+
+    $rows = [];
+    $failed = 0;
+    foreach ($results as $client => $ping) {
+      $rows[] = [$client, $ping['result']];
+      if (!$ping['ok']) {
+        $failed++;
+      }
+    }
+    $this->io()->table(['Client', 'Result'], $rows);
+
+    if ($failed > 0) {
+      $this->io()->error(sprintf('%d of %d pings failed.', $failed, count($results)));
+      return static::EXIT_FAILURE;
+    }
+    $this->io()->success('Lettermint answered every ping.');
+    return static::EXIT_SUCCESS;
+  }
+
+  /**
+   * Prints the payload of a stored event as JSON, with a test recipient.
+   *
+   * The JSON goes to the output as it is, so it can be piped into a file.
+   */
+  #[CLI\Command(name: 'lettermint:export-event')]
+  #[CLI\Argument(name: 'id', description: 'The ID of the stored event.')]
+  #[CLI\Usage(name: 'drush lettermint:export-event 123 > event.json', description: 'Save the payload of event 123.')]
+  public function exportEvent(string $id): int {
+
+    if (!ctype_digit($id)) {
+      $this->io()->error('The event ID must be a number.');
+      return static::EXIT_FAILURE;
+    }
+
+    try {
+      $json = $this->webhookOperations->exportEvent((int) $id);
+    }
+    catch (\RuntimeException $e) {
+      $this->io()->error($e->getMessage());
+      return static::EXIT_FAILURE;
+    }
+
+    $this->output()->writeln($json);
+    return static::EXIT_SUCCESS;
+  }
+
+  /**
    * Makes sure the sync token is available, asking for it if needed.
    *
    * The token is read from the settings, or typed into a hidden prompt, so it
@@ -173,6 +379,36 @@ class LettermintCommands extends DrushCommands {
     );
 
     $this->clientFactory->useProjectId(trim($project_id));
+    return TRUE;
+  }
+
+  /**
+   * Makes sure the webhook ID is available, asking for it if needed.
+   *
+   * @return bool
+   *   Whether the webhook ID is available.
+   */
+  protected function requireWebhookId(): bool {
+
+    if ($this->clientFactory->getWebhookId() !== NULL) {
+      return TRUE;
+    }
+
+    if (!$this->input()->isInteractive()) {
+      $this->missingSetting('Webhook ID', "\$settings['lettermint']['webhook_id']");
+      return FALSE;
+    }
+
+    $this->io()->text('<comment>Enter the webhook ID, the UUID in the URL path of the webhook page.</comment>');
+    $webhook_id = $this->io()->ask(
+      question: 'Webhook ID',
+      placeholder: '01a19d32-0000-0000-0000-000000000000',
+      required: 'The webhook ID is required.',
+      validate: static fn (string $value): ?string => Uuid::isValid(trim($value)) ? NULL : 'A webhook ID is a UUID.',
+      hint: "Or set \$settings['lettermint']['webhook_id'].",
+    );
+
+    $this->clientFactory->useWebhookId(trim($webhook_id));
     return TRUE;
   }
 

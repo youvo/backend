@@ -34,9 +34,11 @@ class LettermintClientFactoryTest extends UnitTestCase {
     $this->assertNull($factory->getProjectId());
     $this->assertSame([], $factory->getCheckRecipients());
 
-    // A sync token and a project ID entered at runtime are used.
+    // A sync token, a webhook ID and a project ID entered at runtime are used.
     $factory->useSyncToken('lm_team_test');
     $this->assertNotNull($factory->getSync());
+    $factory->useWebhookId('webhook-test');
+    $this->assertSame('webhook-test', $factory->getWebhookId());
     $factory->useProjectId('project-test');
     $this->assertSame('project-test', $factory->getProjectId());
   }

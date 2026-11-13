@@ -114,3 +114,13 @@ services:
       - '@lettermint.client_factory'
       - '@lettermint.webhook_config'
   Drupal\lettermint\Service\LettermintSync: '@lettermint.sync'
+
+  # Operations: the manual operations on the webhook, run from drush.
+  lettermint.webhook_operations:
+    class: Drupal\lettermint\Service\WebhookOperations
+    arguments:
+      - '@lettermint.client_factory'
+      - '@config.factory'
+      - '@entity_type.manager'
+      - '@lettermint.webhook_config'
+  Drupal\lettermint\Service\WebhookOperations: '@lettermint.webhook_operations'

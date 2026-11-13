@@ -21,6 +21,11 @@ class LettermintClientFactory {
   protected ?Lettermint $syncClient = NULL;
 
   /**
+   * The webhook ID given at runtime, if any.
+   */
+  protected ?string $webhookId = NULL;
+
+  /**
    * The project ID given at runtime, if any.
    */
   protected ?string $projectId = NULL;
@@ -74,7 +79,14 @@ class LettermintClientFactory {
    * Gets the ID of the webhook that posts to this site.
    */
   public function getWebhookId(): ?string {
-    return $this->getSetting('webhook_id');
+    return $this->webhookId ?? $this->getSetting('webhook_id');
+  }
+
+  /**
+   * Uses a webhook ID given at runtime, e.g. typed into a drush prompt.
+   */
+  public function useWebhookId(string $webhook_id): void {
+    $this->webhookId = $webhook_id;
   }
 
   /**
