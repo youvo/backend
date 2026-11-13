@@ -21,6 +21,16 @@ class LettermintClientFactory {
   protected ?Lettermint $syncClient = NULL;
 
   /**
+   * The webhook ID given at runtime, if any.
+   */
+  protected ?string $webhookId = NULL;
+
+  /**
+   * The project ID given at runtime, if any.
+   */
+  protected ?string $projectId = NULL;
+
+  /**
    * Gets the client built from the sending and team tokens.
    */
   public function get(): ?Lettermint {
@@ -50,10 +60,56 @@ class LettermintClientFactory {
   }
 
   /**
+   * Checks whether a team token is set, which the team API needs.
+   *
+   * The client of get() may hold only a sending token.
+   */
+  public function hasTeamToken(): bool {
+    return $this->getSetting('team_token') !== NULL;
+  }
+
+  /**
+   * Uses a sync token given at runtime, e.g. typed into a drush prompt.
+   *
+   * The token then never has to be stored on the server.
+   */
+  public function useSyncToken(string $token): void {
+    $this->syncClient = new Lettermint(teamToken: $token);
+  }
+
+  /**
    * Gets the webhook secret.
    */
   public function getWebhookSecret(): ?string {
     return $this->getSetting('webhook_secret');
+  }
+
+  /**
+   * Gets the ID of the webhook that posts to this site.
+   */
+  public function getWebhookId(): ?string {
+    return $this->webhookId ?? $this->getSetting('webhook_id');
+  }
+
+  /**
+   * Uses a webhook ID given at runtime, e.g. typed into a drush prompt.
+   */
+  public function useWebhookId(string $webhook_id): void {
+    $this->webhookId = $webhook_id;
+  }
+
+  /**
+   * Gets the ID of the Lettermint project of this site.
+   */
+  public function getProjectId(): ?string {
+    return $this->projectId ?? $this->getSetting('project_id');
+  }
+
+  /**
+   * Uses a project ID given at runtime, e.g. typed into a drush prompt.
+   */
+  public function useProjectId(string $project_id): void {
+    $this->projectId = $project_id;
   }
 
   /**

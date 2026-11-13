@@ -76,6 +76,23 @@ class EventStore {
   }
 
   /**
+   * Gets the time the latest webhook event was stored.
+   *
+   * @return int|null
+   *   The time, or NULL when no event was stored yet.
+   */
+  public function lastReceivedAt(): ?int {
+    $created = $this->database
+      ->select('lettermint_event', 'e')
+      ->orderBy('e.id', 'DESC')
+      ->fields('e', ['created'])
+      ->range(0, 1)
+      ->execute()
+      ->fetchField();
+    return $created === FALSE ? NULL : (int) $created;
+  }
+
+  /**
    * Extracts the column values from an envelope.
    *
    * Values longer than their column are cut, so that an unexpected value

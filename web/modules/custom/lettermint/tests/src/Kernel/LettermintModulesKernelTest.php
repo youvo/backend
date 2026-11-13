@@ -30,6 +30,10 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $this->installConfig(['lettermint']);
     $events = $this->config('lettermint.settings')->get('webhook.events');
     $this->assertCount(13, $events);
+    $sent = $this->container
+      ->get('lettermint.webhook_config')
+      ->getEvents();
+    $this->assertCount(13, $sent);
 
     $route = LettermintRoute::create([
       'id' => 'outgoing',
@@ -66,6 +70,16 @@ class LettermintModulesKernelTest extends KernelTestBase {
       ->count()
       ->execute();
     $this->assertSame(1, (int) $count);
+
+    $this->installEntitySchema('lettermint_suppression');
+    $mirror = $this->container->get('lettermint.suppression_mirror');
+    $suppression = $mirror->upsert([
+      'id' => 'sup-kernel',
+      'type' => 'email',
+      'value' => 'Kernel@Example.org',
+    ]);
+    $found = $mirror->forEmail('kernel@example.org');
+    $this->assertSame([(int) $suppression->id()], array_keys($found));
   }
 
 }

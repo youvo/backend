@@ -4,6 +4,7 @@ namespace Drupal\Tests\lettermint\ExistingSite;
 
 use Drupal\Component\Serialization\Json;
 use Drupal\lettermint\Service\EventStore;
+use Drupal\lettermint\Service\WebhookStatus;
 use Drupal\Tests\lettermint\Traits\LettermintWebhookTrait;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
@@ -136,6 +137,9 @@ class WebhookControllerTest extends ExistingSiteBase {
 
   /**
    * Tests that events the site doesn't listen to are acknowledged only.
+   *
+   * Needed events are always on, so the switched-off event is an optional
+   * one.
    */
   public function testSwitchedOff(): void {
 
@@ -143,9 +147,9 @@ class WebhookControllerTest extends ExistingSiteBase {
     $events = $config->get('webhook.events');
     $enabled = $config->get('webhook.enabled');
     try {
-      $other_events = array_values(array_diff($events, ['message.opened']));
+      $other_events = array_values(array_diff($events, ['message.sent']));
       $config->set('webhook.events', $other_events)->save();
-      $envelope = $this->trackedEnvelope('message.opened');
+      $envelope = $this->trackedEnvelope('message.sent');
       $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
       $this->assertSame([], $this->rowIds($envelope['id']));
 
@@ -178,13 +182,30 @@ class WebhookControllerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that a test delivery is answered and not stored.
+   * Tests that a test delivery is answered and recorded, not stored.
    */
   public function testWebhookTest(): void {
 
-    $envelope = $this->trackedEnvelope('webhook.test');
-    $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
-    $this->assertSame([], $this->rowIds($envelope['id']));
+    $state = \Drupal::state();
+    $test = $state->get(WebhookStatus::TEST_STATE);
+    try {
+      $envelope = $this->envelope('webhook.test', [
+        'message' => 'This is a test webhook delivery',
+        'webhook_id' => 'wh-test',
+        'webhook_name' => 'Test webhook',
+      ]);
+      $this->eventIds[] = $envelope['id'];
+      $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
+      $this->assertSame([], $this->rowIds($envelope['id']));
+
+      $recorded = $state->get(WebhookStatus::TEST_STATE);
+      $this->assertSame('wh-test', $recorded['webhook_id']);
+      $this->assertSame('Test webhook', $recorded['webhook_name']);
+      $this->assertGreaterThan(time() - 60, $recorded['received_at']);
+    }
+    finally {
+      $state->set(WebhookStatus::TEST_STATE, $test);
+    }
   }
 
   /**

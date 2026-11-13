@@ -23,7 +23,8 @@ interface LettermintEventInterface extends ContentEntityInterface {
    * Gets the decoded webhook envelope.
    *
    * @return array<string, mixed>
-   *   The envelope as Lettermint sent it.
+   *   The envelope as Lettermint sent it, or an empty array once the event
+   *   was anonymized.
    */
   public function getPayload(): array;
 

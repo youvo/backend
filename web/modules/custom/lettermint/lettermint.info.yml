@@ -2,6 +2,7 @@ name: Lettermint
 type: module
 description: Integrates the Lettermint email service.
 package: Lettermint
+configure: lettermint.settings
 core_version_requirement: ^11
 dependencies:
   - drupal:options

@@ -55,5 +55,30 @@ function hook_lettermint_message_link_resolve(LettermintMessageInterface $messag
 }
 
 /**
+ * Lists the webhook events a module needs.
+ *
+ * Needed events are always sent: the settings form shows them checked and
+ * locked, and only events no module needs can be switched off.
+ *
+ * @return string[]
+ *   The Lettermint webhook event types, such as "message.opened".
+ */
+function hook_lettermint_needed_webhook_events(): array {
+  return ['message.opened', 'message.clicked'];
+}
+
+/**
  * @} End of "addtogroup hooks".
+ */
+
+/**
+ * Events dispatched by the Lettermint module, besides the webhook events.
+ *
+ * - \Drupal\lettermint\Event\WebhookHealthEvent: the hourly webhook health
+ *   check found problems that differ from those of the check before,
+ *   including when they were resolved. getProblems() returns sentences that
+ *   start with a fixed prefix ("Webhook disabled", "Webhook events differ:",
+ *   "No webhook call since:", "Failed deliveries:", "Stuck events:",
+ *   "Lettermint API error:"), and getFailedDeliveries() the failed deliveries
+ *   since the check before.
  */

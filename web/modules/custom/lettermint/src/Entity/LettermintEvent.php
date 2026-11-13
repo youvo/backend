@@ -53,7 +53,11 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
    * Gets the decoded webhook envelope.
    */
   public function getPayload(): array {
-    $payload = Json::decode((string) $this->get('payload')->value);
+    $value = $this->get('payload')->value;
+    if ($value === NULL) {
+      return [];
+    }
+    $payload = Json::decode($value);
     return is_array($payload) ? $payload : [];
   }
 

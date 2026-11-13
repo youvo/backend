@@ -1,0 +1,5 @@
+lettermint.settings:
+  title: Lettermint
+  description: 'Configure the Lettermint webhook.'
+  route_name: lettermint.settings
+  parent: system.admin_config_services

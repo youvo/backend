@@ -6,3 +6,7 @@ administer lettermint:
 view lettermint messages:
   title: 'View Lettermint messages'
   description: 'View messages and events tracked by Lettermint.'
+
+view lettermint stats:
+  title: 'View Lettermint stats'
+  description: 'View the counts and rates of messages tracked by Lettermint.'
