@@ -4,6 +4,7 @@ namespace Drupal\lettermint\Hook;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Hook\Attribute\Hook;
+use Drupal\Core\State\StateInterface;
 use Drupal\lettermint\Service\PrivacyCleanup;
 use Drupal\user\UserInterface;
 
@@ -12,19 +13,46 @@ use Drupal\user\UserInterface;
  */
 class PrivacyHooks {
 
+  /**
+   * The seconds between two privacy cleanups.
+   */
+  const int CLEANUP_INTERVAL = 86400;
+
+  /**
+   * The state key of the last privacy cleanup.
+   */
+  const string CLEANUP_STATE = 'lettermint.privacy_cleanup';
+
+  /**
+   * The seconds a cron run may come earlier than the interval.
+   *
+   * Cron runs drift by seconds; without a margin an hourly crontab would skip
+   * every other run.
+   */
+  const int CRON_MARGIN = 300;
+
   public function __construct(
     protected PrivacyCleanup $privacyCleanup,
+    protected StateInterface $state,
     protected TimeInterface $time,
   ) {}
 
   /**
    * Implements hook_cron().
    *
-   * Removes personal data from messages and events after 30 days.
+   * Removes personal data from messages and events after 30 days, once a day.
    */
   #[Hook('cron')]
   public function cronPrivacyCleanup(): void {
-    $this->privacyCleanup->run($this->time->getRequestTime());
+
+    $request_time = $this->time->getRequestTime();
+    $last_cleanup = $this->state->get(static::CLEANUP_STATE);
+    if ($last_cleanup !== NULL && $request_time - $last_cleanup <= static::CLEANUP_INTERVAL - static::CRON_MARGIN) {
+      return;
+    }
+
+    $this->privacyCleanup->run($request_time);
+    $this->state->set(static::CLEANUP_STATE, $request_time);
   }
 
   /**

@@ -58,7 +58,7 @@ class LettermintCommands extends DrushCommands {
   public function sync(): int {
 
     $this->io()->title('Lettermint sync');
-    if (!$this->requireSyncToken() || !$this->requireProjectId()) {
+    if (!$this->requireSyncToken() || !$this->requireProjectId() || !$this->requireWebhookId()) {
       return static::EXIT_FAILURE;
     }
 
@@ -344,11 +344,11 @@ class LettermintCommands extends DrushCommands {
       label: 'Sync token',
       placeholder: 'lm_team_…',
       required: 'The sync token is required.',
-      validate: static fn (string $value): ?string => str_starts_with($value, 'lm_team_') ? NULL : 'A team API token starts with lm_team_.',
+      validate: static fn (string $value): ?string => preg_match('/\Alm_team_[0-9A-Za-z]+\z/', trim($value)) ? NULL : 'A team API token is lm_team_ followed by letters and digits.',
       hint: "Or set \$settings['lettermint']['sync_token'].",
     );
 
-    $this->clientFactory->useSyncToken($token);
+    $this->clientFactory->useSyncToken(trim($token));
     return TRUE;
   }
 

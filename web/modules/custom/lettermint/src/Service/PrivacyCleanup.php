@@ -8,9 +8,9 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 /**
  * Removes the personal data from Lettermint messages and events.
  *
- * Messages lose their user and email, processed events their recipient, user
- * agent and payload. Everything else stays for the metrics. Unprocessed
- * events keep their payload, because processing still needs it.
+ * Messages lose their user, email and bounce reason, processed events their
+ * recipient, user agent and payload. Everything else stays for the metrics.
+ * Unprocessed events keep their payload, because processing still needs it.
  */
 class PrivacyCleanup {
 
@@ -30,8 +30,8 @@ class PrivacyCleanup {
   const int MAX_BATCHES = 20;
 
   public function __construct(
-    protected EntityTypeManagerInterface $entityTypeManager,
     protected Connection $database,
+    protected EntityTypeManagerInterface $entityTypeManager,
   ) {}
 
   /**
@@ -65,9 +65,9 @@ class PrivacyCleanup {
    * Anonymizes the messages and processed events past the retention.
    *
    * A message expires by its acceptance, or by its creation when it was never
-   * accepted. An event expires with its message, or by its occurrence when it
-   * has no message. Messages and events share the batch limit; the next run
-   * continues.
+   * accepted. An event expires with its message, as soon as its message is
+   * anonymized, or by its occurrence when it has no message. Messages and
+   * events share the batch limit; the next run continues.
    *
    * @param int $now
    *   The current time.
@@ -103,7 +103,7 @@ class PrivacyCleanup {
   }
 
   /**
-   * Removes the user and email from messages.
+   * Removes the user, email and bounce reason from messages.
    *
    * @param list<int|string> $ids
    *   The message IDs.
@@ -115,7 +115,7 @@ class PrivacyCleanup {
 
     $changed = $this->database
       ->update('lettermint_message')
-      ->fields(['user' => NULL, 'email' => NULL])
+      ->fields(['user' => NULL, 'email' => NULL, 'bounce_reason' => NULL])
       ->condition('id', $ids, 'IN')
       ->execute();
     $this->entityTypeManager
@@ -161,7 +161,8 @@ class PrivacyCleanup {
     $query = $this->database->select('lettermint_message', 'm');
     $personal = $query->orConditionGroup()
       ->isNotNull('m.user')
-      ->isNotNull('m.email');
+      ->isNotNull('m.email')
+      ->isNotNull('m.bounce_reason');
     $expired = 'COALESCE([m].[accepted_at], [m].[created]) < :cutoff';
 
     return $query
@@ -188,14 +189,21 @@ class PrivacyCleanup {
       ->isNotNull('e.recipient')
       ->isNotNull('e.user_agent')
       ->isNotNull('e.payload');
-    $expired = 'COALESCE([m].[accepted_at], [m].[created], [e].[occurred_at])'
-      . ' < :cutoff';
+    // An anonymized message has no email; its later events expire at once.
+    $anonymized_message = $query->andConditionGroup()
+      ->isNotNull('m.id')
+      ->isNull('m.email');
+    $retention_over = 'COALESCE([m].[accepted_at], [m].[created],'
+      . ' [e].[occurred_at]) < :cutoff';
+    $expired = $query->orConditionGroup()
+      ->where($retention_over, [':cutoff' => $cutoff])
+      ->condition($anonymized_message);
 
     return $query
       ->fields('e', ['id'])
       ->condition('e.processed', 1)
       ->condition($personal)
-      ->where($expired, [':cutoff' => $cutoff])
+      ->condition($expired)
       ->orderBy('e.id')
       ->range(0, static::BATCH_SIZE)
       ->execute()

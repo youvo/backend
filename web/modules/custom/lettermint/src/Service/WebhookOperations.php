@@ -178,7 +178,8 @@ class WebhookOperations {
    * Exports the payload of a stored event, e.g. to replay it in a test.
    *
    * The recipient and the email address are replaced by Lettermint's test
-   * address; the user agent and the IP address are removed.
+   * address, also where other fields repeat them, e.g. a bounce response; the
+   * user agent and the IP address are removed.
    *
    * @return string
    *   The payload as JSON.
@@ -199,12 +200,22 @@ class WebhookOperations {
     if (empty($payload)) {
       throw new \RuntimeException("The payload of event $id was removed by the 30-day cleanup.");
     }
+    $addresses = [];
     foreach (['recipient', 'email'] as $key) {
       if (isset($payload['data'][$key])) {
+        $addresses[] = (string) $payload['data'][$key];
         $payload['data'][$key] = static::EXPORT_RECIPIENT;
       }
     }
     unset($payload['data']['user_agent'], $payload['data']['ip']);
+
+    // Replace before encoding: JSON escapes characters such as ' or / that
+    // valid addresses may contain.
+    array_walk_recursive($payload, static function (mixed &$value) use ($addresses): void {
+      if (is_string($value)) {
+        $value = str_ireplace($addresses, static::EXPORT_RECIPIENT, $value);
+      }
+    });
 
     return Json::encode($payload);
   }

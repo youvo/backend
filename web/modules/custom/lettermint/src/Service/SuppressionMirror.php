@@ -11,8 +11,8 @@ use Drupal\lettermint\Entity\LettermintSuppressionInterface;
 class SuppressionMirror {
 
   public function __construct(
-    protected EntityTypeManagerInterface $entityTypeManager,
     protected LettermintClientFactory $clientFactory,
+    protected EntityTypeManagerInterface $entityTypeManager,
   ) {}
 
   /**
@@ -70,12 +70,12 @@ class SuppressionMirror {
    * list was read. An API error propagates and deletes nothing.
    *
    * @return array{saved: int, removed: int}|null
-   *   The numbers of saved and removed rows, or NULL without a client.
+   *   The numbers of saved and removed rows, or NULL without a team token.
    */
   public function sync(): ?array {
 
     $client = $this->clientFactory->get();
-    if ($client === NULL) {
+    if ($client === NULL || !$this->clientFactory->hasTeamToken()) {
       return NULL;
     }
 

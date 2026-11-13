@@ -33,6 +33,7 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $expired = $this->reloadMessage($expired);
     $this->assertNull($expired->getUserId());
     $this->assertNull($expired->getEmail());
+    $this->assertNull($expired->get('bounce_reason')->value);
 
     $event = $this->reloadEvent($event);
     $this->assertNull($event->get('recipient')->value);
@@ -47,6 +48,7 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $recent = $this->reloadMessage($recent);
     $this->assertSame((int) $user->id(), $recent->getUserId());
     $this->assertSame('cleanup@example.com', $recent->getEmail());
+    $this->assertSame('550 <cleanup@example.com>: unknown user', $recent->get('bounce_reason')->value);
   }
 
   /**
@@ -82,6 +84,25 @@ class PrivacyCleanupTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a later event of an anonymized message is anonymized at once.
+   *
+   * Events of a deleted user's message may arrive or be processed after the
+   * deletion.
+   */
+  public function testEventOfAnonymizedMessage(): void {
+
+    $now = time();
+    $user = $this->createUser();
+    $message = $this->createMessage($now - 100, (int) $user->id());
+    $user->delete();
+    $event = $this->createEvent(TRUE, $now - 100, $message);
+
+    \Drupal::service('lettermint.privacy_cleanup')->run($now);
+
+    $this->assertNull($this->reloadEvent($event)->get('recipient')->value);
+  }
+
+  /**
    * Tests that deleting a user anonymizes their messages and events.
    */
   public function testUserDeletion(): void {
@@ -96,6 +117,7 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $message = $this->reloadMessage($message);
     $this->assertNull($message->getUserId());
     $this->assertNull($message->getEmail());
+    $this->assertNull($message->get('bounce_reason')->value);
     $this->assertNull($this->reloadEvent($event)->get('recipient')->value);
   }
 
@@ -125,12 +147,13 @@ class PrivacyCleanupTest extends ExistingSiteBase {
   /**
    * Creates a message accepted at the given time.
    */
-  protected function createMessage(int $acceptedAt, ?int $uid = NULL): LettermintMessageInterface {
+  protected function createMessage(int $accepted_at, ?int $uid = NULL): LettermintMessageInterface {
     $message = LettermintMessage::create([
       'message_type' => 'transactional',
       'user' => $uid,
       'email' => 'cleanup@example.com',
-      'accepted_at' => $acceptedAt,
+      'bounce_reason' => '550 <cleanup@example.com>: unknown user',
+      'accepted_at' => $accepted_at,
     ]);
     $message->save();
     $this->markEntityForCleanup($message);
@@ -140,13 +163,13 @@ class PrivacyCleanupTest extends ExistingSiteBase {
   /**
    * Creates a stored open event with personal data.
    */
-  protected function createEvent(bool $processed, int $occurredAt, ?LettermintMessageInterface $message = NULL): LettermintEventInterface {
+  protected function createEvent(bool $processed, int $occurred_at, ?LettermintMessageInterface $message = NULL): LettermintEventInterface {
     $event = LettermintEvent::create([
       'event_id' => 'evt-test-' . $this->randomMachineName(16),
       'type' => 'message.opened',
       'message' => $message?->id(),
       'recipient' => 'cleanup@example.com',
-      'occurred_at' => $occurredAt,
+      'occurred_at' => $occurred_at,
       'classification' => 'human',
       'device_type' => 'desktop',
       'user_agent' => 'Mozilla/5.0',

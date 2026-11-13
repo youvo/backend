@@ -88,7 +88,8 @@ class WebhookStatus {
   /**
    * Gets the result of the latest webhook health check.
    *
-   * The check needs the team API client and the webhook ID.
+   * The check needs the team token and the webhook ID. A test delivery from
+   * another webhook adds a problem: the webhook ID in settings.php is wrong.
    *
    * @return array{label: \Drupal\Core\StringTranslation\TranslatableMarkup, severity: \Drupal\Core\Extension\Requirement\RequirementSeverity, checked: ?\Drupal\Core\StringTranslation\TranslatableMarkup, problems: string[]}
    *   The label and the severity of the state, when the latest check ran and
@@ -96,18 +97,46 @@ class WebhookStatus {
    */
   public function health(): array {
 
-    // The health check watches the configured webhook. A test from another
-    // one means the ID in settings.php is wrong.
+    $health = $this->checkState();
     $webhook_id = $this->clientFactory->getWebhookId();
     $test = $this->state->get(static::TEST_STATE);
-    if ($webhook_id !== NULL && isset($test['webhook_id']) && $test['webhook_id'] !== $webhook_id) {
-      $problem = $this->t('The latest test came from the webhook @name (@id), but settings.php has the webhook ID @configured.', [
-        '@name' => $test['webhook_name'] ?? '?',
-        '@id' => $test['webhook_id'],
-        '@configured' => $webhook_id,
-      ]);
-      return $this->state($this->t('Webhook ID mismatch'), RequirementSeverity::Warning, NULL, [(string) $problem]);
+    if ($webhook_id === NULL || !isset($test['webhook_id']) || $test['webhook_id'] === $webhook_id) {
+      return $health;
     }
+
+    $problems = $health['problems'];
+    $problems[] = (string) $this->t('The latest test came from the webhook @name (@id), but settings.php has the webhook ID @configured.', [
+      '@name' => $test['webhook_name'] ?? '?',
+      '@id' => $test['webhook_id'],
+      '@configured' => $webhook_id,
+    ]);
+    $label = count($problems) === 1
+      ? $this->t('Webhook ID mismatch')
+      : $this->formatPlural(count($problems), '1 health problem', '@count health problems');
+    $severity = $health['severity'] === RequirementSeverity::Error
+      ? RequirementSeverity::Error
+      : RequirementSeverity::Warning;
+
+    return $this->state($label, $severity, $health['checked'], $problems);
+  }
+
+  /**
+   * Checks whether the health check can run.
+   *
+   * It needs the team token and the webhook ID.
+   */
+  public function canCheckHealth(): bool {
+    return $this->clientFactory->hasTeamToken()
+      && $this->clientFactory->getWebhookId() !== NULL;
+  }
+
+  /**
+   * Gets the state of the latest health check, without the test delivery.
+   *
+   * @return array{label: \Drupal\Core\StringTranslation\TranslatableMarkup, severity: \Drupal\Core\Extension\Requirement\RequirementSeverity, checked: ?\Drupal\Core\StringTranslation\TranslatableMarkup, problems: string[]}
+   *   The state.
+   */
+  protected function checkState(): array {
 
     if (!$this->canCheckHealth()) {
       return $this->state($this->t('Health check off'), RequirementSeverity::Warning);
@@ -127,16 +156,6 @@ class WebhookStatus {
     }
 
     return $this->state($this->t('Healthy'), RequirementSeverity::OK, $checked);
-  }
-
-  /**
-   * Checks whether the health check can run.
-   *
-   * It needs the team API client and the webhook ID.
-   */
-  public function canCheckHealth(): bool {
-    return $this->clientFactory->get() !== NULL
-      && $this->clientFactory->getWebhookId() !== NULL;
   }
 
   /**

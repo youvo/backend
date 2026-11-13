@@ -7,7 +7,7 @@ use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
 /**
- * Tests the Lettermint settings form and its needed-event warnings.
+ * Tests the access to the Lettermint settings form and its event checkboxes.
  */
 #[Group('lettermint')]
 class LettermintSettingsFormTest extends ExistingSiteBase {

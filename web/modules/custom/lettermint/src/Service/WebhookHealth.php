@@ -60,14 +60,14 @@ class WebhookHealth {
    *   The start of the failed deliveries, usually the time of the last check.
    *
    * @return array{problems: string[], failed_deliveries: list<array{id: string, event_type: string, status: string, created_at: string}>}|null
-   *   The problems and the failed deliveries, or NULL without a client or a
-   *   webhook ID.
+   *   The problems and the failed deliveries, or NULL without a team token
+   *   or a webhook ID.
    */
   public function check(int $now, int $since): ?array {
 
     $client = $this->clientFactory->get();
     $webhook_id = $this->clientFactory->getWebhookId();
-    if ($client === NULL || $webhook_id === NULL) {
+    if ($client === NULL || !$this->clientFactory->hasTeamToken() || $webhook_id === NULL) {
       return NULL;
     }
 
@@ -144,7 +144,7 @@ class WebhookHealth {
    * DELAY seconds before the first one.
    *
    * @return array{problems: string[], failed_deliveries: array<int, array<string, string>>}|null
-   *   The result, or NULL without a client or webhook ID.
+   *   The result, or NULL without a team token or a webhook ID.
    */
   public function run(int $now): ?array {
 

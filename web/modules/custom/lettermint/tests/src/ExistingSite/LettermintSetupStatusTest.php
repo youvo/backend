@@ -34,16 +34,20 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
   protected ?array $originalTest = NULL;
 
   /**
-   * Saves the health check result.
+   * Saves the health check result and the latest test delivery.
+   *
+   * The test delivery of the site may come from another webhook, so it is
+   * removed for the test.
    */
   protected function setUp(): void {
     parent::setUp();
     $this->originalHealth = \Drupal::state()->get(WebhookHealth::STATE);
     $this->originalTest = \Drupal::state()->get(WebhookStatus::TEST_STATE);
+    \Drupal::state()->delete(WebhookStatus::TEST_STATE);
   }
 
   /**
-   * Restores the health check result.
+   * Restores the health check result and the latest test delivery.
    */
   protected function tearDown(): void {
     \Drupal::state()->set(WebhookHealth::STATE, $this->originalHealth);
@@ -79,9 +83,7 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
 
     $this->setWebhookSecret('whsec_test');
     $this->setWebhookId('wh-test');
-    $settings = Settings::getAll();
-    $settings['lettermint']['team_token'] = 'lm_team_test';
-    new Settings($settings);
+    $this->setTeamToken('lm_team_test');
     $state = \Drupal::state();
 
     $state->delete(WebhookHealth::STATE);
@@ -122,7 +124,9 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
 
     $this->setWebhookSecret('whsec_test');
     $this->setWebhookId('wh-test');
+    $this->setTeamToken(NULL);
     $state = \Drupal::state();
+    $state->delete(WebhookHealth::STATE);
 
     // A newer test than the latest stored event shows as the proof.
     $state->set(WebhookStatus::TEST_STATE, [
@@ -144,6 +148,19 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
     $health = $this->requirements()['lettermint_webhook_health'];
     $this->assertSame(RequirementSeverity::Warning, $health['severity']);
     $this->assertStringContainsString('wh-other', (string) $health['description']['#items'][0]);
+
+    // A health problem stays visible next to the mismatch.
+    $this->setTeamToken('lm_team_test');
+    $state->set(WebhookHealth::STATE, [
+      'checked_at' => \Drupal::time()->getRequestTime() - 600,
+      'problems' => ['Webhook disabled'],
+      'failed_deliveries' => [],
+    ]);
+    $health = $this->requirements()['lettermint_webhook_health'];
+    $this->assertSame('2 health problems', (string) $health['value']);
+    $this->assertSame(RequirementSeverity::Error, $health['severity']);
+    $this->assertSame('Webhook disabled', $health['description']['#items'][0]);
+    $this->assertStringContainsString('wh-other', (string) $health['description']['#items'][1]);
   }
 
   /**
@@ -155,6 +172,18 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
   protected function setWebhookId(?string $webhook_id): void {
     $settings = Settings::getAll();
     $settings['lettermint']['webhook_id'] = $webhook_id;
+    new Settings($settings);
+  }
+
+  /**
+   * Sets the team token, or removes it with NULL.
+   *
+   * Call setWebhookSecret() first: it saves the settings that the trait
+   * restores after the test.
+   */
+  protected function setTeamToken(?string $team_token): void {
+    $settings = Settings::getAll();
+    $settings['lettermint']['team_token'] = $team_token;
     new Settings($settings);
   }
 

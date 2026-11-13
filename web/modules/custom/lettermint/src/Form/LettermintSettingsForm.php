@@ -55,7 +55,7 @@ class LettermintSettingsForm extends ConfigFormBase {
   }
 
   /**
-   * Builds the form and warns about missing needed events.
+   * Builds the form: the setup status, the webhook switches and the events.
    */
   public function buildForm(array $form, FormStateInterface $form_state): array {
 

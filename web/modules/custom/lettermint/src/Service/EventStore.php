@@ -84,7 +84,7 @@ class EventStore {
   public function lastReceivedAt(): ?int {
     $created = $this->database
       ->select('lettermint_event', 'e')
-      ->orderBy('e.created', 'DESC')
+      ->orderBy('e.id', 'DESC')
       ->fields('e', ['created'])
       ->range(0, 1)
       ->execute()

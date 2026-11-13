@@ -50,6 +50,9 @@ class SuppressionSyncTest extends ExistingSiteBase {
    */
   public function testSyncSavesAndRemoves(): void {
 
+    // The site's own rows are listed as remote ones, so the sync keeps them.
+    $site_rows = $this->siteRows();
+
     $stale_id = $this->suppressionId('sup-stale-');
     $known_id = $this->suppressionId();
     $new_id = $this->suppressionId();
@@ -59,6 +62,7 @@ class SuppressionSyncTest extends ExistingSiteBase {
     $mirror = $this->mirror([
       new Response(200, [], Json::encode([
         'data' => [
+          ...$site_rows,
           $this->remote($known_id, 'Known@Example.org'),
           $this->remote($new_id, 'new@example.org'),
         ],
@@ -68,8 +72,8 @@ class SuppressionSyncTest extends ExistingSiteBase {
     ]);
     $result = $mirror->sync();
 
-    $this->assertSame(2, $result['saved']);
-    $this->assertGreaterThanOrEqual(1, $result['removed']);
+    $this->assertSame(count($site_rows) + 2, $result['saved']);
+    $this->assertSame(1, $result['removed']);
     $this->assertNull($this->load($stale_id));
     $this->assertSame('known@example.org', $this->load($known_id)?->getValue());
     $new = $this->load($new_id);
@@ -109,11 +113,12 @@ class SuppressionSyncTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that the sync does nothing without a client.
+   * Tests that the sync does nothing with only a sending token.
    */
-  public function testNoClient(): void {
+  public function testNoTeamToken(): void {
     $factory = $this->createMock(LettermintClientFactory::class);
-    $factory->method('get')->willReturn(NULL);
+    $factory->method('get')->willReturn(new Lettermint(sendingToken: 'lm_sending_test'));
+    $factory->method('hasTeamToken')->willReturn(FALSE);
     $this->assertNull($this->build($factory)->sync());
   }
 
@@ -130,6 +135,7 @@ class SuppressionSyncTest extends ExistingSiteBase {
     );
     $factory = $this->createMock(LettermintClientFactory::class);
     $factory->method('get')->willReturn($client);
+    $factory->method('hasTeamToken')->willReturn(TRUE);
     return $this->build($factory);
   }
 
@@ -138,8 +144,8 @@ class SuppressionSyncTest extends ExistingSiteBase {
    */
   protected function build(LettermintClientFactory $factory): SuppressionMirror {
     return new SuppressionMirror(
-      \Drupal::entityTypeManager(),
       $factory,
+      \Drupal::entityTypeManager(),
     );
   }
 
@@ -149,9 +155,9 @@ class SuppressionSyncTest extends ExistingSiteBase {
    * @return array<string, mixed>
    *   The suppression.
    */
-  protected function remote(string $suppressionId, string $email): array {
+  protected function remote(string $suppression_id, string $email): array {
     return [
-      'id' => $suppressionId,
+      'id' => $suppression_id,
       'type' => 'email',
       'value' => $email,
       'reason' => 'hard_bounce',
@@ -164,13 +170,41 @@ class SuppressionSyncTest extends ExistingSiteBase {
   }
 
   /**
+   * Gets the stored suppressions of the site as the Lettermint API lists them.
+   *
+   * @return list<array<string, mixed>>
+   *   The suppressions.
+   */
+  protected function siteRows(): array {
+
+    $storage = \Drupal::entityTypeManager()->getStorage('lettermint_suppression');
+    $site_rows = [];
+    /** @var \Drupal\lettermint\Entity\LettermintSuppressionInterface $suppression */
+    foreach ($storage->loadMultiple() as $suppression) {
+      $created_at = $suppression->get('created_at')->value;
+      $site_rows[] = [
+        'id' => $suppression->get('suppression_id')->value,
+        'type' => $suppression->get('type')->value,
+        'value' => $suppression->get('value')->value,
+        'reason' => $suppression->get('reason')->value,
+        'scope' => $suppression->get('scope')->value,
+        'applies_to' => $suppression->get('applies_to')->value,
+        'route_id' => $suppression->get('route_id')->value,
+        'created_at' => $created_at === NULL ? NULL : gmdate('Y-m-d\TH:i:s\Z', (int) $created_at),
+      ];
+    }
+
+    return $site_rows;
+  }
+
+  /**
    * Stores a local suppression row.
    */
-  protected function seed(string $suppressionId): void {
+  protected function seed(string $suppression_id): void {
     \Drupal::service('lettermint.suppression_mirror')->upsert([
-      'id' => $suppressionId,
+      'id' => $suppression_id,
       'type' => 'email',
-      'value' => mb_strtolower($suppressionId) . '@example.org',
+      'value' => mb_strtolower($suppression_id) . '@example.org',
       'reason' => 'manual',
     ]);
   }
@@ -187,10 +221,10 @@ class SuppressionSyncTest extends ExistingSiteBase {
   /**
    * Loads the stored suppression of a suppression ID.
    */
-  protected function load(string $suppressionId): ?LettermintSuppressionInterface {
+  protected function load(string $suppression_id): ?LettermintSuppressionInterface {
     $storage = \Drupal::entityTypeManager()->getStorage('lettermint_suppression');
     $storage->resetCache();
-    $suppressions = $storage->loadByProperties(['suppression_id' => $suppressionId]);
+    $suppressions = $storage->loadByProperties(['suppression_id' => $suppression_id]);
     $suppression = reset($suppressions);
     return $suppression instanceof LettermintSuppressionInterface ? $suppression : NULL;
   }

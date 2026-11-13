@@ -196,11 +196,14 @@ class WebhookHealthTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that the check does nothing without a client.
+   * Tests that the check does nothing without a team token.
+   *
+   * A client built from only a sending token can't use the team API.
    */
-  public function testNoClient(): void {
+  public function testNoTeamToken(): void {
     $factory = $this->createMock(LettermintClientFactory::class);
-    $factory->method('get')->willReturn(NULL);
+    $factory->method('get')->willReturn(new Lettermint(sendingToken: 'lm_test'));
+    $factory->method('hasTeamToken')->willReturn(FALSE);
     $factory->method('getWebhookId')->willReturn('wh-test');
     $this->assertNull($this->build($factory)->check(time(), time() - 3600));
   }
@@ -260,6 +263,7 @@ class WebhookHealthTest extends ExistingSiteBase {
     );
     $factory = $this->createMock(LettermintClientFactory::class);
     $factory->method('get')->willReturn($client);
+    $factory->method('hasTeamToken')->willReturn(TRUE);
     $factory->method('getWebhookId')->willReturn('wh-test');
     return $this->build($factory);
   }

@@ -58,6 +58,7 @@ class LettermintClientFactoryTest extends UnitTestCase {
     $client = $factory->get();
     $this->assertInstanceOf(Lettermint::class, $client);
     $this->assertSame($client, $factory->get());
+    $this->assertFalse($factory->hasTeamToken());
     $this->assertNull($factory->getSync());
     $this->assertSame('webhook-1', $factory->getWebhookId());
     $this->assertSame('project-1', $factory->getProjectId());

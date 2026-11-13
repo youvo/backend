@@ -64,8 +64,8 @@ services:
   lettermint.suppression_mirror:
     class: Drupal\lettermint\Service\SuppressionMirror
     arguments:
-      - '@entity_type.manager'
       - '@lettermint.client_factory'
+      - '@entity_type.manager'
   Drupal\lettermint\Service\SuppressionMirror: '@lettermint.suppression_mirror'
 
   lettermint.suppression_mirror_subscriber:
@@ -79,8 +79,8 @@ services:
   lettermint.privacy_cleanup:
     class: Drupal\lettermint\Service\PrivacyCleanup
     arguments:
-      - '@entity_type.manager'
       - '@database'
+      - '@entity_type.manager'
   Drupal\lettermint\Service\PrivacyCleanup: '@lettermint.privacy_cleanup'
 
   # Health: the check of the webhook and its deliveries, and the status shown

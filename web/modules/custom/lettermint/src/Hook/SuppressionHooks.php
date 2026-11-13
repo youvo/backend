@@ -24,6 +24,14 @@ class SuppressionHooks {
    */
   const string SYNC_STATE = 'lettermint.suppression_sync';
 
+  /**
+   * The seconds a cron run may come earlier than the interval.
+   *
+   * Cron runs drift by seconds; without a margin an hourly crontab would skip
+   * every other run.
+   */
+  const int CRON_MARGIN = 300;
+
   public function __construct(
     #[Autowire(service: 'logger.channel.lettermint')]
     protected LoggerInterface $logger,
@@ -44,7 +52,7 @@ class SuppressionHooks {
 
     $request_time = $this->time->getRequestTime();
     $last_sync = $this->state->get(static::SYNC_STATE);
-    if ($last_sync !== NULL && $request_time - $last_sync <= static::SYNC_INTERVAL) {
+    if ($last_sync !== NULL && $request_time - $last_sync <= static::SYNC_INTERVAL - static::CRON_MARGIN) {
       return;
     }
 

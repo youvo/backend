@@ -108,16 +108,19 @@ class WebhookOperationsTest extends ExistingSiteBase {
     $stored_event = LettermintEvent::create([
       'event_id' => 'evt-test-' . $this->randomMachineName(16),
       'type' => 'message.delivered',
-      'recipient' => 'jane@example.org',
+      'recipient' => 'jane.o\'brien@example.org',
       'occurred_at' => time(),
       'payload' => Json::encode([
         'event' => 'message.delivered',
         'data' => [
           'message_id' => 'message-test',
-          'recipient' => 'jane@example.org',
+          'recipient' => 'jane.o\'brien@example.org',
           'email' => 'john@example.org',
           'user_agent' => 'TestAgent/1.0',
           'ip' => '192.0.2.1',
+          'response' => [
+            'content' => '550 5.1.1 <Jane.O\'Brien@example.org>: Recipient address rejected',
+          ],
         ],
       ]),
       'processed' => TRUE,
@@ -132,7 +135,9 @@ class WebhookOperationsTest extends ExistingSiteBase {
     $this->assertSame('ok@lettermint.dev', $data['email']);
     $this->assertArrayNotHasKey('user_agent', $data);
     $this->assertArrayNotHasKey('ip', $data);
-    $this->assertStringNotContainsString('jane@example.org', $json);
+    $this->assertSame('550 5.1.1 <ok@lettermint.dev>: Recipient address rejected', $data['response']['content']);
+    // JSON escapes the apostrophe, so look for the part around it.
+    $this->assertStringNotContainsStringIgnoringCase('brien@example.org', $json);
     $this->assertStringNotContainsString('john@example.org', $json);
     $this->assertStringNotContainsString('TestAgent', $json);
     $this->assertStringNotContainsString('192.0.2.1', $json);

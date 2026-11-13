@@ -173,10 +173,10 @@ class SuppressionMirrorTest extends ExistingSiteBase {
   /**
    * Loads the stored suppression of a suppression ID.
    */
-  protected function load(string $suppressionId): ?LettermintSuppressionInterface {
+  protected function load(string $suppression_id): ?LettermintSuppressionInterface {
     $storage = \Drupal::entityTypeManager()->getStorage('lettermint_suppression');
     $storage->resetCache();
-    $suppressions = $storage->loadByProperties(['suppression_id' => $suppressionId]);
+    $suppressions = $storage->loadByProperties(['suppression_id' => $suppression_id]);
     $suppression = reset($suppressions);
     return $suppression instanceof LettermintSuppressionInterface ? $suppression : NULL;
   }
@@ -184,11 +184,12 @@ class SuppressionMirrorTest extends ExistingSiteBase {
   /**
    * Counts the stored suppressions of a suppression ID.
    */
-  protected function countStored(string $suppressionId): int {
-    return (int) \Drupal::entityTypeManager()->getStorage('lettermint_suppression')
-      ->getQuery()
-      ->accessCheck(FALSE)
-      ->condition('suppression_id', $suppressionId)
+  protected function countStored(string $suppression_id): int {
+    $query = \Drupal::entityTypeManager()
+      ->getStorage('lettermint_suppression')
+      ->getQuery();
+    return (int) $query->accessCheck(FALSE)
+      ->condition('suppression_id', $suppression_id)
       ->count()
       ->execute();
   }

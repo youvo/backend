@@ -60,6 +60,15 @@ class LettermintClientFactory {
   }
 
   /**
+   * Checks whether a team token is set, which the team API needs.
+   *
+   * The client of get() may hold only a sending token.
+   */
+  public function hasTeamToken(): bool {
+    return $this->getSetting('team_token') !== NULL;
+  }
+
+  /**
    * Uses a sync token given at runtime, e.g. typed into a drush prompt.
    *
    * The token then never has to be stored on the server.
