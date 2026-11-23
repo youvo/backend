@@ -8,7 +8,6 @@ use Drupal\correspondence\Entity\Correspondence;
 use Drupal\creatives\Entity\Creative;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\logbook\Entity\Log;
-use Drupal\logbook\LogInterface;
 use Drupal\organizations\Entity\Organization;
 use Drupal\projects\Entity\Project;
 use Drupal\projects\ProjectInterface;
@@ -269,7 +268,9 @@ class LogbookMailBounceTest extends ExistingSiteBase {
       ->condition('project', $project->id())
       ->execute();
     $logs = Log::loadMultiple($ids);
-    array_walk($logs, fn (LogInterface $log) => $this->markEntityForCleanup($log));
+    foreach ($logs as $log) {
+      $this->markEntityForCleanup($log);
+    }
     return array_values($logs);
   }
 

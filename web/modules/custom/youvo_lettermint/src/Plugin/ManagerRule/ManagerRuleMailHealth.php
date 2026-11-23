@@ -31,6 +31,11 @@ class ManagerRuleMailHealth extends ManagerRuleBase {
   protected MailHealth $mailHealth;
 
   /**
+   * The problem found by applies(), NULL when there is none.
+   */
+  protected ?TranslatableMarkup $problem = NULL;
+
+  /**
    * {@inheritdoc}
    */
   public static function create(ContainerInterface $container, ...$defaults): static {
@@ -43,15 +48,28 @@ class ManagerRuleMailHealth extends ManagerRuleBase {
    * {@inheritdoc}
    */
   public function applies(ProjectInterface $project): bool {
-    return $this->mailHealth->problem($project->getOwner()->getEmail()) !== NULL;
+
+    $this->problem = NULL;
+    try {
+      $email = $project->getOwner()->getEmail();
+    }
+    catch (\Throwable) {
+      return FALSE;
+    }
+    if ($email) {
+      $this->problem = $this->mailHealth->problem($email);
+    }
+
+    return $this->problem !== NULL;
   }
 
   /**
    * {@inheritdoc}
    */
   protected function text(ProjectInterface $project): TranslatableMarkup {
-    $problem = $this->mailHealth->problem($project->getOwner()->getEmail());
-    return $this->t('Mails to the organization do not arrive: @problem', ['@problem' => $problem]);
+    return $this->t('Mails to the organization do not arrive: @problem', [
+      '@problem' => $this->problem,
+    ]);
   }
 
 }

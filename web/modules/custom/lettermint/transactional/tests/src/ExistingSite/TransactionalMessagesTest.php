@@ -32,6 +32,13 @@ class TransactionalMessagesTest extends ExistingSiteBase {
   protected string $transportDsn = 'null://null';
 
   /**
+   * The To addresses of the test mails.
+   *
+   * @var string[]
+   */
+  protected array $recipients = [];
+
+  /**
    * The sent mails, one entry per mail.
    *
    * @var list<array{headers: array<string, string>, error: string}>
@@ -159,9 +166,12 @@ class TransactionalMessagesTest extends ExistingSiteBase {
     $message->addTag('bad name', 'x');
 
     // Two recipients, so the module adds no headers of its own.
-    $this->assertTrue($this->sendMail(['one@example.org', 'two@example.org'], static function (EmailInterface $email) use ($message): void {
-      \Drupal::service('lettermint_transactional.messages')->addHeaders($email, $message);
-    }));
+    $transactional_messages = $this->container
+      ->get('lettermint_transactional.messages');
+    $add_headers = static function (EmailInterface $email) use ($message, $transactional_messages): void {
+      $transactional_messages->addHeaders($email, $message);
+    };
+    $this->assertTrue($this->sendMail(['one@example.org', 'two@example.org'], $add_headers));
 
     $this->assertSame([
       'X-LM-Tags' => 'mail=ok',
@@ -200,6 +210,29 @@ class TransactionalMessagesTest extends ExistingSiteBase {
     $this->assertTrue($this->sendMail(['one@example.org', 'two@example.org']));
     $this->assertSame([], $this->newMessages());
     $this->assertSame([], $this->sentMails[0]['headers']);
+  }
+
+  /**
+   * Tests that a mail with a Cc or Bcc address creates no message.
+   *
+   * A bounce of a Cc or Bcc address would be attributed to the To address.
+   */
+  public function testCcOrBccRecipient(): void {
+
+    // The addresses are added before the build hook creates the message.
+    $add_cc = static function (EmailInterface $email): void {
+      $email->setCc('cc.copy@example.org');
+    };
+    $add_bcc = static function (EmailInterface $email): void {
+      $email->setBcc('bcc.copy@example.org');
+    };
+    $this->assertTrue($this->sendMail('cc.to@example.org', $add_cc, weight: 0));
+    $this->assertTrue($this->sendMail('bcc.to@example.org', $add_bcc, weight: 0));
+
+    $this->assertSame([], $this->newMessages());
+    $this->assertCount(2, $this->sentMails);
+    $this->assertSame([], $this->sentMails[0]['headers']);
+    $this->assertSame([], $this->sentMails[1]['headers']);
   }
 
   /**
@@ -262,13 +295,16 @@ class TransactionalMessagesTest extends ExistingSiteBase {
    *   (Optional) The weight of the callback.
    */
   protected function sendMail(string|array|Address $to, ?callable $callback = NULL, int $phase = EmailInterface::PHASE_BUILD, int $weight = EmailInterface::DEFAULT_WEIGHT): bool {
-
     $mailer = $this->container->get(MailerPlusInterface::class);
     $email = $mailer->newEmail('lettermint_transactional.test');
     $email->setTo($to);
+    foreach ($email->getTo() as $address) {
+      $this->recipients[] = $address->getEmail();
+    }
     // Subject and body can only be set in the build phase.
     $email->addCallback(static function (EmailInterface $email): void {
-      $email->setSubject('Lettermint test')->setBody(['#markup' => 'A test mail.']);
+      $email->setSubject('Lettermint test')
+        ->setBody(['#markup' => 'A test mail.']);
     }, id: 'lettermint_transactional_test_body');
     if ($callback !== NULL) {
       $email->addCallback($callback, $phase, $weight, 'lettermint_transactional_test_callback');
@@ -285,6 +321,9 @@ class TransactionalMessagesTest extends ExistingSiteBase {
   /**
    * Loads the messages created by the test and marks them for cleanup.
    *
+   * Only new messages to the recipients of the test mails count, so the rows
+   * of the site are left alone.
+   *
    * @return \Drupal\lettermint\Entity\LettermintMessageInterface[]
    *   The new messages, keyed by ID.
    */
@@ -292,6 +331,7 @@ class TransactionalMessagesTest extends ExistingSiteBase {
     $ids = \Drupal::entityQuery('lettermint_message')
       ->accessCheck(FALSE)
       ->condition('id', $this->maxMessageId, '>')
+      ->condition('email', $this->recipients, 'IN')
       ->execute();
     $messages = LettermintMessage::loadMultiple($ids);
     foreach ($messages as $id => $message) {

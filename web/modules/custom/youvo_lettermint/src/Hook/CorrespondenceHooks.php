@@ -3,10 +3,11 @@
 namespace Drupal\youvo_lettermint\Hook;
 
 use Drupal\Core\Cache\Cache;
-use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\EntityRepositoryInterface;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\correspondence\CorrespondenceInterface;
+use Drupal\lettermint\DeliveryStatus;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 
 /**
@@ -17,7 +18,7 @@ class CorrespondenceHooks {
   use StringTranslationTrait;
 
   public function __construct(
-    protected EntityTypeManagerInterface $entityTypeManager,
+    protected EntityRepositoryInterface $entityRepository,
   ) {}
 
   /**
@@ -34,20 +35,28 @@ class CorrespondenceHooks {
       return;
     }
 
-    $messages = $this->entityTypeManager
-      ->getStorage('lettermint_message')
-      ->loadByProperties(['uuid' => $entry->uuid()]);
-    $message = reset($messages);
+    $message = $this->entityRepository
+      ->loadEntityByUuid('lettermint_message', $entry->uuid());
     if (!$message instanceof LettermintMessageInterface) {
       return;
     }
 
     // A later status change shows without a manual cache clear.
     $variables['#cache']['tags'] = Cache::mergeTags($variables['#cache']['tags'] ?? [], $message->getCacheTags());
-    $variables['delivery'] = match ($message->getDeliveryStatus()) {
-      'delivered' => ['label' => $this->t('Delivered'), 'failed' => FALSE],
-      'soft_bounced' => ['label' => $this->t('Delivery delayed'), 'failed' => FALSE],
-      'hard_bounced', 'failed', 'suppressed', 'policy_rejected' => [
+    $status = DeliveryStatus::tryFrom((string) $message->getDeliveryStatus());
+    $variables['delivery'] = match ($status) {
+      DeliveryStatus::Delivered => [
+        'label' => $this->t('Delivered'),
+        'failed' => FALSE,
+      ],
+      DeliveryStatus::SoftBounced => [
+        'label' => $this->t('Delivery delayed'),
+        'failed' => FALSE,
+      ],
+      DeliveryStatus::HardBounced,
+      DeliveryStatus::Failed,
+      DeliveryStatus::Suppressed,
+      DeliveryStatus::PolicyRejected => [
         'label' => $this->t('Not delivered'),
         'failed' => TRUE,
       ],

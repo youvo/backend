@@ -42,8 +42,10 @@ class MailerWebhookHealthSubscriber implements EventSubscriberInterface {
     if ($kinds === $this->state->get(static::STATE, [])) {
       return;
     }
-    $this->state->set(static::STATE, $kinds);
-    $this->mailer->notifyWebhookHealth($problems);
+    // A failed mail is sent again on the next change event.
+    if ($this->mailer->notifyWebhookHealth($problems)) {
+      $this->state->set(static::STATE, $kinds);
+    }
   }
 
   /**

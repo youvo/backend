@@ -96,6 +96,22 @@ class MailerWebhookHealthTest extends MailerExistingSiteTestBase {
   }
 
   /**
+   * A failed mail stores no kinds, so the next event mails again.
+   */
+  public function testFailedMailIsRetried(): void {
+
+    $state = $this->container->get('state');
+    $this->failMails();
+    $this->report([static::DISABLED]);
+    $this->assertNull($state->get(MailerWebhookHealthSubscriber::STATE));
+
+    // The failed mail is intercepted too, so the retry is the second one.
+    $this->mailTransportDsn = 'null://null';
+    $this->report([static::DISABLED]);
+    $this->assertCount(2, $this->interceptedMails);
+  }
+
+  /**
    * The problems are HTML-escaped.
    */
   public function testProblemIsEscaped(): void {

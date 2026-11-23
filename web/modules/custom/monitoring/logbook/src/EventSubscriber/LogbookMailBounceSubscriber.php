@@ -24,7 +24,7 @@ class LogbookMailBounceSubscriber extends LogbookSubscriberBase {
    */
   public function log(Event $event): void {
 
-    /** @var \Drupal\lettermint\Event\MessageHardBouncedEvent $event */
+    /** @var \Drupal\lettermint\Event\MessageFailedEvent|\Drupal\lettermint\Event\MessageHardBouncedEvent|\Drupal\lettermint\Event\MessagePolicyRejectedEvent|\Drupal\lettermint\Event\MessageSuppressedEvent $event */
     $message = $event->getMessage();
     if (!$message) {
       return;

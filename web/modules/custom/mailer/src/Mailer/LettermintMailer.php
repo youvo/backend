@@ -31,11 +31,12 @@ class LettermintMailer extends YouvoMailerBase implements LettermintMailerInterf
     $settings_url = Url::fromRoute('lettermint.settings')
       ->setAbsolute()
       ->toString();
-    $email = $this->newEmail('webhook_health')->setVariables([
-      'problems' => ['#theme' => 'item_list', '#items' => $problems],
-      'resolved' => $problems === [],
-      'settings_url' => $settings_url,
-    ]);
+    $email = $this->newEmail('webhook_health')
+      ->setVariables([
+        'problems' => ['#theme' => 'item_list', '#items' => $problems],
+        'resolved' => $problems === [],
+        'settings_url' => $settings_url,
+      ]);
     $to = (string) $this->configFactory->get('system.site')->get('mail');
     return $this->deliver($email, NULL, 'webhook_health', $to);
   }

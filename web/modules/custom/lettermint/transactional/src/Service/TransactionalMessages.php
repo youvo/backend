@@ -62,12 +62,13 @@ class TransactionalMessages {
    *
    * @return \Drupal\lettermint\Entity\LettermintMessageInterface|null
    *   The unsaved message, or NULL when there is no default route or the
-   *   email doesn't have exactly one To address.
+   *   email doesn't have exactly one To address and no Cc or Bcc. A bounce
+   *   of a Cc or Bcc address would be attributed to the To address.
    */
   public function create(EmailInterface $email): ?LettermintMessageInterface {
 
     $to = $email->getTo();
-    if (count($to) !== 1) {
+    if (count($to) !== 1 || $email->getCc() || $email->getBcc()) {
       return NULL;
     }
     $route = LettermintRoute::loadDefault();

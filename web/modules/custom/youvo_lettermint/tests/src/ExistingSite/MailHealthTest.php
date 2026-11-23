@@ -56,6 +56,9 @@ class MailHealthTest extends ExistingSiteBase {
 
   /**
    * A hard bounce applies until a newer mail was delivered.
+   *
+   * A newer mail without a delivery status yet, such as a queued one, does not
+   * clear it.
    */
   public function testHardBouncedMessage(): void {
 
@@ -67,7 +70,11 @@ class MailHealthTest extends ExistingSiteBase {
 
     $this->assertTrue($rule->applies($project));
 
-    $this->createMessage($email, 'delivered', $created + 1);
+    $this->createMessage($email, NULL, $created + 1);
+
+    $this->assertTrue($rule->applies($project));
+
+    $this->createMessage($email, 'delivered', $created + 2);
 
     $this->assertFalse($rule->applies($project));
   }
@@ -138,7 +145,7 @@ class MailHealthTest extends ExistingSiteBase {
   /**
    * Creates a Lettermint message to an address.
    */
-  protected function createMessage(string $email, string $delivery_status, int $created): void {
+  protected function createMessage(string $email, ?string $delivery_status, int $created): void {
     $message = LettermintMessage::create([
       'email' => $email,
       'delivery_status' => $delivery_status,
