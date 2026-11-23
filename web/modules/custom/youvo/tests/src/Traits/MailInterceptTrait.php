@@ -55,18 +55,22 @@ trait MailInterceptTrait {
           'subject' => (string) $email->getSubject(),
           'html' => (string) $email->getHtmlBody(),
           'auto_submitted' => $email->getHeaders()->get('Auto-Submitted')?->getBodyAsString(),
-          'lettermint_message' => $email->getHeaders()->getHeaderBody(static::LETTERMINT_MESSAGE_HEADER),
+          'lettermint_message' => $email->getHeaders()
+            ->getHeaderBody(static::LETTERMINT_MESSAGE_HEADER),
         ];
         $email->setTransport($this->mailTransportDsn);
       },
       postSend: function (EmailInterface $email): void {
         // The message is first saved in hook_mailer_post_send(), which runs
         // before this processor.
-        $uuid = $email->getHeaders()->getHeaderBody(static::LETTERMINT_MESSAGE_HEADER);
+        $uuid = $email->getHeaders()
+          ->getHeaderBody(static::LETTERMINT_MESSAGE_HEADER);
         if ($uuid === NULL) {
           return;
         }
-        $message = $this->container->get('entity.repository')->loadEntityByUuid('lettermint_message', $uuid);
+        $message = $this->container
+          ->get('entity.repository')
+          ->loadEntityByUuid('lettermint_message', $uuid);
         if ($message !== NULL) {
           $this->markEntityForCleanup($message);
         }

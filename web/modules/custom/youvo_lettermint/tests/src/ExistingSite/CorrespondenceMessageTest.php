@@ -22,7 +22,8 @@ class CorrespondenceMessageTest extends MailerExistingSiteTestBase {
   public function testSharedUuid(): void {
 
     $project = $this->createMailableProject(ProjectState::Draft);
-    $this->assertTrue($this->container->get(ProjectTransitionMailerInterface::class)->submit($project));
+    $mailer = $this->container->get(ProjectTransitionMailerInterface::class);
+    $this->assertTrue($mailer->submit($project));
 
     $entries = $this->loadEntriesBySubtype($project);
     $entry = $entries['mailer.project_transition.submit_organization'][0];
@@ -57,7 +58,9 @@ class CorrespondenceMessageTest extends MailerExistingSiteTestBase {
    */
   protected function loadMessage(string $uuid): ?LettermintMessageInterface {
     /** @var \Drupal\lettermint\Entity\LettermintMessageInterface|null $message */
-    $message = $this->container->get('entity.repository')->loadEntityByUuid('lettermint_message', $uuid);
+    $message = $this->container
+      ->get('entity.repository')
+      ->loadEntityByUuid('lettermint_message', $uuid);
     return $message;
   }
 
