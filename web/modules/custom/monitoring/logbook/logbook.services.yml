@@ -133,6 +133,12 @@ services:
       [ '@current_user', '@config.factory', '@entity_type.manager', '@logger.channel.logbook', '@datetime.time' ]
     tags:
       - { name: event_subscriber }
+  logbook.mail_bounce.event_subscriber:
+    class: Drupal\logbook\EventSubscriber\LogbookMailBounceSubscriber
+    arguments:
+      [ '@current_user', '@config.factory', '@entity_type.manager', '@logger.channel.logbook', '@datetime.time' ]
+    tags:
+      - { name: event_subscriber }
   logbook.project_archive.event_subscriber:
     class: Drupal\logbook\EventSubscriber\LogbookProjectArchiveSubscriber
     arguments:

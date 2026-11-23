@@ -52,3 +52,11 @@ function logbook_deploy_mail_door_log_texts(): void {
   \Drupal::moduleHandler()->loadInclude('logbook', 'install');
   logbook_import_log_texts();
 }
+
+/**
+ * Imports the log text of the mail bounce pattern.
+ */
+function logbook_deploy_mail_bounce_log_text(): void {
+  \Drupal::moduleHandler()->loadInclude('logbook', 'install');
+  logbook_import_log_texts();
+}

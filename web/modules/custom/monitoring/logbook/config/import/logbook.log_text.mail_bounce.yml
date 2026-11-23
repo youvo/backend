@@ -1,0 +1,4 @@
+id: mail_bounce
+langcode: 'de'
+text: 'Die Mail „%Mail“ zum Projekt %Project (%Organization) konnte nicht zugestellt werden.'
+public_text: 'Die Mail „%Mail“ zum Projekt %Project (%Organization) konnte nicht zugestellt werden.'
