@@ -28,8 +28,11 @@ class TransactionalMessagesTest extends ExistingSiteBase {
 
   /**
    * The transport DSN the test mails are sent to.
+   *
+   * Only mails to a Lettermint host are tracked. The null transport ignores
+   * the host, so nothing leaves the site.
    */
-  protected string $transportDsn = 'null://null';
+  protected string $transportDsn = 'null://smtp.lettermint.co';
 
   /**
    * The To addresses of the test mails.
@@ -69,13 +72,18 @@ class TransactionalMessagesTest extends ExistingSiteBase {
       ->query('SELECT MAX(id) FROM {lettermint_message}')
       ->fetchField();
 
+    // The transport is set before hook_mailer_build(), which decides on it.
     $mailer = $this->container->get(MailerPlusInterface::class);
+    $mailer->addProcessor(new CallbackEmailProcessor(
+      weight: 100,
+      id: 'lettermint_transactional_test_transport',
+      build: function (EmailInterface $email): void {
+        $email->setTransport($this->transportDsn);
+      },
+    ));
     $mailer->addProcessor(new CallbackEmailProcessor(
       weight: 10000,
       id: 'lettermint_transactional_test',
-      postRender: function (EmailInterface $email): void {
-        $email->setTransport($this->transportDsn);
-      },
       postSend: function (EmailInterface $email): void {
         $headers = [];
         foreach ($email->getHeaders()->all() as $header) {
@@ -189,11 +197,22 @@ class TransactionalMessagesTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a mail to another transport creates no message.
+   */
+  public function testOtherTransport(): void {
+    $this->transportDsn = 'null://null';
+    $this->assertTrue($this->sendMail('other.transport@example.org'));
+    $this->assertSame([], $this->newMessages());
+    $this->assertSame([], $this->sentMails[0]['headers']);
+  }
+
+  /**
    * Tests that a mail the transport rejects marks the message as failed.
    */
   public function testFailedSend(): void {
 
-    $this->transportDsn = 'smtp://127.0.0.1:1';
+    // The unknown scheme fails before any connection to the host.
+    $this->transportDsn = 'fail://smtp.lettermint.co';
     $this->assertFalse($this->sendMail('failed@example.org'));
     $messages = $this->newMessages();
     $this->assertCount(1, $messages);

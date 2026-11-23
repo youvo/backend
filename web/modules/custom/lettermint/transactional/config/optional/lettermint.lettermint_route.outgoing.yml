@@ -6,4 +6,4 @@ label: Outgoing
 route_type: transactional
 track_opens: false
 track_clicks: false
-default: true
+default: false
