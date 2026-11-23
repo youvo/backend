@@ -321,13 +321,13 @@ class ContextPaneMailViewTest extends ManagerExistingSiteTestBase {
     $this->assertStringContainsString('Edited body', $html);
     $this->assertStringNotContainsString('The mail was sent.', $html);
     // The transport error is not shown to the manager.
-    $this->assertStringNotContainsString('127.0.0.1', $html);
+    $this->assertStringNotContainsString('scheme is not supported', $html);
     $this->assertMessengerEmpty();
     $entries = $this->entries($this->project);
     $this->assertCount(1, $entries);
     $this->assertFalse($entries[0]->isSent());
 
-    $this->mailTransportDsn = 'null://null';
+    $this->mailTransportDsn = 'null://smtp.lettermint.co';
     $html = $this->mailPane(static::REMINDER, $post);
     $this->assertStringContainsString('The mail was sent.', $html);
     $this->assertMessengerEmpty();

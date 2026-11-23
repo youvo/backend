@@ -11,8 +11,8 @@ use Drupal\symfony_mailer\Processor\CallbackEmailProcessor;
 /**
  * Intercepts every mail of the test process without changing config.
  *
- * Adds a processor to the mailer service that records each rendered mail and
- * sends it to a test transport instead of the site transport. Requests made
+ * Adds processors to the mailer service that send each mail to a test
+ * transport instead of the site transport and record it. Requests made
  * with RequestTrait run in the same process and are intercepted as well.
  * The Lettermint message saved for a mail is marked for cleanup.
  */
@@ -37,14 +37,26 @@ trait MailInterceptTrait {
 
   /**
    * The transport DSN the intercepted mails are sent to.
+   *
+   * A Lettermint host keeps the mails tracked; the null transport ignores it.
    */
-  protected string $mailTransportDsn = 'null://null';
+  protected string $mailTransportDsn = 'null://smtp.lettermint.co';
 
   /**
    * Starts intercepting mails.
+   *
+   * The transport is set before hook_mailer_build(), which decides on it.
    */
   protected function interceptMails(): void {
-    $this->container->get(MailerPlusInterface::class)->addProcessor(new CallbackEmailProcessor(
+    $mailer = $this->container->get(MailerPlusInterface::class);
+    $mailer->addProcessor(new CallbackEmailProcessor(
+      weight: 100,
+      id: 'test_mail_transport',
+      build: function (EmailInterface $email): void {
+        $email->setTransport($this->mailTransportDsn);
+      },
+    ));
+    $mailer->addProcessor(new CallbackEmailProcessor(
       weight: 10000,
       id: 'test_mail_intercept',
       postRender: function (EmailInterface $email): void {
@@ -58,7 +70,6 @@ trait MailInterceptTrait {
           'lettermint_message' => $email->getHeaders()
             ->getHeaderBody(static::LETTERMINT_MESSAGE_HEADER),
         ];
-        $email->setTransport($this->mailTransportDsn);
       },
       postSend: function (EmailInterface $email): void {
         // The message is first saved in hook_mailer_post_send(), which runs
@@ -80,9 +91,11 @@ trait MailInterceptTrait {
 
   /**
    * Makes the following sends fail.
+   *
+   * The unknown scheme fails before any connection to the host.
    */
   protected function failMails(): void {
-    $this->mailTransportDsn = 'smtp://127.0.0.1:1';
+    $this->mailTransportDsn = 'fail://smtp.lettermint.co';
   }
 
 }

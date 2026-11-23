@@ -7,11 +7,18 @@ use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\TrackingPolicy;
+use Drupal\mailer_transport\Entity\Transport;
 use Drupal\symfony_mailer\EmailInterface;
 use Psr\Log\LoggerInterface;
 
 /**
  * Tracks the mails of the site as Lettermint messages.
+ *
+ * Only mails sent through a Lettermint transport are tracked: a mail to
+ * another transport, like a local mail catcher, never causes a webhook call.
+ * The transport is resolved when the message is built, by hook_mailer_build()
+ * at the default weight: a transport set by a mailer policy or by a build
+ * callback with a lower weight is seen, one set later is not.
  *
  * One message stands for one recipient, so only mails with exactly one To
  * address are tracked. Tags and metadata travel as Lettermint's SMTP headers.
@@ -41,6 +48,18 @@ class TransactionalMessages {
   const int TAGS_MAX_BYTES = 900;
 
   /**
+   * The header that holds the transport DSN or ID of the email.
+   *
+   * @see \Drupal\mailer_transport\MultiTransport::send()
+   */
+  const string TRANSPORT_HEADER = 'X-Transport';
+
+  /**
+   * The domain of Lettermint's SMTP hosts.
+   */
+  const string LETTERMINT_DOMAIN = 'lettermint.co';
+
+  /**
    * The built messages whose mails are not sent yet, keyed by UUID.
    *
    * @var array<string, \Drupal\lettermint\Entity\LettermintMessageInterface>
@@ -61,12 +80,16 @@ class TransactionalMessages {
    * at once. It stays pending until markSent() saves it.
    *
    * @return \Drupal\lettermint\Entity\LettermintMessageInterface|null
-   *   The unsaved message, or NULL when there is no default route or the
-   *   email doesn't have exactly one To address and no Cc or Bcc. A bounce
-   *   of a Cc or Bcc address would be attributed to the To address.
+   *   The unsaved message, or NULL when the email doesn't go through a
+   *   Lettermint transport, there is no default route or the email doesn't
+   *   have exactly one To address and no Cc or Bcc. A bounce of a Cc or Bcc
+   *   address would be attributed to the To address.
    */
   public function create(EmailInterface $email): ?LettermintMessageInterface {
 
+    if (!$this->sendsThroughLettermint($email)) {
+      return NULL;
+    }
     $to = $email->getTo();
     if (count($to) !== 1 || $email->getCc() || $email->getBcc()) {
       return NULL;
@@ -155,6 +178,30 @@ class TransactionalMessages {
       $message->markFailedToSend();
     }
     $message->save();
+  }
+
+  /**
+   * Checks whether the email goes through a Lettermint transport.
+   *
+   * Resolves the transport like MultiTransport::send(): the header holds a
+   * DSN when it contains a colon, otherwise the ID of a transport, and no
+   * header means the default transport. A DSN counts as Lettermint when its
+   * host is on Lettermint's domain.
+   *
+   * @see \Drupal\mailer_transport\MultiTransport::send()
+   */
+  protected function sendsThroughLettermint(EmailInterface $email): bool {
+
+    // EmailInterface::getTransport() fails without the header.
+    $dsn = $email->getHeaders()->getHeaderBody(static::TRANSPORT_HEADER) ?? '';
+    if (!str_contains($dsn, ':')) {
+      $transport = $dsn ? Transport::load($dsn) : Transport::loadDefault();
+      $dsn = $transport?->getDsn() ?? '';
+    }
+
+    $host = strtolower((string) parse_url($dsn, PHP_URL_HOST));
+    return $host === static::LETTERMINT_DOMAIN
+      || str_ends_with($host, '.' . static::LETTERMINT_DOMAIN);
   }
 
   /**

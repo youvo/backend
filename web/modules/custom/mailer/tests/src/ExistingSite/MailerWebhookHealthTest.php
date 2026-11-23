@@ -106,7 +106,7 @@ class MailerWebhookHealthTest extends MailerExistingSiteTestBase {
     $this->assertNull($state->get(MailerWebhookHealthSubscriber::STATE));
 
     // The failed mail is intercepted too, so the retry is the second one.
-    $this->mailTransportDsn = 'null://null';
+    $this->mailTransportDsn = 'null://smtp.lettermint.co';
     $this->report([static::DISABLED]);
     $this->assertCount(2, $this->interceptedMails);
   }

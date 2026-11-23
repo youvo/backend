@@ -4,7 +4,11 @@ namespace Drupal\Tests\lettermint\Kernel;
 
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\lettermint\Entity\LettermintMessage;
+use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\symfony_mailer\Address;
+use Drupal\symfony_mailer\EmailInterface;
+use Drupal\symfony_mailer\MailerPlusInterface;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -18,6 +22,9 @@ class LettermintModulesKernelTest extends KernelTestBase {
   /**
    * The modules to enable.
    *
+   * The test installs lettermint_transactional itself, so that its optional
+   * config and hook_modules_installed() run like on a real site.
+   *
    * @var string[]
    */
   protected static $modules = [
@@ -28,7 +35,6 @@ class LettermintModulesKernelTest extends KernelTestBase {
     'mailer_transport',
     'symfony_mailer',
     'lettermint',
-    'lettermint_transactional',
   ];
 
   /**
@@ -44,11 +50,35 @@ class LettermintModulesKernelTest extends KernelTestBase {
       ->getEvents();
     $this->assertCount(13, $sent);
 
-    $this->installConfig(['lettermint_transactional']);
-    $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());
-
+    $this->installEntitySchema('user');
     $this->installEntitySchema('lettermint_message');
     $this->installEntitySchema('lettermint_message_link');
+    // The module installer installs the optional outgoing route and then
+    // makes it the default.
+    $module_installer = $this->container->get('module_installer');
+    $module_installer->install(['lettermint_transactional']);
+    $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());
+
+    // A mail through a Lettermint host is tracked. The null transport ignores
+    // the host, and the transport is set before hook_mailer_build().
+    $this->installConfig(['system']);
+    $this->config('system.site')->set('mail', 'site@example.org')->save();
+    $email = $this->container
+      ->get(MailerPlusInterface::class)
+      ->newEmail('lettermint_transactional.kernel');
+    $email->setTo(new Address('kernel.mail@example.org'));
+    $email->addCallback(static function (EmailInterface $email): void {
+      $email->setTransport('null://smtp.lettermint.co')
+        ->setSubject('Kernel test')
+        ->setBody(['#markup' => 'A test mail.']);
+    }, weight: 100);
+    $this->assertTrue($email->send());
+    $tracked_messages = LettermintMessage::loadMultiple();
+    $this->assertCount(1, $tracked_messages);
+    $tracked_message = reset($tracked_messages);
+    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $tracked_message->getStatus());
+    $this->assertSame('kernel.mail@example.org', $tracked_message->getEmail());
+
     $message = LettermintMessage::create([
       'message_type' => 'transactional',
       'route' => 'outgoing',
@@ -83,6 +113,20 @@ class LettermintModulesKernelTest extends KernelTestBase {
     ]);
     $found = $mirror->forEmail('kernel@example.org');
     $this->assertSame([(int) $suppression->id()], array_keys($found));
+
+    // On a site with its own default route, the install keeps that one.
+    $this->installSchema('user', ['users_data']);
+    $module_installer->uninstall(['lettermint_transactional']);
+    LettermintRoute::load('outgoing')->delete();
+    LettermintRoute::create([
+      'id' => 'other',
+      'label' => 'Other',
+      'route_type' => LettermintRoute::ROUTE_TYPE_TRANSACTIONAL,
+      'default' => TRUE,
+    ])->save();
+    $module_installer->install(['lettermint_transactional']);
+    $this->assertSame('other', LettermintRoute::loadDefault()->id());
+    $this->assertFalse(LettermintRoute::load('outgoing')->isDefault());
   }
 
 }
