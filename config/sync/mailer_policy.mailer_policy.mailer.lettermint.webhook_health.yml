@@ -1,0 +1,14 @@
+uuid: 2f578e8f-99cf-49b6-a461-c268fe820ac5
+langcode: de
+status: true
+dependencies:
+  module:
+    - mailer
+id: mailer.lettermint.webhook_health
+configuration:
+  email_subject:
+    value: 'Lettermint-Webhook: {% if resolved %}wieder in Ordnung{% else %}Probleme gefunden{% endif %}'
+  email_body:
+    content:
+      value: '<p>Hallo youvo-Team,</p>{% if resolved %}<p>die Probleme mit dem Lettermint-Webhook sind behoben.</p>{% else %}<p>die Prüfung des Lettermint-Webhooks hat Probleme gefunden:</p>{{ problems }}{% endif %}<p><a href="{{ settings_url }}">Lettermint-Einstellungen</a></p>'
+      format: email_html
