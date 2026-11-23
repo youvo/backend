@@ -87,6 +87,7 @@ services:
       $recorder: '@mailer.correspondence_recorder'
       $logger: '@logger.channel.mailer'
       $configFactory: '@config.factory'
+      $uuid: '@uuid'
   Drupal\mailer\Mailer\ManagerMailerInterface:
     class: Drupal\mailer\Mailer\ManagerMailer
     autowire: true

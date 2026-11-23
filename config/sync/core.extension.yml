@@ -99,6 +99,7 @@ module:
   warmer: 0
   workflows: 0
   youvo: 0
+  youvo_lettermint: 0
   content_translation: 10
   image_style_warmer: 10
   password_policy: 10

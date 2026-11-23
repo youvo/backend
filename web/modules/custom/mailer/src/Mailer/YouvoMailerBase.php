@@ -2,6 +2,7 @@
 
 namespace Drupal\mailer\Mailer;
 
+use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Installer\InstallerKernel;
 use Drupal\creatives\Entity\Creative;
@@ -27,6 +28,11 @@ use Psr\Log\LoggerInterface;
 abstract class YouvoMailerBase extends ComponentMailerBase {
 
   /**
+   * The email parameter that holds the UUID of the correspondence.
+   */
+  const string CORRESPONDENCE_PARAM = 'correspondence';
+
+  /**
    * Constructs a youvo mailer.
    */
   public function __construct(
@@ -36,6 +42,7 @@ abstract class YouvoMailerBase extends ComponentMailerBase {
     protected CorrespondenceRecorder $recorder,
     protected LoggerInterface $logger,
     protected ConfigFactoryInterface $configFactory,
+    protected UuidInterface $uuid,
   ) {
     parent::__construct($mailer, $mailerLookup, $baseTag);
   }
@@ -134,7 +141,8 @@ abstract class YouvoMailerBase extends ComponentMailerBase {
    * @param int|null $sender
    *   The uid of the user who sent the mail, if a person did.
    * @param string|null $uuid
-   *   The UUID to record the correspondence under, if chosen in advance.
+   *   The UUID to record the correspondence under, if chosen in advance. Else
+   *   a new one. It is set as the correspondence param of the email.
    *
    * @return bool
    *   TRUE if the mail was sent.
@@ -156,6 +164,8 @@ abstract class YouvoMailerBase extends ComponentMailerBase {
         $e->addTextHeader('X-Auto-Response-Suppress', 'OOF, AutoReply');
       }, EmailInterface::PHASE_BUILD, id: 'auto_submitted');
     }
+    $uuid ??= $this->uuid->generate();
+    $email->setParam(static::CORRESPONDENCE_PARAM, $uuid);
     $captured = ['subject' => '', 'body' => ''];
     // Capture after the URLs are made absolute (700) and before the layout
     // wraps the body (800): the record holds the text without the layout.
