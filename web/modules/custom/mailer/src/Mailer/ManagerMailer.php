@@ -99,10 +99,10 @@ class ManagerMailer extends YouvoMailerBase implements ManagerMailerInterface {
     protected LateTokens $lateTokens,
     protected PlainTextBody $plainText,
     protected DoorLinks $doorLinks,
-    protected UuidInterface $uuid,
+    UuidInterface $uuid,
     protected EventDispatcherInterface $eventDispatcher,
   ) {
-    parent::__construct($mailer, $mailerLookup, $baseTag, $recorder, $logger, $configFactory);
+    parent::__construct($mailer, $mailerLookup, $baseTag, $recorder, $logger, $configFactory, $uuid);
   }
 
   /**

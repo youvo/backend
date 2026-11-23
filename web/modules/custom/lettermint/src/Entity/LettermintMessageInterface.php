@@ -20,6 +20,11 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   const string STATUS_ACCEPTED = 'accepted';
 
   /**
+   * The send state of a message the transport rejected.
+   */
+  const string STATUS_FAILED_TO_SEND = 'failed_to_send';
+
+  /**
    * Gets the message type, transactional or broadcast.
    */
   public function getMessageType(): string;
@@ -113,8 +118,16 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   /**
    * Marks the message as accepted by Lettermint.
    *
-   * Keeps the first acceptance time. The caller saves the message.
+   * Keeps the first acceptance time. A NULL message ID, as with SMTP, leaves
+   * the stored ID untouched. The caller saves the message.
    */
-  public function markAccepted(string $message_id, int $time): static;
+  public function markAccepted(?string $message_id, int $time): static;
+
+  /**
+   * Marks the message as rejected by the transport.
+   *
+   * The caller saves the message.
+   */
+  public function markFailedToSend(): static;
 
 }

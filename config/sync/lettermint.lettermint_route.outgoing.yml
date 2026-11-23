@@ -1,0 +1,12 @@
+uuid: b3598f00-b8d0-484a-9e90-3b4329b72756
+langcode: en
+status: true
+dependencies: {  }
+_core:
+  default_config_hash: ZHig0A_iBz0eBoD-8w8CvnirFmkzC2R5OEaU9GnHhTw
+id: outgoing
+label: Outgoing
+route_type: transactional
+track_opens: false
+track_clicks: false
+default: true

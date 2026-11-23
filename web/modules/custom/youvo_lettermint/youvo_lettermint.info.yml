@@ -1,0 +1,12 @@
+name: youvo Lettermint
+type: module
+description: Connects the youvo correspondence and logbook with Lettermint.
+package: youvo
+core_version_requirement: ^11
+dependencies:
+  - correspondence:correspondence
+  - lettermint:lettermint
+  - lettermint_transactional:lettermint_transactional
+  - logbook:logbook
+  - mailer:mailer
+  - manager:manager

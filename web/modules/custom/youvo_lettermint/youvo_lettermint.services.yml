@@ -1,0 +1,9 @@
+services:
+
+  # Mail health of recipient addresses.
+  youvo_lettermint.mail_health:
+    class: Drupal\youvo_lettermint\Service\MailHealth
+    arguments:
+      - '@entity_type.manager'
+      - '@lettermint.suppression_mirror'
+  Drupal\youvo_lettermint\Service\MailHealth: '@youvo_lettermint.mail_health'

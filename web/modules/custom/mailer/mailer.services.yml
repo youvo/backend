@@ -49,6 +49,13 @@ services:
     arguments: ['@Drupal\mailer\Mailer\YouvoUserMailerInterface']
     tags:
       - { name: event_subscriber }
+  mailer.webhook_health.event_subscriber:
+    class: Drupal\mailer\EventSubscriber\MailerWebhookHealthSubscriber
+    arguments:
+      - '@Drupal\mailer\Mailer\LettermintMailerInterface'
+      - '@state'
+    tags:
+      - { name: event_subscriber }
   mailer.organization_create.event_subscriber:
     class: Drupal\mailer\EventSubscriber\MailerOrganizationCreateSubscriber
     arguments: ['@Drupal\mailer\Mailer\YouvoUserMailerInterface']
@@ -87,6 +94,15 @@ services:
       $recorder: '@mailer.correspondence_recorder'
       $logger: '@logger.channel.mailer'
       $configFactory: '@config.factory'
+      $uuid: '@uuid'
+  Drupal\mailer\Mailer\LettermintMailerInterface:
+    class: Drupal\mailer\Mailer\LettermintMailer
+    autowire: true
+    arguments:
+      $recorder: '@mailer.correspondence_recorder'
+      $logger: '@logger.channel.mailer'
+      $configFactory: '@config.factory'
+      $uuid: '@uuid'
   Drupal\mailer\Mailer\ManagerMailerInterface:
     class: Drupal\mailer\Mailer\ManagerMailer
     autowire: true

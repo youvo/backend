@@ -37,6 +37,13 @@ class YouvoUserMailerTest extends MailerExistingSiteTestBase {
     $this->assertStringContainsString('Willkommen ' . $creative->getName() . ',', $html);
     $this->assertStringContainsString('href="' . htmlspecialchars(static::LINK) . '"', $html);
     $this->assertSame(0, $this->countEntriesTo($creative->getEmail()));
+
+    // The Lettermint message of the mail is deleted with the test's entities.
+    $uuid = $this->interceptedMails[0]['lettermint_message'];
+    $this->assertNotNull($uuid);
+    $marked = array_filter($this->cleanupEntities, static fn ($entity) => $entity->uuid() === $uuid);
+    $this->assertCount(1, $marked);
+    $this->assertSame('lettermint_message', reset($marked)->getEntityTypeId());
   }
 
   /**

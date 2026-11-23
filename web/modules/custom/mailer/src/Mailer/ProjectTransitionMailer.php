@@ -69,9 +69,9 @@ class ProjectTransitionMailer extends YouvoMailerBase implements ProjectTransiti
     ConfigFactoryInterface $configFactory,
     protected MailVariables $mailVariables,
     protected DoorLinks $doorLinks,
-    protected UuidInterface $uuid,
+    UuidInterface $uuid,
   ) {
-    parent::__construct($mailer, $mailerLookup, $baseTag, $recorder, $logger, $configFactory);
+    parent::__construct($mailer, $mailerLookup, $baseTag, $recorder, $logger, $configFactory, $uuid);
   }
 
   /**

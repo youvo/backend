@@ -1,0 +1,23 @@
+uuid: 915653ca-0512-42d7-84d9-1a482f825930
+langcode: de
+status: true
+dependencies: {  }
+id: mail_bounce
+label: 'Mail Bounce'
+tokens:
+  -
+    token: '%Project'
+    required: true
+  -
+    token: '%Organization'
+    required: true
+  -
+    token: '%Mail'
+    required: false
+detectable: true
+observable: true
+public: false
+promote: false
+hidden: false
+color: ''
+tone: ''

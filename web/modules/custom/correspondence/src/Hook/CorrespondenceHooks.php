@@ -52,6 +52,9 @@ class CorrespondenceHooks {
     $result = $entry->get('result')->value;
     $variables['failed'] = !$is_note && $result === 'failed';
     $variables['link_only'] = !$is_note && $result === 'link';
+    // Modules can set the delivery status of a mail: NULL or an array with the
+    // keys "label" and "failed".
+    $variables['delivery'] = NULL;
 
     $body = (string) $entry->get('body')->value;
     if ($is_note) {

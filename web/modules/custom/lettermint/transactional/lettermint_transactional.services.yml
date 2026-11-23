@@ -1,0 +1,11 @@
+services:
+
+  # Messages: one Lettermint message per mail of the site.
+  lettermint_transactional.messages:
+    class: Drupal\lettermint_transactional\Service\TransactionalMessages
+    arguments:
+      - '@entity_type.manager'
+      - '@logger.channel.lettermint'
+      - '@module_handler'
+      - '@lettermint.tracking_policy'
+  Drupal\lettermint_transactional\Service\TransactionalMessages: '@lettermint_transactional.messages'

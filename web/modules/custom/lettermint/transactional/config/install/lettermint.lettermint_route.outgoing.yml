@@ -1,0 +1,9 @@
+langcode: en
+status: true
+dependencies: {  }
+id: outgoing
+label: Outgoing
+route_type: transactional
+track_opens: false
+track_clicks: false
+default: true

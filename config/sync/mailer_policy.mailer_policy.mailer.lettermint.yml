@@ -1,0 +1,13 @@
+uuid: e0787c64-5a98-4bf9-a15b-37e347fd7807
+langcode: de
+status: true
+dependencies:
+  module:
+    - mailer
+id: mailer.lettermint
+configuration:
+  email_from:
+    addresses:
+      -
+        value: '<site>'
+        display: ''
