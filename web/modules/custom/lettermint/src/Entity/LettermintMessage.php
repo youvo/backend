@@ -209,6 +209,16 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
   }
 
   /**
+   * Marks the message as possibly, but not provably accepted by Lettermint.
+   *
+   * The caller saves the message.
+   */
+  public function markOutcomeUnknown(): static {
+    $this->set('status', static::STATUS_OUTCOME_UNKNOWN);
+    return $this;
+  }
+
+  /**
    * Defines the base fields.
    */
   public static function baseFieldDefinitions(EntityTypeInterface $entity_type): array {
@@ -246,11 +256,11 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
     $fields['status'] = BaseFieldDefinition::create('list_string')
       ->setLabel(new TranslatableMarkup('Status'))
       ->setSetting('allowed_values', [
-        'queued' => 'Queued',
-        'accepted' => 'Accepted',
-        'failed_to_send' => 'Failed to send',
-        'outcome_unknown' => 'Outcome unknown',
-        'canceled' => 'Canceled',
+        static::STATUS_QUEUED => 'Queued',
+        static::STATUS_ACCEPTED => 'Accepted',
+        static::STATUS_FAILED_TO_SEND => 'Failed to send',
+        static::STATUS_OUTCOME_UNKNOWN => 'Outcome unknown',
+        static::STATUS_CANCELED => 'Canceled',
       ])
       ->setDefaultValue(static::STATUS_QUEUED);
 

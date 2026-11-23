@@ -25,6 +25,16 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   const string STATUS_FAILED_TO_SEND = 'failed_to_send';
 
   /**
+   * The send state of a message Lettermint may or may not have accepted.
+   */
+  const string STATUS_OUTCOME_UNKNOWN = 'outcome_unknown';
+
+  /**
+   * The send state of a message that was withdrawn before it was sent.
+   */
+  const string STATUS_CANCELED = 'canceled';
+
+  /**
    * Gets the message type, transactional or broadcast.
    */
   public function getMessageType(): string;
@@ -129,5 +139,12 @@ interface LettermintMessageInterface extends ContentEntityInterface {
    * The caller saves the message.
    */
   public function markFailedToSend(): static;
+
+  /**
+   * Marks the message as possibly, but not provably accepted by Lettermint.
+   *
+   * The caller saves the message.
+   */
+  public function markOutcomeUnknown(): static;
 
 }

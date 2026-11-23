@@ -67,6 +67,58 @@ class MessageAccumulatorTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the created event accepts only a message of unknown outcome.
+   */
+  public function testCreatedResolvesOutcomeUnknown(): void {
+
+    $unknown = LettermintMessage::create([
+      'message_type' => 'broadcast',
+      'email' => 'Unknown.Outcome+test@Example.com',
+      'route' => $this->route->id(),
+    ]);
+    $unknown->markOutcomeUnknown()->save();
+    $this->markEntityForCleanup($unknown);
+    $status = $this->reload($unknown)->getStatus();
+    $this->assertSame(LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN, $status);
+
+    $queued = LettermintMessage::create([
+      'message_type' => 'broadcast',
+      'email' => 'queued@example.com',
+      'route' => $this->route->id(),
+    ]);
+    $queued->save();
+    $this->markEntityForCleanup($queued);
+
+    $failed = LettermintMessage::create([
+      'message_type' => 'broadcast',
+      'email' => 'failed@example.com',
+      'route' => $this->route->id(),
+    ]);
+    $failed->markFailedToSend()->save();
+    $this->markEntityForCleanup($failed);
+
+    $statuses = [
+      LettermintMessageInterface::STATUS_ACCEPTED => $unknown,
+      LettermintMessageInterface::STATUS_QUEUED => $queued,
+      LettermintMessageInterface::STATUS_FAILED_TO_SEND => $failed,
+    ];
+    foreach ($statuses as $status => $message) {
+      $message_id = 'lm-' . $this->randomMachineName();
+      $this->process('message.created', [
+        'created_at' => $this->at(100),
+        'message_id' => $message_id,
+        'metadata' => ['message' => $message->uuid()],
+      ]);
+      $reloaded = $this->reload($message);
+      $this->assertSame($status, $reloaded->getStatus());
+      $this->assertSame($message_id, $reloaded->getMessageId());
+    }
+    $accepted_at = $this->reload($unknown)->get('accepted_at')->value;
+    $this->assertSame(100, (int) $accepted_at);
+    $this->assertTrue($this->reload($queued)->get('accepted_at')->isEmpty());
+  }
+
+  /**
    * Tests that a hard bounce outranks a delivery and a later soft bounce.
    */
   public function testHardBounceAfterDelivered(): void {
