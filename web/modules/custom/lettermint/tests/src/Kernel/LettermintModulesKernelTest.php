@@ -6,6 +6,7 @@ use Drupal\KernelTests\KernelTestBase;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint_broadcast\Service\BroadcastQueue;
 use Drupal\symfony_mailer\Address;
 use Drupal\symfony_mailer\EmailInterface;
 use Drupal\symfony_mailer\MailerPlusInterface;
@@ -56,8 +57,15 @@ class LettermintModulesKernelTest extends KernelTestBase {
     // The module installer installs the optional outgoing route and then
     // makes it the default.
     $module_installer = $this->container->get('module_installer');
-    $module_installer->install(['lettermint_transactional']);
+    $module_installer->install([
+      'lettermint_broadcast',
+      'lettermint_transactional',
+    ]);
     $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());
+    $container = $this->container;
+    $this->assertTrue($container->has('plugin.manager.lettermint_broadcast_builder'));
+    $queue = $container->get('lettermint_broadcast.queue');
+    $this->assertInstanceOf(BroadcastQueue::class, $queue);
 
     // A mail through a Lettermint host is tracked. The null transport ignores
     // the host, and the transport is set before hook_mailer_build().
