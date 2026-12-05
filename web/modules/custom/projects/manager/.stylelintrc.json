@@ -16,6 +16,10 @@
     "selector-max-id": 0,
     "selector-max-type": 2,
     "selector-max-universal": 1,
+    "selector-class-pattern": [
+      "^[a-z][a-z0-9]*(-[a-z0-9]+)*(__[a-z0-9]+(-[a-z0-9]+)*)?(--[a-z0-9]+(-[a-z0-9]+)*)?$",
+      { "message": "Expected class selector \"%s\" to be kebab-case BEM (block__element--modifier)" }
+    ],
     "unit-allowed-list": ["em", "rem", "%", "px", "deg", "ms", "s", "vh", "vw", "fr", "auto", "inherit", "initial", "unset"],
     "color-hex-length": "short",
     "value-keyword-case": "lower",
