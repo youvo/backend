@@ -8,7 +8,7 @@
    markup classes below; it should not set colors, radii or focus rings itself.
 
    Buttons   .button in a pane: a flat pill. input/button = primary (filled),
-             a.button = quiet (text only), .pane-button-danger = destructive.
+             a.button = quiet (outlined), .pane-button-danger = destructive.
    Fields    .manager-pane-form: text input and textarea with a hairline
              underline, placeholders instead of labels.
    Chips     small rounded values and actions (dates, placeholders).
@@ -120,8 +120,11 @@ tr.context-pane .button:disabled:hover {
   cursor: default;
 }
 
-/* Quiet: a link that looks like text until hovered. */
+/* Quiet: an outlined link, so it stays visible on any background. The
+   border replaces 1px of padding to keep the size of the other buttons. */
 tr.context-pane a.button {
+  padding: calc(0.3em - 1px) calc(1em - 1px);
+  border: 1px solid var(--pane-outline) !important;
   background: transparent;
   color: var(--pane-ink);
 }
@@ -147,6 +150,7 @@ tr.context-pane .button.pane-button-danger:active {
 
 /* Cancel asks before it throws away a written note. */
 tr.context-pane a.button.is-armed {
+  border-color: var(--pane-danger) !important;
   background: var(--pane-danger-wash);
   color: var(--pane-danger);
 }
