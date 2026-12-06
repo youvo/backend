@@ -471,8 +471,9 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertNotNull($unsubscribed_at);
     $this->assertFalse($manager->isSubscribed($user, $direct_topic));
 
-    // A repeated unsubscribe keeps the first source.
-    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_SPAM_COMPLAINT);
+    // A repeated unsubscribe keeps the first source. Only a spam complaint
+    // replaces it; SubscriptionWebhookTest covers that.
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
     $stored = $this->reload($direct);
     $this->assertSame(SubscriptionInterface::SOURCE_UNSUBSCRIBE, $stored->getSource());
     $this->assertSame($unsubscribed_at, $stored->getUnsubscribedAt());

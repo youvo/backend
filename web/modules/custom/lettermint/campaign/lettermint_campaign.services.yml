@@ -27,3 +27,13 @@ services:
     class: Drupal\lettermint_campaign\Mailer\ConfirmationMailer
     autowire: true
   Drupal\lettermint_campaign\Mailer\ConfirmationMailer: '@lettermint_campaign.confirmation_mailer'
+
+  # Webhooks: unsubscribes and spam complaints from Lettermint.
+  lettermint_campaign.subscription_webhook_subscriber:
+    class: Drupal\lettermint_campaign\EventSubscriber\SubscriptionWebhookSubscriber
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@lettermint_campaign.subscription_manager'
+    tags:
+      - { name: event_subscriber }

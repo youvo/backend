@@ -112,12 +112,30 @@ class SubscriptionManager {
    *
    * Without a subscription, or when it is already unsubscribed, nothing
    * changes, so the first source stays.
+   *
+   * A spam complaint is the exception: it always leaves an unsubscribed row
+   * with the source "spam_complaint", so that the user can't subscribe again
+   * themselves (see canSubscribe()). Without a row it creates one; on an
+   * unsubscribed row it replaces the source and keeps the first time.
    */
   public function unsubscribe(AccountInterface $account, TopicInterface $topic, string $source): void {
 
     $uid = (int) $account->id();
     $subscription = Subscription::loadByUserAndTopic($uid, (string) $topic->id());
-    if ($subscription === NULL || $subscription->getStatus() === SubscriptionInterface::STATUS_UNSUBSCRIBED) {
+    $is_complaint = $source === SubscriptionInterface::SOURCE_SPAM_COMPLAINT;
+    if ($subscription === NULL && !$is_complaint) {
+      return;
+    }
+    $subscription ??= Subscription::create([
+      'user' => $uid,
+      'topic' => $topic->id(),
+    ]);
+
+    if ($subscription->getStatus() === SubscriptionInterface::STATUS_UNSUBSCRIBED) {
+      if (!$is_complaint || $subscription->getSource() === $source) {
+        return;
+      }
+      $subscription->setSource($source)->markSavedByManager()->save();
       return;
     }
 
