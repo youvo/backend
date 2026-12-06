@@ -11,3 +11,10 @@ services:
     arguments:
       - '@queue'
   Drupal\lettermint_broadcast\Service\BroadcastQueue: '@lettermint_broadcast.queue'
+
+  # Payloads: the built batch items, stored until their messages are settled.
+  lettermint_broadcast.payloads:
+    class: Drupal\lettermint_broadcast\Service\BroadcastPayloads
+    arguments:
+      - '@keyvalue.expirable'
+  Drupal\lettermint_broadcast\Service\BroadcastPayloads: '@lettermint_broadcast.payloads'
