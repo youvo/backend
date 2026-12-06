@@ -3,7 +3,10 @@
 namespace Drupal\lettermint\Service;
 
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\State\StateInterface;
+use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Entity\LettermintRouteInterface;
 use Drupal\lettermint\Event\WebhookHealthEvent;
 use Lettermint\Exceptions\LettermintException;
 use Lettermint\Lettermint;
@@ -35,6 +38,19 @@ class WebhookHealth {
   const int RECENT_SENDS = 86400;
 
   /**
+   * The seconds a broadcast may wait without any acceptance.
+   *
+   * Twice DELAY: the check runs in cron before the queues, and cron may run
+   * only hourly, so a broadcast enqueued just after a run waits an hour.
+   */
+  const int BROADCAST_PROGRESS_WINDOW = 7200;
+
+  /**
+   * The seconds during which an unknown broadcast outcome is a problem.
+   */
+  const int UNKNOWN_RECENT = 604800;
+
+  /**
    * The delivery statuses that count as failed.
    */
   const array FAILED_STATUSES = ['failed', 'timeout', 'server_error'];
@@ -49,10 +65,12 @@ class WebhookHealth {
   ) {}
 
   /**
-   * Checks the webhook, its deliveries and the stored events.
+   * Checks the webhook, its deliveries, the stored events and broadcasts.
    *
-   * An error of the Lettermint API becomes a problem; the local checks still
-   * run.
+   * The check runs only with a team token and a webhook ID. The broadcast
+   * check also needs a sending token, because without one the broadcast
+   * queue waits by design. An error of the Lettermint API becomes a problem;
+   * the local checks still run.
    *
    * @param int $now
    *   The current time.
@@ -98,6 +116,9 @@ class WebhookHealth {
 
     if ($this->webhookConfig->processes() && $this->hasStuckEvents($now)) {
       $problems[] = 'Stuck events: stored webhook events wait for processing for more than an hour.';
+    }
+    if ($this->clientFactory->hasSendingToken() && $this->hasStalledBroadcast($now)) {
+      $problems[] = 'Broadcast stalled: broadcast messages wait for sending with none accepted for more than two hours, or their outcome became unknown in the last seven days.';
     }
 
     return ['problems' => $problems, 'failed_deliveries' => $failed_deliveries];
@@ -166,6 +187,8 @@ class WebhookHealth {
   public function lastResult(): ?array {
     return $this->state->get(static::STATE);
   }
+
+  /* Lettermint API checks. */
 
   /**
    * Describes how the events of the webhook differ from the configured ones.
@@ -253,6 +276,8 @@ class WebhookHealth {
     return $failed_deliveries;
   }
 
+  /* Local checks. */
+
   /**
    * Checks whether stored events wait for processing for too long.
    */
@@ -266,6 +291,69 @@ class WebhookHealth {
       ->execute()
       ->fetchField();
     return $stuck !== FALSE;
+  }
+
+  /**
+   * Checks whether broadcast sending makes no progress or has unknown outcomes.
+   *
+   * A broadcast stalls when a message waits for more than
+   * BROADCAST_PROGRESS_WINDOW seconds and no broadcast message was accepted
+   * in that time, so a large broadcast that keeps sending is fine. A recent
+   * unknown outcome counts too. Test sends count for neither.
+   */
+  protected function hasStalledBroadcast(int $now): bool {
+    $no_progress = $this->hasWaitingBroadcast($now)
+      && !$this->hasRecentBroadcastAcceptance($now);
+    return $no_progress || $this->hasRecentUnknownBroadcast($now);
+  }
+
+  /**
+   * Checks whether a non-test broadcast message waits for too long.
+   */
+  protected function hasWaitingBroadcast(int $now): bool {
+    $waiting = $this->broadcastQuery()
+      ->condition('m.status', LettermintMessageInterface::STATUS_QUEUED)
+      ->condition('m.created', $now - static::BROADCAST_PROGRESS_WINDOW, '<')
+      ->execute()
+      ->fetchField();
+    return $waiting !== FALSE;
+  }
+
+  /**
+   * Checks whether a non-test broadcast was accepted in the progress window.
+   */
+  protected function hasRecentBroadcastAcceptance(int $now): bool {
+    $window = [$now - static::BROADCAST_PROGRESS_WINDOW, $now];
+    $accepted = $this->broadcastQuery()
+      ->condition('m.accepted_at', $window, 'BETWEEN')
+      ->execute()
+      ->fetchField();
+    return $accepted !== FALSE;
+  }
+
+  /**
+   * Checks whether a non-test broadcast outcome became unknown recently.
+   */
+  protected function hasRecentUnknownBroadcast(int $now): bool {
+    $window = [$now - static::UNKNOWN_RECENT, $now];
+    $unknown = $this->broadcastQuery()
+      ->condition('m.status', LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN)
+      ->condition('m.outcome_unknown_at', $window, 'BETWEEN')
+      ->execute()
+      ->fetchField();
+    return $unknown !== FALSE;
+  }
+
+  /**
+   * Starts a query for one non-test broadcast message.
+   */
+  protected function broadcastQuery(): SelectInterface {
+    return $this->database
+      ->select('lettermint_message', 'm')
+      ->fields('m', ['id'])
+      ->condition('m.message_type', LettermintRouteInterface::ROUTE_TYPE_BROADCAST)
+      ->condition('m.test', 0)
+      ->range(0, 1);
   }
 
 }

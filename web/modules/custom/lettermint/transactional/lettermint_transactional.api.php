@@ -20,6 +20,9 @@ use Drupal\symfony_mailer\EmailInterface;
  * `mail` tag, so an implementation may set the UUID, add tags or switch
  * tracking off. The message is saved after the send.
  *
+ * LettermintMessageInterface::addTag() throws for a tag outside Lettermint's
+ * rules. The mail is still sent, but without its message: it isn't tracked.
+ *
  * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
  *   The unsaved message.
  * @param \Drupal\symfony_mailer\EmailInterface $email

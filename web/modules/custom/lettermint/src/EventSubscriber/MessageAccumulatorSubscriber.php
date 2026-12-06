@@ -62,14 +62,26 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
 
   /**
    * Stores the Lettermint message ID when the send response didn't.
+   *
+   * The event proves that Lettermint accepted the message, so a message whose
+   * send outcome was unknown becomes accepted.
    */
   public function onCreated(MessageCreatedEvent $event): void {
+
     $message_id = $event->getMessageId();
     $message = $this->loadMessage($event);
-    if (empty($message_id) || $message === NULL || !empty($message->getMessageId())) {
+    if (empty($message_id) || $message === NULL) {
       return;
     }
-    $message->setMessageId($message_id)->save();
+
+    $status = $message->getStatus();
+    if ($status === LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN) {
+      $message->markAccepted($message_id, $event->getOccurredAt())->save();
+      return;
+    }
+    if (empty($message->getMessageId())) {
+      $message->setMessageId($message_id)->save();
+    }
   }
 
   /**

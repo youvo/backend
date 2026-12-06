@@ -3,6 +3,7 @@
 namespace Drupal\lettermint\Service;
 
 use Drupal\Core\Site\Settings;
+use GuzzleHttp\ClientInterface;
 use Lettermint\Lettermint;
 
 /**
@@ -31,6 +32,11 @@ class LettermintClientFactory {
   protected ?string $projectId = NULL;
 
   /**
+   * The HTTP client given at runtime for the SDK clients, if any.
+   */
+  protected ?ClientInterface $httpClient = NULL;
+
+  /**
    * Gets the client built from the sending and team tokens.
    */
   public function get(): ?Lettermint {
@@ -40,7 +46,11 @@ class LettermintClientFactory {
       if ($sending_token === NULL && $team_token === NULL) {
         return NULL;
       }
-      $this->client = new Lettermint(sendingToken: $sending_token, teamToken: $team_token);
+      $this->client = new Lettermint(
+        sendingToken: $sending_token,
+        teamToken: $team_token,
+        httpClient: $this->httpClient,
+      );
     }
     return $this->client;
   }
@@ -54,7 +64,10 @@ class LettermintClientFactory {
       if ($sync_token === NULL) {
         return NULL;
       }
-      $this->syncClient = new Lettermint(teamToken: $sync_token);
+      $this->syncClient = new Lettermint(
+        teamToken: $sync_token,
+        httpClient: $this->httpClient,
+      );
     }
     return $this->syncClient;
   }
@@ -69,12 +82,34 @@ class LettermintClientFactory {
   }
 
   /**
+   * Checks whether a sending token is set, which sending needs.
+   */
+  public function hasSendingToken(): bool {
+    return $this->getSetting('sending_token') !== NULL;
+  }
+
+  /**
    * Uses a sync token given at runtime, e.g. typed into a drush prompt.
    *
    * The token then never has to be stored on the server.
    */
   public function useSyncToken(string $token): void {
-    $this->syncClient = new Lettermint(teamToken: $token);
+    $this->syncClient = new Lettermint(
+      teamToken: $token,
+      httpClient: $this->httpClient,
+    );
+  }
+
+  /**
+   * Uses an HTTP client for every SDK client built from now on.
+   *
+   * A test seam: tests pass a client on a Guzzle mock handler, so that no
+   * request reaches Lettermint. The cached clients are dropped.
+   */
+  public function useHttpClient(ClientInterface $client): void {
+    $this->httpClient = $client;
+    $this->client = NULL;
+    $this->syncClient = NULL;
   }
 
   /**

@@ -5,6 +5,10 @@ namespace Drupal\Tests\lettermint\Unit;
 use Drupal\Core\Site\Settings;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\Tests\UnitTestCase;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
 use Lettermint\Lettermint;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -97,6 +101,53 @@ class LettermintClientFactoryTest extends UnitTestCase {
     ]);
     $factory = new LettermintClientFactory();
     $this->assertInstanceOf(Lettermint::class, $factory->get());
+  }
+
+  /**
+   * Tests whether a sending token is set.
+   */
+  public function testHasSendingToken(): void {
+    new Settings(['lettermint' => ['team_token' => 'lm_team_test']]);
+    $this->assertFalse((new LettermintClientFactory())->hasSendingToken());
+    new Settings(['lettermint' => ['sending_token' => static::SENDING_TOKEN]]);
+    $this->assertTrue((new LettermintClientFactory())->hasSendingToken());
+  }
+
+  /**
+   * Tests that clients built after useHttpClient() send through its client.
+   */
+  public function testUseHttpClient(): void {
+
+    new Settings([
+      'lettermint' => [
+        'sending_token' => static::SENDING_TOKEN,
+        'sync_token' => 'lm_team_sync',
+      ],
+    ]);
+    $factory = new LettermintClientFactory();
+    $cached_client = $factory->get();
+    $cached_sync_client = $factory->getSync();
+
+    $handler = new MockHandler([
+      new Response(200, ['Content-Type' => 'text/plain'], 'pong'),
+      new Response(200, ['Content-Type' => 'text/plain'], 'pong'),
+    ]);
+    $http_client = new Client(['handler' => HandlerStack::create($handler)]);
+    $factory->useHttpClient($http_client);
+
+    // The cached clients are built anew, on the given HTTP client.
+    $client = $factory->get();
+    $this->assertInstanceOf(Lettermint::class, $client);
+    $this->assertNotSame($cached_client, $client);
+    $this->assertSame('pong', $client->emails->ping());
+    $request = $handler->getLastRequest();
+    $this->assertSame('/v1/ping', $request?->getUri()->getPath());
+
+    $sync_client = $factory->getSync();
+    $this->assertInstanceOf(Lettermint::class, $sync_client);
+    $this->assertNotSame($cached_sync_client, $sync_client);
+    $this->assertSame('pong', $sync_client->ping());
+    $this->assertCount(0, $handler);
   }
 
 }

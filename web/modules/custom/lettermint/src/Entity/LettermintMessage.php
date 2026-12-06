@@ -171,13 +171,43 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
    * Adds a tag, replacing the value of an existing tag with that name.
    */
   public function addTag(string $name, string $value): static {
+
+    $valid_name = preg_match('/\A[A-Za-z0-9_-]{1,32}\z/', $name) === 1
+      && !str_starts_with(strtolower($name), '__lettermint');
+    if (!$valid_name || preg_match('/\A[A-Za-z0-9_-]{1,64}\z/', $value) !== 1) {
+      throw new \InvalidArgumentException('A Lettermint tag needs a name of 1 to 32 and a value of 1 to 64 letters, digits, "_" or "-"; the name must not start with "__lettermint".');
+    }
+
     foreach ($this->get('tags') as $item) {
       if ($item->get('name')->getValue() === $name) {
         $item->set('value', $value);
         return $this;
       }
     }
+    if ($this->get('tags')->count() >= static::TAGS_MAX_COUNT) {
+      throw new \InvalidArgumentException('A Lettermint message has at most ' . static::TAGS_MAX_COUNT . ' tags.');
+    }
     $this->get('tags')->appendItem(['name' => $name, 'value' => $value]);
+    return $this;
+  }
+
+  /**
+   * Gets the time of the first send attempt, or NULL before it.
+   */
+  public function getAttemptedAt(): ?int {
+    $value = $this->get('attempted_at')->value;
+    return $value === NULL ? NULL : (int) $value;
+  }
+
+  /**
+   * Records the time of a send attempt.
+   *
+   * Keeps the first attempt time. The caller saves the message.
+   */
+  public function markAttempted(int $time): static {
+    if ($this->get('attempted_at')->isEmpty()) {
+      $this->set('attempted_at', $time);
+    }
     return $this;
   }
 
@@ -205,6 +235,17 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
    */
   public function markFailedToSend(): static {
     $this->set('status', static::STATUS_FAILED_TO_SEND);
+    return $this;
+  }
+
+  /**
+   * Marks the message as possibly, but not provably accepted by Lettermint.
+   *
+   * Records the time it became unknown. The caller saves the message.
+   */
+  public function markOutcomeUnknown(int $time): static {
+    $this->set('status', static::STATUS_OUTCOME_UNKNOWN);
+    $this->set('outcome_unknown_at', $time);
     return $this;
   }
 
@@ -246,11 +287,11 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
     $fields['status'] = BaseFieldDefinition::create('list_string')
       ->setLabel(new TranslatableMarkup('Status'))
       ->setSetting('allowed_values', [
-        'queued' => 'Queued',
-        'accepted' => 'Accepted',
-        'failed_to_send' => 'Failed to send',
-        'outcome_unknown' => 'Outcome unknown',
-        'canceled' => 'Canceled',
+        static::STATUS_QUEUED => 'Queued',
+        static::STATUS_ACCEPTED => 'Accepted',
+        static::STATUS_FAILED_TO_SEND => 'Failed to send',
+        static::STATUS_OUTCOME_UNKNOWN => 'Outcome unknown',
+        static::STATUS_CANCELED => 'Canceled',
       ])
       ->setDefaultValue(static::STATUS_QUEUED);
 
@@ -269,7 +310,9 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
       ->setLabel(new TranslatableMarkup('Created'));
 
     $timestamps = [
+      'attempted_at' => new TranslatableMarkup('Attempted'),
       'accepted_at' => new TranslatableMarkup('Accepted'),
+      'outcome_unknown_at' => new TranslatableMarkup('Outcome unknown'),
       'delivered_at' => new TranslatableMarkup('Delivered'),
       'hard_bounced_at' => new TranslatableMarkup('Hard bounced'),
       'spam_complaint_at' => new TranslatableMarkup('Spam complaint'),

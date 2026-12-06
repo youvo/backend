@@ -38,11 +38,6 @@ class TransactionalMessages {
   const string TAGS_HEADER = 'X-LM-Tags';
 
   /**
-   * The most tags Lettermint accepts in the tags header.
-   */
-  const int TAGS_MAX_COUNT = 20;
-
-  /**
    * The most bytes Lettermint accepts in the tags header.
    */
   const int TAGS_MAX_BYTES = 900;
@@ -131,13 +126,12 @@ class TransactionalMessages {
     foreach ($message->getTags() as $tag) {
       $pair = $tag['name'] . '=' . $tag['value'];
       $header = implode(', ', [...$pairs, $pair]);
-      $valid = $this->isValidTag($tag['name'], $tag['value']);
-      $over_limits = count($pairs) === static::TAGS_MAX_COUNT || strlen($header) > static::TAGS_MAX_BYTES;
-      if (!$valid || $over_limits) {
-        $this->logger->warning('The tag @name of the Lettermint message @uuid is left out of the header: it is invalid or over the limits.', [
-          '@name' => $tag['name'],
-          '@uuid' => $message->uuid(),
-        ]);
+      if (strlen($header) > static::TAGS_MAX_BYTES) {
+        $this->logger
+          ->warning('The tag @name of the Lettermint message @uuid is left out of the header: the header is over its size limit.', [
+            '@name' => $tag['name'],
+            '@uuid' => $message->uuid(),
+          ]);
         continue;
       }
       $pairs[] = $pair;
@@ -231,15 +225,6 @@ class TransactionalMessages {
    */
   protected function tagValue(string $email_tag): string {
     return substr(preg_replace('/[^A-Za-z0-9_-]/', '-', $email_tag), 0, 64);
-  }
-
-  /**
-   * Checks a tag against Lettermint's rules.
-   */
-  protected function isValidTag(string $name, string $value): bool {
-    return preg_match('/^[A-Za-z0-9_-]{1,32}$/', $name)
-      && stripos($name, '__lettermint') !== 0
-      && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $value);
   }
 
 }

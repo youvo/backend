@@ -161,17 +161,22 @@ class TransactionalMessagesTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that a tag that breaks Lettermint's rules is left out of the header.
+   * Tests that tags beyond the header's byte limit are left out of it.
    */
-  public function testInvalidTagLeftOut(): void {
+  public function testTagsOverLimitLeftOut(): void {
 
     $message = LettermintMessage::create([
       'message_type' => 'transactional',
       'route' => 'outgoing',
     ]);
     $message->addTag('mail', 'ok');
-    $message->addTag('__lettermint_x', 'a');
-    $message->addTag('bad name', 'x');
+    $pairs = ['mail=ok'];
+    foreach (range(1, 14) as $number) {
+      $name = sprintf('t%02d', $number);
+      $value = str_repeat('v', 64);
+      $message->addTag($name, $value);
+      $pairs[] = $name . '=' . $value;
+    }
 
     // Two recipients, so the module adds no headers of its own.
     $transactional_messages = $this->container
@@ -181,8 +186,9 @@ class TransactionalMessagesTest extends ExistingSiteBase {
     };
     $this->assertTrue($this->sendMail(['one@example.org', 'two@example.org'], $add_headers));
 
+    // Each long pair takes 70 of the 900 bytes, so twelve fit after "mail".
     $this->assertSame([
-      'X-LM-Tags' => 'mail=ok',
+      'X-LM-Tags' => implode(', ', array_slice($pairs, 0, 13)),
       'X-LM-Metadata-message' => $message->uuid(),
     ], $this->sentMails[0]['headers']);
     $warnings = [];
@@ -192,8 +198,8 @@ class TransactionalMessagesTest extends ExistingSiteBase {
       }
     }
     $this->assertCount(2, $warnings);
-    $this->assertStringContainsString('__lettermint_x', $warnings[0]);
-    $this->assertStringContainsString('bad name', $warnings[1]);
+    $this->assertStringContainsString('t13', $warnings[0]);
+    $this->assertStringContainsString('t14', $warnings[1]);
   }
 
   /**

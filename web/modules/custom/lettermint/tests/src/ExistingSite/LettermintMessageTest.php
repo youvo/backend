@@ -47,6 +47,40 @@ class LettermintMessageTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a tag outside Lettermint's rules is refused.
+   */
+  public function testInvalidTagsRefused(): void {
+
+    $message = LettermintMessage::create(['message_type' => 'broadcast']);
+    $invalid_tags = [
+      ['bad name', 'x'],
+      ['__LetterMint_x', 'x'],
+      [str_repeat('n', 33), 'x'],
+      ['name', ''],
+      ['name', 'not valid!'],
+      ['name', str_repeat('v', 65)],
+      ['name', "ok\n"],
+    ];
+    foreach ($invalid_tags as [$name, $value]) {
+      try {
+        $message->addTag($name, $value);
+        $this->fail('The tag ' . $name . ' was added.');
+      }
+      catch (\InvalidArgumentException) {
+      }
+    }
+    $this->assertSame([], $message->getTags());
+
+    // The 21st tag is refused, but an existing one can still change.
+    foreach (range(1, 20) as $number) {
+      $message->addTag('t' . $number, 'v');
+    }
+    $message->addTag('t20', str_repeat('v', 64));
+    $this->expectException(\InvalidArgumentException::class);
+    $message->addTag('t21', 'v');
+  }
+
+  /**
    * Tests that a repeated acceptance keeps the first acceptance time.
    */
   public function testMarkAccepted(): void {

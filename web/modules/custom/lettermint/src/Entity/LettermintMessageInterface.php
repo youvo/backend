@@ -25,6 +25,21 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   const string STATUS_FAILED_TO_SEND = 'failed_to_send';
 
   /**
+   * The send state of a message Lettermint may or may not have accepted.
+   */
+  const string STATUS_OUTCOME_UNKNOWN = 'outcome_unknown';
+
+  /**
+   * The send state of a message that was withdrawn before it was sent.
+   */
+  const string STATUS_CANCELED = 'canceled';
+
+  /**
+   * The maximum number of tags of a message, as Lettermint allows.
+   */
+  const int TAGS_MAX_COUNT = 20;
+
+  /**
    * Gets the message type, transactional or broadcast.
    */
   public function getMessageType(): string;
@@ -112,8 +127,25 @@ interface LettermintMessageInterface extends ContentEntityInterface {
 
   /**
    * Adds a tag, replacing the value of an existing tag with that name.
+   *
+   * @throws \InvalidArgumentException
+   *   When the tag breaks Lettermint's rules: a name of 1 to 32 and a value of
+   *   1 to 64 characters from [A-Za-z0-9_-], a name not starting with
+   *   "__lettermint", and at most TAGS_MAX_COUNT tags.
    */
   public function addTag(string $name, string $value): static;
+
+  /**
+   * Gets the time of the first send attempt, or NULL before it.
+   */
+  public function getAttemptedAt(): ?int;
+
+  /**
+   * Records the time of a send attempt.
+   *
+   * Keeps the first attempt time. The caller saves the message.
+   */
+  public function markAttempted(int $time): static;
 
   /**
    * Marks the message as accepted by Lettermint.
@@ -129,5 +161,12 @@ interface LettermintMessageInterface extends ContentEntityInterface {
    * The caller saves the message.
    */
   public function markFailedToSend(): static;
+
+  /**
+   * Marks the message as possibly, but not provably accepted by Lettermint.
+   *
+   * Records the time it became unknown. The caller saves the message.
+   */
+  public function markOutcomeUnknown(int $time): static;
 
 }
