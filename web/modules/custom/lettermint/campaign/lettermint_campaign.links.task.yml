@@ -8,3 +8,9 @@ entity.lettermint_campaign.test_send_form:
   route_name: entity.lettermint_campaign.test_send_form
   base_route: entity.lettermint_campaign.edit_form
   weight: 10
+
+entity.lettermint_campaign.stats:
+  title: 'Stats'
+  route_name: entity.lettermint_campaign.stats
+  base_route: entity.lettermint_campaign.edit_form
+  weight: 20

@@ -12,8 +12,8 @@ use Drupal\lettermint_campaign\Plugin\CampaignPromotion\CampaignPromotionBase;
  * A promotion for tests, put in place through a stub promotion manager.
  *
  * Its one setting is a free text of editorial picks. It selects the items a
- * test gives it, records whom it selected them for and resolves the URLs a
- * test maps.
+ * test gives it, records whom it selected them for, resolves the URLs a test
+ * maps and counts the outcomes a test fixed.
  */
 class TestCampaignPromotion extends CampaignPromotionBase {
 
@@ -42,6 +42,20 @@ class TestCampaignPromotion extends CampaignPromotionBase {
    * Whether select() throws instead of returning the items.
    */
   public bool $failsToSelect = FALSE;
+
+  /**
+   * The outcomes that outcomes() returns, by entity ID and start of period.
+   *
+   * @var array<string|int, array<int, int>>
+   */
+  public array $outcomeCounts = [];
+
+  /**
+   * The periods outcomes() was asked for, as [entity ID, from, to].
+   *
+   * @var array<int, array{string|int|null, int, int}>
+   */
+  public array $outcomePeriods = [];
 
   /**
    * Builds the form of the editorial picks.
@@ -99,10 +113,11 @@ class TestCampaignPromotion extends CampaignPromotionBase {
   }
 
   /**
-   * Counts no outcomes.
+   * Records the period and returns the outcomes the test fixed, else 0.
    */
   public function outcomes(EntityInterface $entity, int $from, int $to): int {
-    return 0;
+    $this->outcomePeriods[] = [$entity->id(), $from, $to];
+    return $this->outcomeCounts[$entity->id()][$from] ?? 0;
   }
 
 }

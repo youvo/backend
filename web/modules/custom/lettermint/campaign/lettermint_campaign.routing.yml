@@ -21,8 +21,8 @@ lettermint_campaign.preferences:
     no_cache: TRUE
 
 # Campaigns: the list for all campaign staff, the confirm forms of the
-# workflow and the test send form. The route provider builds the add, edit
-# and delete forms.
+# workflow, the test send form and the stats page. The route provider builds
+# the add, edit and delete forms.
 entity.lettermint_campaign.collection:
   path: '/admin/content/lettermint/campaigns'
   defaults:
@@ -70,3 +70,16 @@ entity.lettermint_campaign.test_send_form:
     _entity_access: 'lettermint_campaign.test_send'
   options:
     _admin_route: TRUE
+
+entity.lettermint_campaign.stats:
+  path: '/admin/content/lettermint/campaigns/{lettermint_campaign}/stats'
+  defaults:
+    _controller: '\Drupal\lettermint_campaign\Controller\CampaignStatsController::page'
+    _title: 'Campaign stats'
+  requirements:
+    _permission: 'view lettermint stats'
+  options:
+    _admin_route: TRUE
+    parameters:
+      lettermint_campaign:
+        type: entity:lettermint_campaign

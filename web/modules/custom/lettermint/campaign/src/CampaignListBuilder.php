@@ -8,6 +8,7 @@ use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityListBuilder;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Url;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -66,7 +67,7 @@ class CampaignListBuilder extends EntityListBuilder {
   }
 
   /**
-   * Adds test sends, scheduling, unscheduling and canceling to the operations.
+   * Adds test sends, the workflow and the stats to the operations.
    *
    * @param \Drupal\Core\Entity\EntityInterface $entity
    *   The campaign.
@@ -77,6 +78,7 @@ class CampaignListBuilder extends EntityListBuilder {
    *   The operations.
    */
   protected function getDefaultOperations(EntityInterface $entity, ?CacheableMetadata $cacheability = NULL): array {
+
     $cacheability ??= new CacheableMetadata();
     $operations = parent::getDefaultOperations($entity, $cacheability);
     $sending_operations = [
@@ -98,6 +100,24 @@ class CampaignListBuilder extends EntityListBuilder {
         ];
       }
       $weight++;
+    }
+
+    // The stats of a campaign whose sending started.
+    $cacheability->addCacheableDependency($entity);
+    if (!$entity instanceof CampaignInterface || $entity->getSendingStartedAt() === NULL) {
+      return $operations;
+    }
+    $url = Url::fromRoute('entity.lettermint_campaign.stats', [
+      'lettermint_campaign' => $entity->id(),
+    ]);
+    $access = $url->access(NULL, TRUE);
+    $cacheability->addCacheableDependency($access);
+    if ($access->isAllowed()) {
+      $operations['stats'] = [
+        'title' => $this->t('Stats'),
+        'weight' => $weight,
+        'url' => $url,
+      ];
     }
     return $operations;
   }

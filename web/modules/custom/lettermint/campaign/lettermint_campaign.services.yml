@@ -65,3 +65,14 @@ services:
       - '@datetime.time'
       - '@lettermint.tracking_policy'
   Drupal\lettermint_campaign\Service\CampaignSender: '@lettermint_campaign.sender'
+
+  # Stats: the numbers of a campaign and its day-30 snapshot.
+  lettermint_campaign.stats:
+    class: Drupal\lettermint_campaign\Service\CampaignStats
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@lettermint.stats'
+      - '@plugin.manager.lettermint_campaign_promotion'
+      - '@datetime.time'
+  Drupal\lettermint_campaign\Service\CampaignStats: '@lettermint_campaign.stats'
