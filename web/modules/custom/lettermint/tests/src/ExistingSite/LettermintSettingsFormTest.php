@@ -59,9 +59,9 @@ class LettermintSettingsFormTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that needed events stay on and optional events can be switched.
+   * Tests that required events stay on and optional events can be switched.
    */
-  public function testNeededEventsStayOn(): void {
+  public function testRequiredEventsStayOn(): void {
 
     $this->drupalLogin($this->createUser(['administer lettermint']));
     $this->drupalGet('admin/config/services/lettermint');
@@ -73,7 +73,7 @@ class LettermintSettingsFormTest extends ExistingSiteBase {
     $this->assertContains('message.sent', $events);
     $this->assertContains('message.opened', $events);
 
-    // A config without the needed events still sends them.
+    // A config without the required events still sends them.
     $this->getSettings()->set('webhook.events', [])->save();
     $events = \Drupal::service('lettermint.webhook_config')->getEvents();
     $this->assertContains('message.opened', $events);

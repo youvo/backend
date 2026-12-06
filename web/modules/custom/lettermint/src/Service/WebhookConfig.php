@@ -59,7 +59,7 @@ class WebhookConfig {
   /**
    * Gets the event types the webhook should send.
    *
-   * The events the modules need are always included, also when the config
+   * The events the modules require are always included, also when the config
    * lacks them, so only optional events can be switched off.
    *
    * @return string[]
@@ -72,28 +72,28 @@ class WebhookConfig {
       ->get('webhook.events');
     $configured = is_array($configured) ? $configured : [];
 
-    $events = array_unique([...array_keys($this->neededEvents()), ...$configured]);
+    $events = array_unique([...array_keys($this->requiredEvents()), ...$configured]);
     sort($events);
     return $events;
   }
 
   /**
-   * Gets the event types the modules need, with the modules that need them.
+   * Gets the required event types, with the modules that require them.
    *
    * @return array<string, string[]>
    *   The module names, keyed by event type.
    */
-  public function neededEvents(): array {
-    $needed = [];
+  public function requiredEvents(): array {
+    $required = [];
     $this->moduleHandler->invokeAllWith(
-      'lettermint_needed_webhook_events',
-      static function (callable $hook, string $module) use (&$needed): void {
+      'lettermint_required_webhook_events',
+      static function (callable $hook, string $module) use (&$required): void {
         foreach ($hook() as $type) {
-          $needed[$type][] = $module;
+          $required[$type][] = $module;
         }
       },
     );
-    return $needed;
+    return $required;
   }
 
 }
