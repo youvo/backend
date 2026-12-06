@@ -19,16 +19,20 @@ use Lettermint\Exceptions\ValidationException;
  * The groups hold batch indexes. An index in no group remains open, and the
  * queue action says what the worker does with the open emails:
  * - Success: every email is accepted.
- * - 429: nothing was sent; the item is delayed (QUEUE_DELAY).
+ * - 429: the emails Lettermint lists as accepted are accepted; the item is
+ *   delayed (QUEUE_DELAY).
  * - Timeout, connection error, 5xx, unreadable response or redirect: the
- *   outcome is unknown (QUEUE_BACKOFF).
+ *   outcome is unknown (QUEUE_BACKOFF). A 5xx settles the emails it lists as
+ *   accepted.
  * - 409: nothing was sent. An email whose key may have sent it before, or
  *   was used with other content, is unknown. An email whose key is still
  *   being processed, and every email not in conflict, is retried
  *   (QUEUE_BACKOFF).
  *   Conflicts that name no email of the batch make every email unknown.
- * - 422: the emails Lettermint lists as accepted are accepted, the next one
- *   failed, and the open ones are sent again at once (QUEUE_REQUEUE).
+ * - 422: the emails Lettermint lists as accepted are accepted. The emails its
+ *   field errors name failed, or else, when it lists accepted emails, the
+ *   next one. The open ones are sent again at once (QUEUE_REQUEUE). A 422
+ *   that names neither suspends the queue and fails nobody (QUEUE_SUSPEND).
  * - Any other API error, such as 401, 403 or 413: the emails listed as
  *   accepted are accepted, and the queue is suspended (QUEUE_SUSPEND).
  * Other SDK exceptions, such as its own validation, are bugs: they are
@@ -115,8 +119,9 @@ class BroadcastBatchOutcome {
   public static function fromException(LettermintException $e, array $keys): static {
 
     if ($e instanceof RateLimitException) {
+      $accepted = static::listedAccepted($e, $keys);
       $delay = $e->retryAfter ?? static::RATE_LIMIT_DELAY;
-      return new static(queueAction: static::QUEUE_DELAY, delay: $delay, exception: $e);
+      return new static(accepted: $accepted, queueAction: static::QUEUE_DELAY, delay: $delay, exception: $e);
     }
     $unknown_outcome = $e instanceof TimeoutException
       || $e instanceof ConnectionException
@@ -124,7 +129,8 @@ class BroadcastBatchOutcome {
       || $e instanceof UnexpectedResponseException
       || $e instanceof RedirectException;
     if ($unknown_outcome) {
-      return new static(queueAction: static::QUEUE_BACKOFF, exception: $e);
+      $accepted = $e instanceof ServerException ? static::listedAccepted($e, $keys) : [];
+      return new static(accepted: $accepted, queueAction: static::QUEUE_BACKOFF, exception: $e);
     }
     if ($e instanceof ConflictException) {
       return static::fromConflict($e, $keys);
@@ -159,6 +165,8 @@ class BroadcastBatchOutcome {
   public function errorCode(): ?string {
     return $this->exception instanceof ApiException ? $this->exception->errorCode : NULL;
   }
+
+  /* Conflicts. */
 
   /**
    * Creates the outcome of idempotency conflicts (409).
@@ -222,11 +230,15 @@ class BroadcastBatchOutcome {
     return $index === FALSE ? NULL : $index;
   }
 
+  /* Validation errors. */
+
   /**
-   * Creates the outcome of a batch rejected at one email (422).
+   * Creates the outcome of a batch with invalid emails (422).
    *
-   * Lettermint accepts a batch in order: the emails it lists as accepted are
-   * accepted, and the next one failed.
+   * Field errors keyed like `messages.N.field` name the failed emails.
+   * Without them, Lettermint accepted the batch in order up to the error: the
+   * emails it lists as accepted are accepted, and the next one failed. A 422
+   * that names neither can't be pinned to an email.
    *
    * @param \Lettermint\Exceptions\ValidationException $e
    *   The exception of the request.
@@ -234,11 +246,44 @@ class BroadcastBatchOutcome {
    *   The idempotency keys of the batch's emails, in batch order.
    */
   protected static function fromValidation(ValidationException $e, array $keys): static {
+
     $accepted = static::listedAccepted($e, $keys);
-    $failed_index = $accepted === [] ? 0 : max(array_keys($accepted)) + 1;
-    $failed = isset($keys[$failed_index]) ? [$failed_index] : [];
+    $failed = static::erroredIndexes($e, $keys);
+    $details = $e->details;
+    $lists_accepted = is_array($details) && is_array($details['accepted'] ?? NULL);
+    if ($failed === [] && !$lists_accepted) {
+      return new static(queueAction: static::QUEUE_SUSPEND, exception: $e);
+    }
+
+    if ($failed === []) {
+      $failed_index = $accepted === [] ? 0 : max(array_keys($accepted)) + 1;
+      $failed = isset($keys[$failed_index]) ? [$failed_index] : [];
+    }
     return new static(accepted: $accepted, failed: $failed, queueAction: static::QUEUE_REQUEUE, exception: $e);
   }
+
+  /**
+   * Gets the batch indexes that the field errors of a 422 name.
+   *
+   * @param \Lettermint\Exceptions\ValidationException $e
+   *   The exception of the request.
+   * @param list<string> $keys
+   *   The idempotency keys of the batch's emails, in batch order.
+   *
+   * @return int[]
+   *   The batch indexes, each once.
+   */
+  protected static function erroredIndexes(ValidationException $e, array $keys): array {
+    $indexes = [];
+    foreach (array_keys($e->errors ?? []) as $field) {
+      if (preg_match('/^messages\.(\d+)(\.|$)/', (string) $field, $matches) === 1 && isset($keys[(int) $matches[1]])) {
+        $indexes[(int) $matches[1]] = (int) $matches[1];
+      }
+    }
+    return array_values($indexes);
+  }
+
+  /* Accepted emails. */
 
   /**
    * Gets the emails an API error lists as accepted before the error.

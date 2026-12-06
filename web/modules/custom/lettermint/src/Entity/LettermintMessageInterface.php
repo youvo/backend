@@ -136,6 +136,18 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   public function addTag(string $name, string $value): static;
 
   /**
+   * Gets the time of the first send attempt, or NULL before it.
+   */
+  public function getAttemptedAt(): ?int;
+
+  /**
+   * Records the time of a send attempt.
+   *
+   * Keeps the first attempt time. The caller saves the message.
+   */
+  public function markAttempted(int $time): static;
+
+  /**
    * Marks the message as accepted by Lettermint.
    *
    * Keeps the first acceptance time. A NULL message ID, as with SMTP, leaves

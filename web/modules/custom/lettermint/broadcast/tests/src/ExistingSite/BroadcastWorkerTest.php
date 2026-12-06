@@ -2,8 +2,10 @@
 
 namespace Drupal\Tests\lettermint_broadcast\ExistingSite;
 
+use Drupal\Core\Queue\DelayedRequeueException;
 use Drupal\Core\Queue\SuspendQueueException;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
 use Drupal\Tests\lettermint_broadcast\Traits\BroadcastTestTrait;
 use Lettermint\Exceptions\ValidationException;
 use PHPUnit\Framework\Attributes\Group;
@@ -121,7 +123,9 @@ class BroadcastWorkerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that settled and anonymized messages are neither built nor sent.
+   * Tests that settled and anonymized messages are not sent.
+   *
+   * An anonymized message that was still queued is canceled.
    */
   public function testSkipsSettledAndAnonymized(): void {
 
@@ -148,7 +152,7 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $stored_accepted = $this->reloadMessage($accepted);
     $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_accepted->getStatus());
     $stored_anonymized = $this->reloadMessage($anonymized);
-    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_anonymized->getStatus());
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_anonymized->getStatus());
   }
 
   /**
@@ -228,13 +232,13 @@ class BroadcastWorkerTest extends ExistingSiteBase {
         'messages' => $message_ids,
         'builder' => 'test_builder',
         'attempt' => 1,
-        'first_attempt' => $request_time,
         'not_before' => $request_time + 60,
       ],
     ], $this->requeuedItems);
     foreach ($messages as $message) {
       $stored_message = $this->reloadMessage($message);
       $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_message->getStatus());
+      $this->assertSame($request_time, $stored_message->getAttemptedAt());
     }
 
     // The retry sends the same body without building again.
@@ -267,13 +271,9 @@ class BroadcastWorkerTest extends ExistingSiteBase {
 
     $delays = [0 => 1, 1 => 5, 2 => 15, 3 => 60, 4 => 60];
     foreach ($delays as $attempt => $minutes) {
-      $this->processItem([(int) $message->id()], [
-        'attempt' => $attempt,
-        'first_attempt' => $request_time,
-      ]);
+      $this->processItem([(int) $message->id()], ['attempt' => $attempt]);
       $retry = $this->requeuedItems[$attempt];
       $this->assertSame($attempt + 1, $retry['attempt']);
-      $this->assertSame($request_time, $retry['first_attempt']);
       $this->assertSame($request_time + $minutes * 60, $retry['not_before']);
     }
 
@@ -284,29 +284,43 @@ class BroadcastWorkerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that a timeout a day after the first attempt ends the retries.
+   * Tests that a timeout a day after a message's first attempt gives it up.
    */
   public function testUnknownAfterOneDay(): void {
 
-    $messages = [$this->createMessage(), $this->createMessage()];
-    foreach ($messages as $message) {
+    $request_time = \Drupal::time()->getRequestTime();
+    $old_messages = [
+      $this->createMessage(['attempted_at' => $request_time - 23 * 3600 - 1]),
+      $this->createMessage(['attempted_at' => $request_time - 23 * 3600 - 1]),
+    ];
+    $recent = $this->createMessage(['attempted_at' => $request_time - 60]);
+    foreach ([...$old_messages, $recent] as $message) {
       $this->storePayload($message);
     }
     $this->useResponses([$this->timeoutResponse()]);
-    $request_time = \Drupal::time()->getRequestTime();
 
-    $this->processItem(array_map(static fn ($message) => (int) $message->id(), $messages), [
-      'attempt' => 4,
-      'first_attempt' => $request_time - 23 * 3600 - 1,
-    ]);
+    $this->processItem([
+      (int) $old_messages[0]->id(),
+      (int) $old_messages[1]->id(),
+      (int) $recent->id(),
+    ], ['attempt' => 4]);
 
     $this->assertCount(1, $this->history);
-    $this->assertSame([], $this->requeuedItems);
-    foreach ($messages as $message) {
+    foreach ($old_messages as $message) {
       $stored_message = $this->reloadMessage($message);
       $this->assertSame(LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN, $stored_message->getStatus());
     }
-    $this->assertSame([], $this->storedPayloads());
+    $stored_recent = $this->reloadMessage($recent);
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_recent->getStatus());
+    $this->assertSame([
+      [
+        'messages' => [(int) $recent->id()],
+        'builder' => 'test_builder',
+        'attempt' => 5,
+        'not_before' => $request_time + 3600,
+      ],
+    ], $this->requeuedItems);
+    $this->assertSame([$recent->uuid()], array_keys($this->storedPayloads()));
   }
 
   /**
@@ -326,13 +340,12 @@ class BroadcastWorkerTest extends ExistingSiteBase {
         'accepted' => [['index' => 0, 'message_id' => $lettermint_id]],
       ]),
     ]);
-    $first_attempt = \Drupal::time()->getRequestTime() - 3600;
 
     $this->processItem([
       (int) $accepted->id(),
       (int) $failed->id(),
       (int) $rest->id(),
-    ], ['attempt' => 2, 'first_attempt' => $first_attempt]);
+    ], ['attempt' => 2]);
 
     $this->assertCount(1, $this->history);
     $stored_accepted = $this->reloadMessage($accepted);
@@ -347,7 +360,6 @@ class BroadcastWorkerTest extends ExistingSiteBase {
         'messages' => [(int) $rest->id()],
         'builder' => 'test_builder',
         'attempt' => 2,
-        'first_attempt' => $first_attempt,
         'not_before' => 0,
       ],
     ], $this->requeuedItems);
@@ -395,7 +407,7 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $email = $message->getEmail();
     $this->assertNotNull($email);
     $this->useResponses([
-      $this->errorResponse(422, 'Recipient rejected: ' . $email),
+      $this->errorResponse(422, 'Recipient rejected: ' . $email, ['accepted' => []]),
     ]);
 
     $this->processItem([(int) $message->id()]);
@@ -419,9 +431,7 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $this->storePayload($canceled);
     $this->useResponses([]);
 
-    $this->processItem([(int) $canceled->id()], [
-      'first_attempt' => \Drupal::time()->getRequestTime(),
-    ]);
+    $this->processItem([(int) $canceled->id()]);
 
     $this->assertSame([], $this->history);
     $this->assertSame([], $this->storedPayloads());
@@ -432,19 +442,107 @@ class BroadcastWorkerTest extends ExistingSiteBase {
    */
   public function testMissingPayloadAfterAttemptIsUnknown(): void {
 
-    $message = $this->createMessage();
+    $request_time = \Drupal::time()->getRequestTime();
+    $message = $this->createMessage(['attempted_at' => $request_time - 60]);
     $this->useResponses([]);
 
-    $this->processItem([(int) $message->id()], [
-      'attempt' => 1,
-      'first_attempt' => \Drupal::time()->getRequestTime() - 60,
-    ]);
+    $this->processItem([(int) $message->id()], ['attempt' => 1]);
 
     $this->assertSame([], $this->history);
     $this->assertSame([], $this->builder->builtIds);
     $stored_message = $this->reloadMessage($message);
     $this->assertSame(LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN, $stored_message->getStatus());
+    $unknown_at = (int) $stored_message->get('outcome_unknown_at')->value;
+    $this->assertSame($request_time, $unknown_at);
     $this->assertSame([], $this->requeuedItems);
+    $errors = implode("\n", $this->loggedErrors());
+    $this->assertStringContainsString('no stored payload', $errors);
+    $this->assertStringContainsString((string) $message->id(), $errors);
+  }
+
+  /**
+   * Tests that a rate limit settles the listed accepted and delays the item.
+   */
+  public function testRateLimitDelays(): void {
+
+    $accepted = $this->createMessage();
+    $waiting = $this->createMessage();
+    $lettermint_id = 'lm-1-' . $this->randomMachineName();
+    $this->useResponses([
+      $this->errorResponse(429, 'Too many requests.', [
+        'accepted' => [['index' => 0, 'message_id' => $lettermint_id]],
+      ], ['Retry-After' => '30']),
+    ]);
+
+    try {
+      $this->processItem([(int) $accepted->id(), (int) $waiting->id()]);
+      $this->fail('The worker did not delay the item.');
+    }
+    catch (DelayedRequeueException $e) {
+      $this->assertSame(30, $e->getDelay());
+    }
+
+    $this->assertCount(1, $this->history);
+    $stored_accepted = $this->reloadMessage($accepted);
+    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_accepted->getStatus());
+    $this->assertSame($lettermint_id, $stored_accepted->getMessageId());
+    $stored_waiting = $this->reloadMessage($waiting);
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_waiting->getStatus());
+    $this->assertSame([$waiting->uuid()], array_keys($this->storedPayloads()));
+    $this->assertSame([], $this->requeuedItems);
+  }
+
+  /**
+   * Tests that an item is delayed until its not_before time.
+   */
+  public function testNotBeforeDelays(): void {
+
+    $message = $this->createMessage();
+    $this->useResponses([]);
+    $request_time = \Drupal::time()->getRequestTime();
+
+    try {
+      $this->processItem([(int) $message->id()], ['not_before' => $request_time + 120]);
+      $this->fail('The worker did not delay the item.');
+    }
+    catch (DelayedRequeueException $e) {
+      $this->assertSame(120, $e->getDelay());
+    }
+
+    $this->assertSame([], $this->history);
+    $this->assertSame([], $this->builder->builtIds);
+  }
+
+  /**
+   * Tests that an unexpected failure is logged and thrown without its message.
+   */
+  public function testUnexpectedFailureIsSanitized(): void {
+
+    $message = $this->createMessage();
+    $email = $message->getEmail();
+    $this->assertNotNull($email);
+    $failure = new \RuntimeException('SQLSTATE[22001]: Data too long, values: ' . $email);
+    $payloads = $this->createMock(BroadcastPayloads::class);
+    $payloads->method('getMultiple')->willReturn([]);
+    $payloads->method('set')->willThrowException($failure);
+    $this->container->set('lettermint_broadcast.payloads', $payloads);
+    $this->useResponses([]);
+
+    try {
+      $this->processItem([(int) $message->id()]);
+      $this->fail('The worker did not throw.');
+    }
+    catch (\RuntimeException $e) {
+      $this->assertNotSame($failure, $e);
+      $this->assertNull($e->getPrevious());
+      $this->assertStringNotContainsStringIgnoringCase($email, $e->getMessage());
+    }
+
+    $this->assertSame([], $this->history);
+    $this->assertStringContainsString(\RuntimeException::class, implode("\n", $this->loggedErrors()));
+    $logged = var_export($this->logRecords, TRUE);
+    $this->assertStringNotContainsStringIgnoringCase($email, $logged);
+    $this->assertStringNotContainsString('SQLSTATE', $logged);
   }
 
 }

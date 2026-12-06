@@ -11,7 +11,6 @@ use Drupal\Core\Queue\QueueFactory;
  * - messages: The IDs of at most BATCH_SIZE Lettermint messages.
  * - builder: The ID of the broadcast builder plugin that renders them.
  * - attempt: The number of send attempts so far.
- * - first_attempt: The timestamp of the first send attempt, or NULL.
  * - not_before: The timestamp before which the item is not processed again.
  */
 class BroadcastQueue {
@@ -42,19 +41,16 @@ class BroadcastQueue {
    *   The ID of the broadcast builder plugin.
    * @param int $attempt
    *   The number of send attempts so far.
-   * @param int|null $first_attempt
-   *   The timestamp of the first send attempt, or NULL.
    * @param int $not_before
    *   The timestamp before which the items are not processed.
    */
-  public function enqueue(array $message_ids, string $builder_id, int $attempt = 0, ?int $first_attempt = NULL, int $not_before = 0): void {
+  public function enqueue(array $message_ids, string $builder_id, int $attempt = 0, int $not_before = 0): void {
     $queue = $this->queueFactory->get(static::QUEUE);
     foreach (array_chunk($message_ids, static::BATCH_SIZE) as $batch) {
       $queue->createItem([
         'messages' => $batch,
         'builder' => $builder_id,
         'attempt' => $attempt,
-        'first_attempt' => $first_attempt,
         'not_before' => $not_before,
       ]);
     }

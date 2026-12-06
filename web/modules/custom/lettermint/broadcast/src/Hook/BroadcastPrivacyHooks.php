@@ -4,6 +4,7 @@ namespace Drupal\lettermint_broadcast\Hook;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Hook\Attribute\Hook;
+use Drupal\lettermint\Entity\LettermintRouteInterface;
 use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
 use Drupal\user\UserInterface;
 
@@ -31,7 +32,7 @@ class BroadcastPrivacyHooks {
     $message_ids = $storage->getQuery()
       ->accessCheck(FALSE)
       ->condition('user', $account->id())
-      ->condition('message_type', 'broadcast')
+      ->condition('message_type', LettermintRouteInterface::ROUTE_TYPE_BROADCAST)
       ->execute();
     if ($message_ids === []) {
       return;

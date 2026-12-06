@@ -38,6 +38,14 @@ class WebhookHealth {
   const int RECENT_SENDS = 86400;
 
   /**
+   * The seconds a broadcast may wait without any acceptance.
+   *
+   * Twice DELAY: the check runs in cron before the queues, and cron may run
+   * only hourly, so a broadcast enqueued just after a run waits an hour.
+   */
+  const int BROADCAST_PROGRESS_WINDOW = 7200;
+
+  /**
    * The seconds during which an unknown broadcast outcome is a problem.
    */
   const int UNKNOWN_RECENT = 604800;
@@ -110,7 +118,7 @@ class WebhookHealth {
       $problems[] = 'Stuck events: stored webhook events wait for processing for more than an hour.';
     }
     if ($this->clientFactory->hasSendingToken() && $this->hasStalledBroadcast($now)) {
-      $problems[] = 'Broadcast stalled: broadcast messages wait for sending with none accepted for more than an hour, or their outcome became unknown in the last seven days.';
+      $problems[] = 'Broadcast stalled: broadcast messages wait for sending with none accepted for more than two hours, or their outcome became unknown in the last seven days.';
     }
 
     return ['problems' => $problems, 'failed_deliveries' => $failed_deliveries];
@@ -288,10 +296,10 @@ class WebhookHealth {
   /**
    * Checks whether broadcast sending makes no progress or has unknown outcomes.
    *
-   * A broadcast stalls when a message waits for more than DELAY seconds and
-   * no broadcast message, a test send included, was accepted in that time,
-   * so a large broadcast that keeps sending is fine. A recent unknown outcome
-   * counts too. Test messages never stall a broadcast themselves.
+   * A broadcast stalls when a message waits for more than
+   * BROADCAST_PROGRESS_WINDOW seconds and no broadcast message was accepted
+   * in that time, so a large broadcast that keeps sending is fine. A recent
+   * unknown outcome counts too. Test sends count for neither.
    */
   protected function hasStalledBroadcast(int $now): bool {
     $no_progress = $this->hasWaitingBroadcast($now)
@@ -300,22 +308,22 @@ class WebhookHealth {
   }
 
   /**
-   * Checks whether a non-test broadcast message waits for over DELAY seconds.
+   * Checks whether a non-test broadcast message waits for too long.
    */
   protected function hasWaitingBroadcast(int $now): bool {
     $waiting = $this->broadcastQuery()
       ->condition('m.status', LettermintMessageInterface::STATUS_QUEUED)
-      ->condition('m.created', $now - static::DELAY, '<')
+      ->condition('m.created', $now - static::BROADCAST_PROGRESS_WINDOW, '<')
       ->execute()
       ->fetchField();
     return $waiting !== FALSE;
   }
 
   /**
-   * Checks whether a non-test broadcast was accepted in the last DELAY seconds.
+   * Checks whether a non-test broadcast was accepted in the progress window.
    */
   protected function hasRecentBroadcastAcceptance(int $now): bool {
-    $window = [$now - static::DELAY, $now];
+    $window = [$now - static::BROADCAST_PROGRESS_WINDOW, $now];
     $accepted = $this->broadcastQuery()
       ->condition('m.accepted_at', $window, 'BETWEEN')
       ->execute()

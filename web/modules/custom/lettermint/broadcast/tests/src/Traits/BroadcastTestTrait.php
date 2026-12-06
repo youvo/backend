@@ -127,13 +127,12 @@ trait BroadcastTestTrait {
    * The site's real queue is never touched.
    */
   protected function useRecordingQueue(): void {
-    $record = function (array $message_ids, string $builder_id, int $attempt = 0, ?int $first_attempt = NULL, int $not_before = 0): void {
+    $record = function (array $message_ids, string $builder_id, int $attempt = 0, int $not_before = 0): void {
       foreach (array_chunk($message_ids, BroadcastQueue::BATCH_SIZE) as $batch) {
         $this->requeuedItems[] = [
           'messages' => $batch,
           'builder' => $builder_id,
           'attempt' => $attempt,
-          'first_attempt' => $first_attempt,
           'not_before' => $not_before,
         ];
       }
@@ -257,7 +256,6 @@ trait BroadcastTestTrait {
       'messages' => $message_ids,
       'builder' => 'test_builder',
       'attempt' => 0,
-      'first_attempt' => NULL,
       'not_before' => 0,
     ]);
   }
@@ -285,8 +283,10 @@ trait BroadcastTestTrait {
    *   The error message.
    * @param array<string, mixed> $details
    *   The error details, such as `accepted`.
+   * @param array<string, string> $headers
+   *   Further headers.
    */
-  protected function errorResponse(int $status, string $message, array $details = []): Response {
+  protected function errorResponse(int $status, string $message, array $details = [], array $headers = []): Response {
     $body = [
       'error' => [
         'code' => 'TEST_ERROR',
@@ -294,7 +294,7 @@ trait BroadcastTestTrait {
         'details' => $details,
       ],
     ];
-    return new Response($status, ['Content-Type' => 'application/json'], Json::encode($body));
+    return new Response($status, $headers + ['Content-Type' => 'application/json'], Json::encode($body));
   }
 
   /**

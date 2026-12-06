@@ -37,7 +37,8 @@ class BroadcastQueueTest extends ExistingSiteBase {
 
     $base = random_int(900000000, 990000000);
     $message_ids = range($base, $base + 1000);
-    $this->container->get(BroadcastQueue::class)
+    $this->container
+      ->get(BroadcastQueue::class)
       ->enqueue($message_ids, 'test_builder');
 
     // Claim every item, keep ours and release the others only afterwards, so
@@ -64,7 +65,6 @@ class BroadcastQueueTest extends ExistingSiteBase {
     foreach ($this->ownItems as $item) {
       $this->assertSame('test_builder', $item->data['builder']);
       $this->assertSame(0, $item->data['attempt']);
-      $this->assertNull($item->data['first_attempt']);
       $this->assertSame(0, $item->data['not_before']);
       $sizes[] = count($item->data['messages']);
       $claimed_ids = array_merge($claimed_ids, $item->data['messages']);

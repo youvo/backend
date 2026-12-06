@@ -34,8 +34,8 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * failed and unknown messages lose their payloads. Its queue action decides
  * about the open ones: they are retried after 1, 5, 15 and then every 60
  * minutes, queued again at once, left in the suspended queue or delayed.
- * After UNKNOWN_AFTER seconds since the first attempt, open messages to back
- * off become outcome_unknown instead.
+ * A message whose first attempt was UNKNOWN_AFTER seconds ago becomes
+ * outcome_unknown instead of backing off again.
  *
  * @see \Drupal\lettermint_broadcast\Service\BroadcastQueue
  */
@@ -54,7 +54,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
   const array RETRY_DELAYS = [60, 300, 900, 3600];
 
   /**
-   * The seconds after the first attempt when an unknown outcome stays so.
+   * The seconds after a message's first attempt when its outcome stays unknown.
    *
    * It ends retries an hour before the stored payloads and the idempotency
    * window of Lettermint expire.
@@ -97,28 +97,39 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
   /**
    * Sends the messages of a queue item.
    *
-   * @param array{messages: int[], builder: string, attempt: int, first_attempt: int|null, not_before: int} $data
+   * A failure other than the queue's own exceptions is logged without its
+   * message, which can hold the recipient or the mail, and thrown again as a
+   * plain exception, so the item is retried.
+   *
+   * @param array{messages: int[], builder: string, attempt: int, not_before: int} $data
    *   The item data, as BroadcastQueue documents it.
    */
   public function processItem($data): void {
 
-    // Only a site with a sending token sends. Elsewhere the items wait.
-    $client = $this->clientFactory->get();
-    if ($client === NULL || !$this->clientFactory->hasSendingToken()) {
-      throw new SuspendQueueException('Lettermint broadcasts need a sending token.');
-    }
+    try {
+      // Only a site with a sending token sends. Elsewhere the items wait.
+      $client = $this->clientFactory->get();
+      if ($client === NULL || !$this->clientFactory->hasSendingToken()) {
+        throw new SuspendQueueException('Lettermint broadcasts need a sending token.');
+      }
 
-    $request_time = $this->time->getRequestTime();
-    if ($data['not_before'] > $request_time) {
-      throw new DelayedRequeueException($data['not_before'] - $request_time);
-    }
+      $request_time = $this->time->getRequestTime();
+      if ($data['not_before'] > $request_time) {
+        throw new DelayedRequeueException($data['not_before'] - $request_time);
+      }
 
-    $attempted = $data['first_attempt'] !== NULL;
-    $batch = $this->prepareBatch($data['messages'], $data['builder'], $attempted);
-    if ($batch !== []) {
-      $data['first_attempt'] ??= $request_time;
-      $outcome = $this->send($client, $batch);
-      $this->settle($batch, $data, $outcome);
+      $batch = $this->prepareBatch($data['messages'], $data['builder']);
+      if ($batch !== []) {
+        $outcome = $this->send($client, $batch);
+        $this->settle($batch, $data, $outcome);
+      }
+    }
+    catch (SuspendQueueException | DelayedRequeueException $e) {
+      throw $e;
+    }
+    catch (\Throwable $e) {
+      $this->logItemFailure($data['messages'], $e);
+      throw new \RuntimeException('Processing a Lettermint broadcast item failed; the Lettermint log has the details.');
     }
   }
 
@@ -128,10 +139,11 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    * Gets the batch items of the messages that are still to be sent.
    *
    * A message is sent while it is queued and has a recipient. Others were
-   * canceled, settled by an earlier attempt or anonymized: they are skipped,
-   * and a payload they still have is deleted.
+   * canceled or settled by an earlier attempt: they are skipped, and a
+   * payload they still have is deleted. A queued message without recipient
+   * was anonymized: it is canceled, so it doesn't wait forever.
    *
-   * A message without a stored item is built, but only before the first
+   * A message without a stored item is built, but only before its first
    * attempt. Afterwards it may have been accepted already, and a rebuilt
    * item could differ from the one sent: it becomes outcome_unknown.
    *
@@ -139,13 +151,11 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    *   The IDs of the messages.
    * @param string $builder_id
    *   The ID of the builder plugin for messages without a stored item.
-   * @param bool $attempted
-   *   Whether the item was sent before.
    *
    * @return list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}>
    *   The messages with their batch items, in the order of the IDs.
    */
-  protected function prepareBatch(array $message_ids, string $builder_id, bool $attempted): array {
+  protected function prepareBatch(array $message_ids, string $builder_id): array {
 
     /** @var \Drupal\lettermint\Entity\LettermintMessageInterface[] $messages */
     $messages = $this->entityTypeManager
@@ -157,10 +167,13 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $queued = $message->getStatus() === LettermintMessageInterface::STATUS_QUEUED;
       if ($queued && $message->getEmail() !== NULL) {
         $sendable_messages[$message->uuid()] = $message;
+        continue;
       }
-      else {
-        $skipped_uuids[] = $message->uuid();
+      if ($queued) {
+        $message->set('status', LettermintMessageInterface::STATUS_CANCELED)
+          ->save();
       }
+      $skipped_uuids[] = $message->uuid();
     }
     if ($skipped_uuids !== []) {
       $this->payloads->delete($skipped_uuids);
@@ -170,28 +183,27 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     }
 
     $items = $this->payloads->getMultiple(array_keys($sendable_messages));
-    $unbuilt_messages = array_diff_key($sendable_messages, $items);
-    if ($unbuilt_messages !== [] && $attempted) {
-      $request_time = $this->time->getRequestTime();
-      $unbuilt_ids = [];
-      foreach ($unbuilt_messages as $message) {
+    $request_time = $this->time->getRequestTime();
+    $builder = NULL;
+    $lost_ids = [];
+    foreach (array_diff_key($sendable_messages, $items) as $uuid => $message) {
+      if ($message->getAttemptedAt() !== NULL) {
         $message->markOutcomeUnknown($request_time)->save();
-        $unbuilt_ids[] = $message->id();
+        $lost_ids[] = $message->id();
+        continue;
       }
+      /** @var \Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface $builder */
+      $builder ??= $this->builderManager->createInstance($builder_id);
+      $item = $this->build($message, $builder);
+      if ($item !== NULL) {
+        $items[$uuid] = $item;
+      }
+    }
+    if ($lost_ids !== []) {
       $this->logger
         ->error('The broadcast messages @ids have no stored payload after a send attempt; their outcome is unknown.', [
-          '@ids' => implode(', ', $unbuilt_ids),
+          '@ids' => implode(', ', $lost_ids),
         ]);
-    }
-    elseif ($unbuilt_messages !== []) {
-      /** @var \Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface $builder */
-      $builder = $this->builderManager->createInstance($builder_id);
-      foreach ($unbuilt_messages as $uuid => $message) {
-        $item = $this->build($message, $builder);
-        if ($item !== NULL) {
-          $items[$uuid] = $item;
-        }
-      }
     }
 
     $batch = [];
@@ -243,6 +255,9 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
         'track_clicks' => $message->tracksClicks(),
       ],
     ];
+    if ($content->text === NULL) {
+      unset($item['text']);
+    }
     $this->payloads->set($message->uuid(), $item);
     return $item;
   }
@@ -252,12 +267,19 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
   /**
    * Sends a batch and tells what its result proves about each message.
    *
+   * Records the first attempt on every message right before the request.
+   *
    * @param \Lettermint\Lettermint $client
    *   The client with the sending token.
    * @param list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}> $batch
    *   The messages with their batch items.
    */
   protected function send(Lettermint $client, array $batch): BroadcastBatchOutcome {
+
+    $request_time = $this->time->getRequestTime();
+    foreach ($batch as $entry) {
+      $entry['message']->markAttempted($request_time)->save();
+    }
 
     $items = array_column($batch, 'item');
     try {
@@ -279,17 +301,15 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    *
    * @param list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}> $batch
    *   The messages with their batch items.
-   * @param array{messages: int[], builder: string, attempt: int, first_attempt: int, not_before: int} $data
-   *   The item data, with the time of the first attempt set.
+   * @param array{messages: int[], builder: string, attempt: int, not_before: int} $data
+   *   The item data.
    * @param \Drupal\lettermint_broadcast\BroadcastBatchOutcome $outcome
    *   What the result of the send proves.
    */
   protected function settle(array $batch, array $data, BroadcastBatchOutcome $outcome): void {
 
-    // Open emails to back off a day after the first attempt are given up.
     $request_time = $this->time->getRequestTime();
     $backoff = $outcome->queueAction === BroadcastBatchOutcome::QUEUE_BACKOFF;
-    $given_up = $backoff && $request_time - $data['first_attempt'] > static::UNKNOWN_AFTER;
 
     $counts = ['accepted' => 0, 'failed' => 0, 'unknown' => 0];
     $settled_uuids = [];
@@ -304,7 +324,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
         $message->markFailedToSend();
         $counts['failed']++;
       }
-      elseif ($given_up || in_array($index, $outcome->unknown, TRUE)) {
+      elseif (in_array($index, $outcome->unknown, TRUE) || ($backoff && $this->isGivenUp($message, $request_time))) {
         $message->markOutcomeUnknown($request_time);
         $counts['unknown']++;
       }
@@ -327,11 +347,11 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $last_delay = count(static::RETRY_DELAYS) - 1;
       $delay = static::RETRY_DELAYS[min($data['attempt'], $last_delay)];
       $this->broadcastQueue
-        ->enqueue($open_ids, $data['builder'], $data['attempt'] + 1, $data['first_attempt'], $request_time + $delay);
+        ->enqueue($open_ids, $data['builder'], $data['attempt'] + 1, $request_time + $delay);
     }
     elseif ($outcome->queueAction === BroadcastBatchOutcome::QUEUE_REQUEUE) {
       $this->broadcastQueue
-        ->enqueue($open_ids, $data['builder'], $data['attempt'], $data['first_attempt']);
+        ->enqueue($open_ids, $data['builder'], $data['attempt']);
     }
     elseif ($outcome->queueAction === BroadcastBatchOutcome::QUEUE_DELAY) {
       throw new DelayedRequeueException($outcome->delay);
@@ -339,6 +359,15 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     elseif ($outcome->queueAction === BroadcastBatchOutcome::QUEUE_SUSPEND) {
       throw new SuspendQueueException('Lettermint rejected a broadcast batch.');
     }
+  }
+
+  /**
+   * Checks whether a message's outcome stays unknown instead of backing off.
+   *
+   * Retries end UNKNOWN_AFTER seconds after the message's first attempt.
+   */
+  protected function isGivenUp(LettermintMessageInterface $message, int $request_time): bool {
+    return $request_time - (int) $message->getAttemptedAt() > static::UNKNOWN_AFTER;
   }
 
   /* Logging. */
@@ -353,6 +382,27 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     $this->logger
       ->error('Building the broadcast message @id failed: @class in @file:@line.', [
         '@id' => $message->id(),
+        '@class' => $e::class,
+        '@file' => $e->getFile(),
+        '@line' => $e->getLine(),
+      ]);
+  }
+
+  /**
+   * Logs a failure of a queue item.
+   *
+   * Leaves out the exception message: a failed save or store lists its
+   * arguments, and those include the recipient or the mail content.
+   *
+   * @param int[] $message_ids
+   *   The IDs of the item's messages.
+   * @param \Throwable $e
+   *   The exception.
+   */
+  protected function logItemFailure(array $message_ids, \Throwable $e): void {
+    $this->logger
+      ->error('Processing the broadcast messages @ids failed: @class in @file:@line.', [
+        '@ids' => implode(', ', $message_ids),
         '@class' => $e::class,
         '@file' => $e->getFile(),
         '@line' => $e->getLine(),

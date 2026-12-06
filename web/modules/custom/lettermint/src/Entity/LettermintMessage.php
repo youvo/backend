@@ -192,6 +192,26 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
   }
 
   /**
+   * Gets the time of the first send attempt, or NULL before it.
+   */
+  public function getAttemptedAt(): ?int {
+    $value = $this->get('attempted_at')->value;
+    return $value === NULL ? NULL : (int) $value;
+  }
+
+  /**
+   * Records the time of a send attempt.
+   *
+   * Keeps the first attempt time. The caller saves the message.
+   */
+  public function markAttempted(int $time): static {
+    if ($this->get('attempted_at')->isEmpty()) {
+      $this->set('attempted_at', $time);
+    }
+    return $this;
+  }
+
+  /**
    * Marks the message as accepted by Lettermint.
    *
    * Keeps the first acceptance time. A NULL message ID, as with SMTP, leaves
@@ -290,6 +310,7 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
       ->setLabel(new TranslatableMarkup('Created'));
 
     $timestamps = [
+      'attempted_at' => new TranslatableMarkup('Attempted'),
       'accepted_at' => new TranslatableMarkup('Accepted'),
       'outcome_unknown_at' => new TranslatableMarkup('Outcome unknown'),
       'delivered_at' => new TranslatableMarkup('Delivered'),

@@ -91,9 +91,17 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
         new RateLimitException(429, 'Too many requests.'),
         [], [], [], BroadcastBatchOutcome::QUEUE_DELAY, 60,
       ],
+      '429 with accepted' => [
+        new RateLimitException(429, 'Too many requests.', NULL, $accepted_first),
+        [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_DELAY, 60,
+      ],
       'timeout' => [new TimeoutException(30.0), [], [], [], BroadcastBatchOutcome::QUEUE_BACKOFF],
       'connection' => [new ConnectionException('Reset.'), [], [], [], BroadcastBatchOutcome::QUEUE_BACKOFF],
       '5xx' => [new ServerException(503, 'Unavailable.'), [], [], [], BroadcastBatchOutcome::QUEUE_BACKOFF],
+      '5xx with accepted' => [
+        new ServerException(503, 'Unavailable.', NULL, $accepted_first),
+        [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_BACKOFF,
+      ],
       'unexpected response' => [
         new UnexpectedResponseException('Not JSON.', 202, '<html>'),
         [], [], [], BroadcastBatchOutcome::QUEUE_BACKOFF,
@@ -103,9 +111,25 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
         new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', $accepted_first),
         [0 => 'lm-0'], [1], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
       ],
-      '422 without accepted' => [
-        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR'),
+      '422 with an empty accepted list' => [
+        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', ['accepted' => []]),
         [], [0], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
+      ],
+      '422 with field errors' => [
+        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', [
+          'accepted' => [['index' => 1, 'message_id' => 'lm-1']],
+        ], NULL, [
+          'messages.0.to' => ['The address is invalid.'],
+          'messages.2' => ['The email is invalid.'],
+          'messages.2.subject' => ['The subject is missing.'],
+          'messages.7.to' => ['Out of the batch.'],
+          'route' => ['Not an email field.'],
+        ]),
+        [1 => 'lm-1'], [0, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
+      ],
+      '422 naming no email' => [
+        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', NULL, NULL, ['route' => ['Unknown.']]),
+        [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
       ],
       '422 with all accepted' => [
         new ValidationException(422, 'Invalid.', NULL, [

@@ -179,7 +179,7 @@ class WebhookHealthTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that a broadcast without progress for an hour is stalled.
+   * Tests that a broadcast without progress for two hours is stalled.
    *
    * The check runs at a time long before the site's own messages, so only
    * the test's messages fall into its windows.
@@ -187,20 +187,26 @@ class WebhookHealthTest extends ExistingSiteBase {
   public function testStalledBroadcast(): void {
 
     $now = 1000000000;
-    $this->broadcastMessage(['created' => $now - 600]);
+    $this->broadcastMessage(['created' => $now - 3600]);
     $this->broadcastMessage([
       'message_type' => 'transactional',
-      'created' => $now - 7200,
+      'created' => $now - 3 * 3600,
     ]);
-    $this->broadcastMessage(['test' => TRUE, 'created' => $now - 7200]);
+    $this->broadcastMessage(['test' => TRUE, 'created' => $now - 3 * 3600]);
     $this->assertSame([], $this->stalledProblems($now));
 
-    $this->broadcastMessage(['created' => $now - 7200]);
+    $this->broadcastMessage(['created' => $now - 3 * 3600]);
     $this->assertCount(1, $this->stalledProblems($now));
     $this->assertSame([], $this->stalledProblems($now, FALSE));
 
-    $accepted = $this->broadcastMessage(['created' => $now - 7200]);
-    $accepted->markAccepted('lm-' . $this->randomMachineName(), $now - 600);
+    // A test send's acceptance is no progress.
+    $test_send = $this->broadcastMessage(['test' => TRUE, 'created' => $now - 3 * 3600]);
+    $test_send->markAccepted('lm-' . $this->randomMachineName(), $now - 3600);
+    $test_send->save();
+    $this->assertCount(1, $this->stalledProblems($now));
+
+    $accepted = $this->broadcastMessage(['created' => $now - 3 * 3600]);
+    $accepted->markAccepted('lm-' . $this->randomMachineName(), $now - 5400);
     $accepted->save();
     $this->assertSame([], $this->stalledProblems($now));
   }
