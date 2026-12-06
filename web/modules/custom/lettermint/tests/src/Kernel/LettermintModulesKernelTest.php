@@ -69,7 +69,9 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $this->assertInstanceOf(BroadcastQueue::class, $queue);
     $worker_manager = $container->get('plugin.manager.queue_worker');
     $this->assertTrue($worker_manager->hasDefinition(BroadcastQueue::QUEUE));
-    $this->assertNotNull(\Drupal::entityTypeManager()->getDefinition('lettermint_topic'));
+    $entity_type_manager = \Drupal::entityTypeManager();
+    $this->assertNotNull($entity_type_manager->getDefinition('lettermint_topic'));
+    $this->assertNotNull($entity_type_manager->getDefinition('lettermint_subscription'));
 
     // A mail through a Lettermint host is tracked. The null transport ignores
     // the host, and the transport is set before hook_mailer_build().
