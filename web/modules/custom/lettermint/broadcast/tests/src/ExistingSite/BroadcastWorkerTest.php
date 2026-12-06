@@ -156,6 +156,151 @@ class BroadcastWorkerTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a cancel while the message is built is not undone.
+   *
+   * The sender cancels with a database update, which the worker's loaded
+   * copy doesn't see.
+   */
+  public function testCancelDuringBuildIsKept(): void {
+
+    $message = $this->createMessage();
+    $this->builder->onBuild = $this->cancelStep($message);
+    $this->useResponses([]);
+
+    $this->processItem([(int) $message->id()]);
+
+    $this->assertSame([], $this->history);
+    $stored_message = $this->reloadMessage($message);
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_message->getStatus());
+    $this->assertNull($stored_message->getAttemptedAt());
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that an account deletion while the message is built is not undone.
+   *
+   * The message loses its user and address in the database; it is canceled
+   * instead of sent, and the address is not stored again.
+   */
+  public function testAnonymizationDuringBuildIsKept(): void {
+
+    $user = $this->createUser();
+    $message = $this->createMessage(['user' => $user->id()]);
+    $this->builder->onBuild = $this->anonymizeStep($message);
+    $this->useResponses([]);
+
+    $this->processItem([(int) $message->id()]);
+
+    $this->assertSame([], $this->history);
+    $stored_message = $this->reloadMessage($message);
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_message->getStatus());
+    $this->assertNull($stored_message->getEmail());
+    $this->assertNull($stored_message->getUserId());
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that a message canceled after it was built is not sent.
+   *
+   * The first message is built and stored, then canceled while the second
+   * one is built: only the attempt mark before the request can stop it.
+   */
+  public function testCancelAfterBuildIsKept(): void {
+
+    $canceled = $this->createMessage();
+    $sent = $this->createMessage();
+    $cancel = $this->cancelStep($canceled);
+    $sent_id = (int) $sent->id();
+    $this->builder->onBuild = static function (LettermintMessageInterface $message) use ($cancel, $sent_id): void {
+      if ((int) $message->id() === $sent_id) {
+        $cancel();
+      }
+    };
+    $lettermint_id = 'lm-2-' . $this->randomMachineName();
+    $this->useResponses([$this->batchResponse([$lettermint_id])]);
+
+    $this->processItem([(int) $canceled->id(), $sent_id]);
+
+    $this->assertCount(1, $this->history);
+    $items = $this->requestItems(0);
+    $this->assertCount(1, $items);
+    $this->assertSame(['message' => $sent->uuid()], $items[0]['metadata']);
+    $stored_canceled = $this->reloadMessage($canceled);
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_canceled->getStatus());
+    $this->assertNull($stored_canceled->getAttemptedAt());
+    $stored_sent = $this->reloadMessage($sent);
+    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_sent->getStatus());
+    $this->assertNotNull($stored_sent->getAttemptedAt());
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that a message anonymized after it was built is not sent.
+   *
+   * The first message is built and stored, then loses its user and address
+   * while the second one is built: it is canceled and its payload, which
+   * holds the address, is deleted.
+   */
+  public function testAnonymizationAfterBuildIsKept(): void {
+
+    $user = $this->createUser();
+    $anonymized = $this->createMessage(['user' => $user->id()]);
+    $sent = $this->createMessage();
+    $anonymize = $this->anonymizeStep($anonymized);
+    $sent_id = (int) $sent->id();
+    $this->builder->onBuild = static function (LettermintMessageInterface $message) use ($anonymize, $sent_id): void {
+      if ((int) $message->id() === $sent_id) {
+        $anonymize();
+      }
+    };
+    $lettermint_id = 'lm-2-' . $this->randomMachineName();
+    $this->useResponses([$this->batchResponse([$lettermint_id])]);
+
+    $this->processItem([(int) $anonymized->id(), $sent_id]);
+
+    $this->assertCount(1, $this->history);
+    $items = $this->requestItems(0);
+    $this->assertCount(1, $items);
+    $this->assertSame(['message' => $sent->uuid()], $items[0]['metadata']);
+    $stored_anonymized = $this->reloadMessage($anonymized);
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_anonymized->getStatus());
+    $this->assertNull($stored_anonymized->getAttemptedAt());
+    $this->assertNull($stored_anonymized->getEmail());
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that an account deletion during the request is not undone.
+   *
+   * The message is attempted already, so it is settled, but without its
+   * user and address.
+   */
+  public function testAnonymizationDuringSendIsKept(): void {
+
+    $user = $this->createUser();
+    $message = $this->createMessage(['user' => $user->id()]);
+    $lettermint_id = 'lm-1-' . $this->randomMachineName();
+    $anonymize = $this->anonymizeStep($message);
+    $response = $this->batchResponse([$lettermint_id]);
+    $this->useResponses([
+      static function () use ($anonymize, $response) {
+        $anonymize();
+        return $response;
+      },
+    ]);
+
+    $this->processItem([(int) $message->id()]);
+
+    $this->assertCount(1, $this->history);
+    $stored_message = $this->reloadMessage($message);
+    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_message->getStatus());
+    $this->assertSame($lettermint_id, $stored_message->getMessageId());
+    $this->assertNull($stored_message->getEmail());
+    $this->assertNull($stored_message->getUserId());
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
    * Tests that a failing builder, also by a bad tag, fails only its message.
    */
   public function testBuilderFailureFailsOneMessage(): void {
@@ -543,6 +688,51 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $logged = var_export($this->logRecords, TRUE);
     $this->assertStringNotContainsStringIgnoringCase($email, $logged);
     $this->assertStringNotContainsString('SQLSTATE', $logged);
+  }
+
+  /**
+   * Builds a step that cancels a message in the database.
+   *
+   * It updates the row and resets the entity cache as the campaign sender
+   * does, without touching the worker's loaded copy.
+   */
+  protected function cancelStep(LettermintMessageInterface $message): \Closure {
+    return $this->updateStep($message, [
+      'status' => LettermintMessageInterface::STATUS_CANCELED,
+    ]);
+  }
+
+  /**
+   * Builds a step that removes a message's user and address in the database.
+   *
+   * It updates the row and resets the entity cache as PrivacyCleanup does on
+   * an account deletion, without touching the worker's loaded copy.
+   */
+  protected function anonymizeStep(LettermintMessageInterface $message): \Closure {
+    return $this->updateStep($message, ['user' => NULL, 'email' => NULL]);
+  }
+
+  /**
+   * Builds a step that updates a message's row and resets its entity cache.
+   *
+   * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
+   *   The message.
+   * @param array<string, mixed> $fields
+   *   The new values of the columns.
+   */
+  protected function updateStep(LettermintMessageInterface $message, array $fields): \Closure {
+    $database = $this->container->get('database');
+    $storage = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_message');
+    $message_id = $message->id();
+    return static function () use ($database, $storage, $message_id, $fields): void {
+      $database->update('lettermint_message')
+        ->fields($fields)
+        ->condition('id', $message_id)
+        ->execute();
+      $storage->resetCache([$message_id]);
+    };
   }
 
 }

@@ -118,13 +118,30 @@ class CampaignForm extends ContentEntityForm {
   /**
    * Validates the campaign and the settings of the chosen promotions.
    *
+   * Refuses a campaign that is no longer a draft or scheduled in storage:
+   * cron may have started it since the form loaded it, and saving the form's
+   * copy would write the old status back. Core's changed check misses a
+   * start within the same second.
+   *
    * @param array<mixed> $form
    *   The form.
    * @param \Drupal\Core\Form\FormStateInterface $form_state
    *   The form state.
    */
   public function validateForm(array &$form, FormStateInterface $form_state): CampaignInterface {
+
     $campaign = parent::validateForm($form, $form_state);
+    if (!$campaign->isNew()) {
+      $stored_campaign = $this->entityTypeManager
+        ->getStorage('lettermint_campaign')
+        ->loadUnchanged($campaign->id());
+      if (!$stored_campaign instanceof CampaignInterface || !$stored_campaign->isEditable()) {
+        $form_state->setErrorByName('', $this->t('%label can no longer be edited.', [
+          '%label' => $campaign->label(),
+        ]));
+      }
+    }
+
     foreach ($this->promotionPlugins as $plugin_id => $plugin) {
       if ($form_state->getValue(['promotions', $plugin_id, 'enabled'])) {
         $subform = &$form['promotions'][$plugin_id]['settings'];

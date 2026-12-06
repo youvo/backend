@@ -20,11 +20,14 @@ use Drupal\lettermint\Service\TrackingPolicy;
 use Drupal\lettermint_broadcast\Service\BroadcastQueue;
 use Drupal\lettermint_campaign\CampaignAudienceManager;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
+use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Plugin\CampaignAudience\CampaignAudienceInterface;
 
 /**
- * Starts a campaign, finishes its chunks, settles it as sent and cancels it.
+ * Changes the status of campaigns: schedules, starts, settles and cancels.
+ *
+ * It also finishes the chunks of a sending campaign.
  *
  * It also sends tests of a campaign that is a draft or scheduled.
  *
@@ -35,8 +38,10 @@ use Drupal\lettermint_campaign\Plugin\CampaignAudience\CampaignAudienceInterface
  * - chunks: The number of chunks.
  * - done: The numbers of the chunks whose messages are saved and enqueued.
  *
- * Every write of a campaign runs under a lock per campaign, on a freshly
- * loaded campaign, so a staff cancel and cron never overwrite each other.
+ * Every status change, and finishing a chunk, runs under a lock per
+ * campaign on a freshly loaded campaign, so staff and cron never overwrite
+ * each other's status. The edit form saves a loaded copy without the lock;
+ * its validation refuses a campaign that is no longer a draft or scheduled.
  *
  * @see \Drupal\lettermint_campaign\Plugin\QueueWorker\CampaignRecipientsWorker
  */
@@ -91,6 +96,68 @@ class CampaignSender {
   ) {}
 
   /**
+   * Schedules a draft campaign.
+   *
+   * @return bool
+   *   TRUE when the campaign was scheduled, FALSE when it is gone.
+   *
+   * @throws \LogicException
+   *   When the campaign is no longer a draft.
+   * @throws \Drupal\Core\Lock\LockAcquiringException
+   *   When the campaign's lock stays taken.
+   */
+  public function schedule(CampaignInterface $campaign, int $at): bool {
+
+    $lock_name = static::lockName($campaign);
+    if (!$this->waitForLock($lock_name)) {
+      throw new LockAcquiringException(sprintf('The lock %s stays taken.', $lock_name));
+    }
+
+    try {
+      $stored_campaign = $this->loadFresh($campaign);
+      if ($stored_campaign === NULL) {
+        return FALSE;
+      }
+      $stored_campaign->schedule($at)->save();
+      return TRUE;
+    }
+    finally {
+      $this->lock->release($lock_name);
+    }
+  }
+
+  /**
+   * Takes a scheduled campaign back to a draft.
+   *
+   * @return bool
+   *   TRUE when the campaign was unscheduled, FALSE when it is gone.
+   *
+   * @throws \LogicException
+   *   When the campaign is no longer scheduled; cron may have started it.
+   * @throws \Drupal\Core\Lock\LockAcquiringException
+   *   When the campaign's lock stays taken.
+   */
+  public function unschedule(CampaignInterface $campaign): bool {
+
+    $lock_name = static::lockName($campaign);
+    if (!$this->waitForLock($lock_name)) {
+      throw new LockAcquiringException(sprintf('The lock %s stays taken.', $lock_name));
+    }
+
+    try {
+      $stored_campaign = $this->loadFresh($campaign);
+      if ($stored_campaign === NULL) {
+        return FALSE;
+      }
+      $stored_campaign->unschedule()->save();
+      return TRUE;
+    }
+    finally {
+      $this->lock->release($lock_name);
+    }
+  }
+
+  /**
    * Starts sending a campaign that is due.
    *
    * Works on a fresh copy: a campaign that is no longer scheduled or not yet
@@ -129,10 +196,10 @@ class CampaignSender {
       try {
         $stored_campaign->startSending($request_time)->save();
         $chunks = $this->enqueueRecipients($stored_campaign, $audience);
+        // An entry left from an earlier run is stale: its done chunks could
+        // skip people of this snapshot.
         $key = (string) $stored_campaign->id();
-        $entry = $this->sending()->get($key);
-        $done = is_array($entry) ? $entry['done'] : [];
-        $this->sending()->set($key, ['chunks' => $chunks, 'done' => $done]);
+        $this->sending()->set($key, ['chunks' => $chunks, 'done' => []]);
         $transaction->commitOrRelease();
       }
       catch (\Throwable $e) {
@@ -151,7 +218,9 @@ class CampaignSender {
    *
    * The recipients worker calls it after it saved the chunk's messages. When
    * the campaign was canceled meanwhile, the messages are canceled instead:
-   * the cancel didn't see the ones created after it.
+   * the cancel didn't see the ones created after it. So are the messages of
+   * users who left the topic since the worker checked their consent: the
+   * unsubscribe didn't see them either.
    *
    * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
    *   The campaign.
@@ -177,7 +246,10 @@ class CampaignSender {
         return;
       }
 
-      $this->broadcastQueue->enqueue($message_ids, static::BUILDER);
+      $topic_id = $stored_campaign->getTopicId();
+      $subscribed_ids = $this->subscribedMessageIds($message_ids, $topic_id);
+      $this->cancelMessages(array_values(array_diff($message_ids, $subscribed_ids)));
+      $this->broadcastQueue->enqueue($subscribed_ids, static::BUILDER);
       $key = (string) $stored_campaign->id();
       $entry = $this->sending()->get($key);
       if (is_array($entry) && !in_array($chunk, $entry['done'], TRUE)) {
@@ -229,6 +301,32 @@ class CampaignSender {
     }
     finally {
       $this->lock->release($lock_name);
+    }
+  }
+
+  /**
+   * Cancels non-test messages that are still queued and never attempted.
+   *
+   * A conditional update instead of an entity save: the broadcast worker may
+   * attempt a message at the same time, and saving a loaded copy would
+   * overwrite its attempted_at. Messages have no changed field and no hook
+   * reacts to their saves.
+   *
+   * @param int[] $message_ids
+   *   The IDs of the messages.
+   */
+  public function cancelMessages(array $message_ids): void {
+    $storage = $this->entityTypeManager->getStorage('lettermint_message');
+    foreach (array_chunk($message_ids, static::CANCEL_BATCH_SIZE) as $batch) {
+      $this->database
+        ->update('lettermint_message')
+        ->fields(['status' => LettermintMessageInterface::STATUS_CANCELED])
+        ->condition('id', $batch, 'IN')
+        ->condition('status', LettermintMessageInterface::STATUS_QUEUED)
+        ->isNull('attempted_at')
+        ->condition('test', 0)
+        ->execute();
+      $storage->resetCache($batch);
     }
   }
 
@@ -449,28 +547,29 @@ class CampaignSender {
   /* Messages. */
 
   /**
-   * Cancels messages that are still queued and were never attempted.
-   *
-   * A conditional update instead of an entity save: the broadcast worker may
-   * attempt a message at the same time, and saving a loaded copy would
-   * overwrite its attempted_at. Messages have no changed field and no hook
-   * reacts to their saves.
+   * Filters messages to those whose user is subscribed to a topic now.
    *
    * @param int[] $message_ids
    *   The IDs of the messages.
+   * @param string $topic_id
+   *   The ID of the topic.
+   *
+   * @return int[]
+   *   The IDs of the messages whose user is subscribed.
    */
-  protected function cancelMessages(array $message_ids): void {
-    $storage = $this->entityTypeManager->getStorage('lettermint_message');
-    foreach (array_chunk($message_ids, static::CANCEL_BATCH_SIZE) as $batch) {
-      $this->database->update('lettermint_message')
-        ->fields(['status' => LettermintMessageInterface::STATUS_CANCELED])
-        ->condition('id', $batch, 'IN')
-        ->condition('status', LettermintMessageInterface::STATUS_QUEUED)
-        ->isNull('attempted_at')
-        ->condition('test', 0)
-        ->execute();
-      $storage->resetCache($batch);
+  protected function subscribedMessageIds(array $message_ids, string $topic_id): array {
+
+    if ($message_ids === []) {
+      return [];
     }
+
+    $query = $this->database->select('lettermint_message', 'm');
+    $query->join('lettermint_subscription', 's', '[s].[user] = [m].[user]');
+    $query->addField('m', 'id');
+    $query->condition('m.id', $message_ids, 'IN')
+      ->condition('s.topic', $topic_id)
+      ->condition('s.status', SubscriptionInterface::STATUS_SUBSCRIBED);
+    return array_map('intval', $query->execute()->fetchCol());
   }
 
   /**

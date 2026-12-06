@@ -33,12 +33,22 @@ class TestBroadcastBuilder implements BroadcastBuilderInterface {
   public array $invalidTagIds = [];
 
   /**
+   * A callback that build() calls with each message before building it.
+   *
+   * Lets a test change the database while the worker builds a batch.
+   */
+  public ?\Closure $onBuild = NULL;
+
+  /**
    * Builds a mail with the message ID in its subject and adds a tag.
    */
   public function build(LettermintMessageInterface $message): BroadcastContent {
 
     $message_id = (int) $message->id();
     $this->builtIds[] = $message_id;
+    if ($this->onBuild !== NULL) {
+      ($this->onBuild)($message);
+    }
     if (in_array($message_id, $this->failingIds, TRUE)) {
       throw new \RuntimeException('The test builder fails for ' . $message->getEmail() . '.');
     }

@@ -2,11 +2,14 @@
 
 namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 
+use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Form\FormState;
+use Drupal\Core\Form\FormStateInterface;
 use Drupal\lettermint_campaign\CampaignPromotionManager;
 use Drupal\lettermint_campaign\Entity\Campaign;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
+use Drupal\lettermint_campaign\Service\CampaignSender;
 use Drupal\Tests\lettermint_campaign\Traits\CampaignTestTrait;
 use Drupal\Tests\lettermint_campaign\Traits\TestCampaignPromotion;
 use PHPUnit\Framework\Attributes\Group;
@@ -31,6 +34,13 @@ class CampaignAdminTest extends ExistingSiteBase {
   protected TopicInterface $topic;
 
   /**
+   * The IDs of the campaigns the test started through the sender.
+   *
+   * @var int[]
+   */
+  protected array $startedCampaignIds = [];
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -42,6 +52,14 @@ class CampaignAdminTest extends ExistingSiteBase {
    * {@inheritdoc}
    */
   protected function tearDown(): void {
+
+    $sending = $this->container
+      ->get('keyvalue')
+      ->get(CampaignSender::SENDING_COLLECTION);
+    foreach ($this->startedCampaignIds as $campaign_id) {
+      $sending->delete((string) $campaign_id);
+    }
+
     $this->deleteCampaignTopics();
     parent::tearDown();
   }
@@ -168,6 +186,66 @@ class CampaignAdminTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that an edit form loaded before cron started the campaign fails.
+   *
+   * Saving the form's copy would write the old status back over sending.
+   */
+  public function testStaleEditFormRefusedAfterStart(): void {
+
+    $campaign = $this->createCampaign(['topic' => $this->topic->id()]);
+    $campaign->schedule(time() - 60)->save();
+    $stale_campaign = $this->reloadCampaign($campaign);
+    $this->startThroughSender($campaign);
+
+    $form_state = $this->submitStaleForm($stale_campaign, 'edit', [
+      'label' => [['value' => "O'Neil's stale edit"]],
+      'subject' => [['value' => 'Stale subject']],
+      'topic' => $this->topic->id(),
+      'op' => 'Save',
+    ]);
+
+    $this->assertNotSame([], $form_state->getErrors());
+    $stored_campaign = $this->reloadCampaign($campaign);
+    $this->assertSame(CampaignInterface::STATUS_SENDING, $stored_campaign->getStatus());
+    $this->assertNotSame("O'Neil's stale edit", $stored_campaign->label());
+  }
+
+  /**
+   * Tests that confirm forms loaded before cron started the campaign fail.
+   *
+   * The schedule form was loaded on a draft that other staff scheduled, the
+   * unschedule form on the scheduled campaign; then cron started it.
+   */
+  public function testStaleConfirmFormsRefusedAfterStart(): void {
+
+    $draft = $this->createCampaign(['topic' => $this->topic->id()]);
+    $stale_draft = $this->reloadCampaign($draft);
+    $draft->schedule(time() - 60)->save();
+    $this->startThroughSender($draft);
+    $this->submitStaleForm($stale_draft, 'schedule', [
+      'scheduled_at' => [
+        'date' => date('Y-m-d', strtotime('+1 day')),
+        'time' => '12:00:00',
+      ],
+      'op' => 'Schedule',
+    ]);
+    $draft_status = $this->reloadCampaign($draft)->getStatus();
+    $this->assertSame(CampaignInterface::STATUS_SENDING, $draft_status);
+    $this->assertCount(1, $this->takeErrorMessages());
+
+    $scheduled = $this->createCampaign(['topic' => $this->topic->id()]);
+    $scheduled->schedule(time() - 60)->save();
+    $stale_scheduled = $this->reloadCampaign($scheduled);
+    $this->startThroughSender($scheduled);
+    $this->submitStaleForm($stale_scheduled, 'unschedule', [
+      'op' => 'Unschedule',
+    ]);
+    $scheduled_status = $this->reloadCampaign($scheduled)->getStatus();
+    $this->assertSame(CampaignInterface::STATUS_SENDING, $scheduled_status);
+    $this->assertCount(1, $this->takeErrorMessages());
+  }
+
+  /**
    * Tests who may list, create, edit, delete and send campaigns.
    */
   public function testPermissions(): void {
@@ -244,6 +322,15 @@ class CampaignAdminTest extends ExistingSiteBase {
     $this->drupalLogin($other);
     $this->drupalGet(static::COLLECTION, [], ['Accept' => 'text/html']);
     $this->assertSession()->statusCodeEquals(403);
+
+    // The delete form of a canceled campaign, whose edit form is refused,
+    // leads back to the list.
+    $this->drupalLogin($deleter);
+    $this->drupalGet(static::COLLECTION . '/' . $canceled->id() . '/delete');
+    $this->assertSession()->statusCodeEquals(200);
+    $cancel_link = $this->assertSession()->elementExists('css', '#edit-cancel');
+    $cancel_url = UrlHelper::parse((string) $cancel_link->getAttribute('href'));
+    $this->assertStringEndsWith('/' . static::COLLECTION, $cancel_url['path']);
   }
 
   /**
@@ -334,6 +421,55 @@ class CampaignAdminTest extends ExistingSiteBase {
     $saved_campaign = $form_object->getEntity();
     $this->assertInstanceOf(CampaignInterface::class, $saved_campaign);
     return $saved_campaign;
+  }
+
+  /**
+   * Starts a due campaign as cron would.
+   *
+   * The test topic has no subscribers, so no recipients item is created.
+   */
+  protected function startThroughSender(CampaignInterface $campaign): void {
+    $this->startedCampaignIds[] = (int) $campaign->id();
+    $started = $this->container
+      ->get(CampaignSender::class)
+      ->start($campaign);
+    $this->assertTrue($started);
+  }
+
+  /**
+   * Submits a campaign form in the test process on a stale copy.
+   *
+   * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $stale_campaign
+   *   The copy the form was loaded with.
+   * @param string $operation
+   *   The form operation.
+   * @param array<string, mixed> $values
+   *   The submitted values.
+   */
+  protected function submitStaleForm(CampaignInterface $stale_campaign, string $operation, array $values): FormStateInterface {
+    $form_object = $this->container
+      ->get('entity_type.manager')
+      ->getFormObject('lettermint_campaign', $operation);
+    $form_object->setEntity($stale_campaign);
+    $form_state = new FormState();
+    $form_state->setValues($values);
+    $this->container
+      ->get('form_builder')
+      ->submitForm($form_object, $form_state);
+    return $form_state;
+  }
+
+  /**
+   * Gets the error messages shown so far and removes all messages.
+   *
+   * @return array<int, string|\Stringable>
+   *   The error messages.
+   */
+  protected function takeErrorMessages(): array {
+    $messenger = $this->container->get('messenger');
+    $errors = $messenger->messagesByType('error');
+    $messenger->deleteAll();
+    return $errors;
   }
 
   /**

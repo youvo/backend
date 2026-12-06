@@ -43,6 +43,7 @@ services:
   plugin.manager.lettermint_campaign_audience:
     class: Drupal\lettermint_campaign\CampaignAudienceManager
     parent: default_plugin_manager
+  Drupal\lettermint_campaign\CampaignAudienceManager: '@plugin.manager.lettermint_campaign_audience'
 
   plugin.manager.lettermint_campaign_promotion:
     class: Drupal\lettermint_campaign\CampaignPromotionManager

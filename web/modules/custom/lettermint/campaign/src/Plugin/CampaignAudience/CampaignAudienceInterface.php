@@ -12,6 +12,11 @@ use Drupal\lettermint_campaign\Entity\CampaignInterface;
  * sender takes the recipients once, when sending starts; that is the
  * snapshot. Nothing may assume an audience size, so recipients() yields IDs
  * instead of loading users.
+ *
+ * An audience narrows the topic's subscribers; it can't widen them. Consent
+ * is given per topic, so the recipients worker drops every user who isn't
+ * subscribed to the campaign's topic when their message is created, and
+ * also blocked users and users without an address.
  */
 interface CampaignAudienceInterface extends PluginInspectionInterface {
 

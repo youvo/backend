@@ -12,11 +12,13 @@ use Drupal\lettermint_campaign\Entity\CampaignInterface;
 /**
  * Controls access to campaigns.
  *
- * Staff with any campaign permission see the campaigns. Editing is allowed
- * while the campaign is a draft or scheduled, deleting while it is a draft or
- * canceled before sending started. Scheduling, unscheduling and canceling
- * need the permission to send and a status the transition is allowed from;
- * test sends need it and a draft or scheduled campaign.
+ * Staff with any campaign permission or the stats permission see the
+ * campaigns; with the stats permission alone, the list offers only the
+ * stats. Editing is allowed while the campaign is a draft or scheduled,
+ * deleting while it is a draft or canceled before sending started.
+ * Scheduling, unscheduling and canceling need the permission to send and a
+ * status the transition is allowed from; test sends need it and a draft or
+ * scheduled campaign.
  */
 class CampaignAccessControlHandler extends EntityAccessControlHandler {
 
@@ -33,7 +35,8 @@ class CampaignAccessControlHandler extends EntityAccessControlHandler {
       $has_permission = $account->hasPermission('create lettermint campaigns')
         || $account->hasPermission('edit lettermint campaigns')
         || $account->hasPermission('delete lettermint campaigns')
-        || $account->hasPermission('send lettermint campaigns');
+        || $account->hasPermission('send lettermint campaigns')
+        || $account->hasPermission('view lettermint stats');
       return AccessResult::allowedIf($has_permission)->cachePerPermissions();
     }
 

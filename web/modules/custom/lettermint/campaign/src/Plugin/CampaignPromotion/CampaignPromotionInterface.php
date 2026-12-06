@@ -13,7 +13,9 @@ use Drupal\lettermint_campaign\Entity\CampaignInterface;
  * Decides what each recipient of a campaign sees, and maps it back.
  *
  * One plugin per kind of content, such as projects or courses. The module
- * ships none. The campaign stores each promotion's settings, which the
+ * ships none. A campaign uses each plugin at most once: its promotions are
+ * keyed by plugin ID, and the stats map each link back to its plugin by
+ * that ID. The campaign stores each promotion's settings, which the
  * campaign form edits through the plugin's configuration form and reads
  * back from getConfiguration() after submitConfigurationForm().
  */

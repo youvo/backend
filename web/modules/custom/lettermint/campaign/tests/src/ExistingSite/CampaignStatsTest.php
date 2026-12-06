@@ -131,7 +131,6 @@ class CampaignStatsTest extends ExistingSiteBase {
     $this->assertSame([
       'target_type' => 'user',
       'target_id' => (string) $first->id(),
-      'label' => (string) $first->label(),
       'impressions' => 3,
       'open_tracked_impressions' => 2,
       'click_tracked_impressions' => 1,
@@ -143,9 +142,7 @@ class CampaignStatsTest extends ExistingSiteBase {
     $this->assertSame(2, $stats['targets'][$second_key]['impressions']);
     $this->assertSame(0, $stats['targets'][$second_key]['clicks']);
     $this->assertSame(0.0, $stats['targets'][$second_key]['click_rate']);
-    // A target that is gone falls back to its type and ID.
     $gone = $stats['targets']['user:' . $gone_id];
-    $this->assertSame('user:' . $gone_id, $gone['label']);
     $this->assertSame(1, $gone['impressions']);
     $this->assertNull($gone['click_rate']);
     $this->assertSame([], $this->promotion->outcomePeriods);
@@ -286,16 +283,28 @@ class CampaignStatsTest extends ExistingSiteBase {
 
   /**
    * Tests that staff with the permission see the page and others don't.
+   *
+   * The page looks up the labels of the promoted entities, also for the
+   * snapshot, which keeps none. Staff with only the stats permission reach
+   * the page from the campaign list, which offers them nothing else.
    */
   public function testStatsPage(): void {
 
     $campaign = $this->createSendingCampaign();
-    [$first] = $this->createCampaignMessages($campaign);
+    [$first, , $gone_id] = $this->createCampaignMessages($campaign);
     // The page's promotion manager doesn't know the test promotion.
     $this->markCampaignSent($campaign, time() - 20 * static::DAY);
+    $campaign_path = '/admin/content/lettermint/campaigns/' . $campaign->id();
     $path = 'admin/content/lettermint/campaigns/' . $campaign->id() . '/stats';
 
     $this->drupalLogin($this->createAwkwardUser(['view lettermint stats']));
+    $this->drupalGet('admin/content/lettermint/campaigns');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->linkByHrefExists($campaign_path . '/stats');
+    $this->assertSession()->linkByHrefNotExists($campaign_path . '/edit');
+    $this->assertSession()->linkByHrefNotExists($campaign_path . '/delete');
+    $this->assertSession()->linkByHrefNotExists($campaign_path . '/cancel');
+
     $this->drupalGet($path);
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->pageTextContains('based on 2 tracked messages');
@@ -306,10 +315,14 @@ class CampaignStatsTest extends ExistingSiteBase {
 
     $snapshot = $this->campaignStats->forCampaign($campaign);
     $campaign->close(time(), $snapshot)->save();
+    $this->assertStringNotContainsString((string) $first->label(), serialize($campaign->getStats()));
     $this->drupalGet($path);
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->pageTextContains('The numbers are final');
     $this->assertSession()->pageTextNotContains('until the campaign is closed');
+    $this->assertSession()->pageTextContains((string) $first->label());
+    // A target that is gone falls back to its type and ID.
+    $this->assertSession()->pageTextContains('user:' . $gone_id);
 
     $this->drupalLogin($this->createAwkwardUser([
       'edit lettermint campaigns',

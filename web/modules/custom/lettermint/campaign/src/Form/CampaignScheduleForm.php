@@ -2,17 +2,47 @@
 
 namespace Drupal\lettermint_campaign\Form;
 
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Datetime\DrupalDateTime;
 use Drupal\Core\Entity\ContentEntityConfirmFormBase;
+use Drupal\Core\Entity\EntityRepositoryInterface;
+use Drupal\Core\Entity\EntityTypeBundleInfoInterface;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Lock\LockAcquiringException;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
+use Drupal\lettermint_campaign\Service\CampaignSender;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Schedules a draft campaign for a time in the future.
+ *
+ * The sender schedules a fresh copy under the campaign's lock: a confirm
+ * form skips entity validation, and the form's copy may be stale.
  */
 class CampaignScheduleForm extends ContentEntityConfirmFormBase {
+
+  public function __construct(
+    protected CampaignSender $campaignSender,
+    EntityRepositoryInterface $entity_repository,
+    EntityTypeBundleInfoInterface $entity_type_bundle_info,
+    TimeInterface $time,
+  ) {
+    parent::__construct($entity_repository, $entity_type_bundle_info, $time);
+  }
+
+  /**
+   * Creates the form.
+   */
+  public static function create(ContainerInterface $container): static {
+    return new static(
+      $container->get('lettermint_campaign.sender'),
+      $container->get('entity.repository'),
+      $container->get('entity_type.bundle.info'),
+      $container->get('datetime.time'),
+    );
+  }
 
   /**
    * Builds the confirmation with the time to send.
@@ -100,11 +130,36 @@ class CampaignScheduleForm extends ContentEntityConfirmFormBase {
       return;
     }
 
-    $campaign->schedule($scheduled_at->getTimestamp())->save();
+    $form_state->setRedirectUrl($this->getCancelUrl());
+
+    try {
+      $scheduled = $this->campaignSender
+        ->schedule($campaign, $scheduled_at->getTimestamp());
+    }
+    catch (\LogicException) {
+      $this->messenger()
+        ->addError($this->t('%label can no longer be scheduled.', [
+          '%label' => $campaign->label(),
+        ]));
+      return;
+    }
+    catch (LockAcquiringException) {
+      $this->messenger()
+        ->addError($this->t('%label is busy. Try again in a minute.', [
+          '%label' => $campaign->label(),
+        ]));
+      return;
+    }
+
+    if (!$scheduled) {
+      $this->messenger()->addError($this->t('%label no longer exists.', [
+        '%label' => $campaign->label(),
+      ]));
+      return;
+    }
     $this->messenger()->addStatus($this->t('Scheduled %label.', [
       '%label' => $campaign->label(),
     ]));
-    $form_state->setRedirectUrl($this->getCancelUrl());
   }
 
 }

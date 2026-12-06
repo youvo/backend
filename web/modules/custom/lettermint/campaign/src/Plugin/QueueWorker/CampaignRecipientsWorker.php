@@ -32,8 +32,9 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Creation is resumable (invariant B): right before each insert, a user who
  * already has a non-test message with the campaign's key gets no second one.
  * Such a message that is still queued and was never attempted is enqueued
- * again, in case an earlier run saved it but stopped before enqueueing. A
- * lock per chunk keeps two runners from passing the check at the same time.
+ * again, in case an earlier run saved it but stopped before enqueueing; when
+ * its user is no longer a recipient, it is canceled instead. A lock per
+ * chunk keeps two runners from passing the check at the same time.
  *
  * A recipient whose message can't be created fails the whole item, which is
  * retried; that blocks its chunk until the cause is fixed, instead of
@@ -154,7 +155,9 @@ class CampaignRecipientsWorker extends QueueWorkerBase implements ContainerFacto
    * Skips users who are no longer subscribed to the topic, blocked, deleted
    * and address-less users, and users who have their message already. The
    * audience is a snapshot from the start, and a chunk can run hours later:
-   * consent is checked again right before the messages are created.
+   * consent is checked again right before the messages are created. A
+   * skipped user's unsent message from an earlier run is canceled, so the
+   * campaign doesn't wait for it.
    *
    * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
    *   The campaign.
@@ -174,12 +177,15 @@ class CampaignRecipientsWorker extends QueueWorkerBase implements ContainerFacto
     $subscribed = $this->subscribedUids($topic, $uids);
 
     $message_ids = [];
+    $skipped_uids = [];
     foreach ($uids as $uid) {
-      if (!isset($subscribed[$uid])) {
-        continue;
-      }
       $user = $users[$uid] ?? NULL;
-      if (!$user instanceof UserInterface || !$user->isActive() || (string) $user->getEmail() === '') {
+      $eligible = isset($subscribed[$uid])
+        && $user instanceof UserInterface
+        && $user->isActive()
+        && (string) $user->getEmail() !== '';
+      if (!$eligible) {
+        $skipped_uids[] = $uid;
         continue;
       }
 
@@ -215,7 +221,40 @@ class CampaignRecipientsWorker extends QueueWorkerBase implements ContainerFacto
       $message_ids[] = (int) $message->id();
     }
 
+    $this->cancelSkippedMessages($campaign, $skipped_uids);
     return $message_ids;
+  }
+
+  /**
+   * Cancels the unsent messages of the campaign of users who were skipped.
+   *
+   * Matched by key alone, which names the user: a deleted user's message no
+   * longer has one.
+   *
+   * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
+   *   The campaign.
+   * @param int[] $uids
+   *   The IDs of the skipped users.
+   */
+  protected function cancelSkippedMessages(CampaignInterface $campaign, array $uids): void {
+
+    if ($uids === []) {
+      return;
+    }
+
+    $keys = [];
+    foreach ($uids as $uid) {
+      $keys[] = 'campaign-' . $campaign->id() . '-' . $uid;
+    }
+    $message_ids = $this->entityTypeManager
+      ->getStorage('lettermint_message')
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('idempotency_key', $keys, 'IN')
+      ->condition('test', FALSE)
+      ->execute();
+    $this->campaignSender
+      ->cancelMessages(array_map('intval', array_values($message_ids)));
   }
 
   /**

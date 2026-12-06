@@ -28,6 +28,11 @@ use Drupal\lettermint_campaign\Entity\TopicInterface;
  * The operation "subscribe" is added by this module. A site uses it to decide
  * who may subscribe to a topic, for example only members of a group.
  *
+ * Access is checked when a user subscribes, not when a campaign is sent. A
+ * user who loses access stays subscribed and keeps receiving the topic's
+ * campaigns: the site unsubscribes them through the SubscriptionManager
+ * service when they lose access, for example when they leave the group.
+ *
  * @param \Drupal\lettermint_campaign\Entity\TopicInterface $topic
  *   The topic.
  * @param string $operation

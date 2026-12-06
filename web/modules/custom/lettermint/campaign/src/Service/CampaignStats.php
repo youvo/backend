@@ -19,6 +19,8 @@ use Drupal\lettermint_campaign\Plugin\CampaignPromotion\CampaignPromotionInterfa
  *
  * The numbers never say what one recipient did. They hold only scalars,
  * IDs and plain strings, so a closed campaign can store them as they are.
+ * Promoted entities are named by type and ID only: a snapshot is kept
+ * forever, and an entity's label can be a person's name.
  */
 class CampaignStats {
 
@@ -47,11 +49,10 @@ class CampaignStats {
    *   - counts: LettermintStats::counts() of the campaign's messages;
    *   - rates: StatsRates::fromCounts() of those;
    *   - targets: per promoted entity, keyed by "{type}:{id}" and ordered by
-   *     impressions, its type, ID and label (type and ID when it is gone),
-   *     the counts of LettermintStats::linkCounts(), the click rate per
-   *     click-tracked impression, and the outcomes as before and after, or
-   *     NULL when not available or when the entity or the plugin that
-   *     picked it is gone;
+   *     impressions, its type and ID (no label), the counts of
+   *     LettermintStats::linkCounts(), the click rate per click-tracked
+   *     impression, and the outcomes as before and after, or NULL when not
+   *     available or when the entity or the plugin that picked it is gone;
    *   - outcomes_from, outcomes_to: the outcome window, NULL before sending
    *     finished;
    *   - outcomes_available: whether the window has passed.
@@ -88,7 +89,6 @@ class CampaignStats {
       $targets[$key] = [
         'target_type' => $target_type,
         'target_id' => $target_id,
-        'label' => $entity === NULL ? (string) $key : (string) $entity->label(),
         ...$link_row,
         'click_rate' => $link_row['click_tracked_impressions'] > 0
           ? (float) $link_row['clicks'] / $link_row['click_tracked_impressions']

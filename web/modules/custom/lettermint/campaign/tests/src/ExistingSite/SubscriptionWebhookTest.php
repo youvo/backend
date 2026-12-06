@@ -315,6 +315,32 @@ class SubscriptionWebhookTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that an unsubscribe or complaint of a test message changes nothing.
+   *
+   * A test goes to the sender or a check recipient, so its address can belong
+   * to any user, and the link was clicked while checking the mail.
+   */
+  public function testTestMessagesIgnored(): void {
+
+    $user = $this->createAwkwardUser();
+    $subscription = $this->subscribe($user, $this->topicA);
+    $test_message = $this->createMessage($this->routeA, $user);
+    $test_message->set('test', TRUE)->save();
+    // After day 30 the user is found by the address alone.
+    $anonymized_test_message = $this->createMessage($this->routeA, NULL);
+    $anonymized_test_message->set('test', TRUE)->save();
+
+    foreach ([$test_message, $anonymized_test_message] as $message) {
+      $this->process('message.unsubscribed', $message->uuid(), (string) $user->getEmail());
+      $this->process('message.spam_complaint', $message->uuid(), (string) $user->getEmail());
+    }
+
+    $stored = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $stored->getStatus());
+    $this->assertNull($this->loadSubscription($user, $this->topicA2));
+  }
+
+  /**
    * Tests that a repeated unsubscribe keeps the first source and time.
    */
   public function testRepeatedUnsubscribeKeepsFirst(): void {

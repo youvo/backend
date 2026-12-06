@@ -3,8 +3,10 @@
 namespace Drupal\lettermint_campaign\Controller;
 
 use Drupal\Core\Cache\Cache;
+use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\lettermint_campaign\Service\CampaignStats;
@@ -16,7 +18,9 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Headline numbers as Gin cards, the clicks per promoted entity and, once
  * the outcome window has passed, the outcomes before and after sending.
  * The live page is cached for five minutes; a closed campaign's page shows
- * its snapshot and is cached until the campaign changes.
+ * its snapshot and is cached until the campaign or a promoted entity
+ * changes. The stats name promoted entities by type and ID; their labels
+ * are looked up here, so the snapshot keeps no names.
  */
 class CampaignStatsController implements ContainerInjectionInterface {
 
@@ -30,6 +34,7 @@ class CampaignStatsController implements ContainerInjectionInterface {
   public function __construct(
     protected CampaignStats $campaignStats,
     protected DateFormatterInterface $dateFormatter,
+    protected EntityTypeManagerInterface $entityTypeManager,
   ) {}
 
   /**
@@ -39,6 +44,7 @@ class CampaignStatsController implements ContainerInjectionInterface {
     return new static(
       $container->get('lettermint_campaign.stats'),
       $container->get('date.formatter'),
+      $container->get('entity_type.manager'),
     );
   }
 
@@ -53,19 +59,62 @@ class CampaignStatsController implements ContainerInjectionInterface {
     $campaign = $lettermint_campaign;
     $stats = $this->campaignStats->forCampaign($campaign);
     $closed = $campaign->getStatus() === CampaignInterface::STATUS_CLOSED;
+    $cacheability = new CacheableMetadata();
+    $labels = $this->targetLabels($stats['targets'], $cacheability);
 
     $build['note'] = $this->note($campaign, $closed);
     $build['delivery'] = $this->deliveryCard($stats);
     $build['engagement'] = $this->engagementCard($stats);
-    $build['targets'] = $this->targetsCard($stats);
-    $build['outcomes'] = $this->outcomesCard($stats);
+    $build['targets'] = $this->targetsCard($stats, $labels);
+    $build['outcomes'] = $this->outcomesCard($stats, $labels);
     // The dates of the notes follow the user's time zone.
     $build['#cache'] = [
       'contexts' => ['timezone'],
       'tags' => $campaign->getCacheTags(),
       'max-age' => $closed ? Cache::PERMANENT : static::LIVE_MAX_AGE,
     ];
+    $cacheability->merge(CacheableMetadata::createFromRenderArray($build))
+      ->applyTo($build);
     return $build;
+  }
+
+  /* Labels. */
+
+  /**
+   * Gets the labels of the promoted entities, type and ID when one is gone.
+   *
+   * @param array<string, array<string, mixed>> $targets
+   *   The targets of the stats, keyed by "{type}:{id}".
+   * @param \Drupal\Core\Cache\CacheableMetadata $cacheability
+   *   Gets the cacheability of the entities that still exist.
+   *
+   * @return array<string, string>
+   *   The labels, keyed by "{type}:{id}".
+   */
+  protected function targetLabels(array $targets, CacheableMetadata $cacheability): array {
+
+    $ids_by_type = [];
+    foreach ($targets as $key => $target) {
+      $ids_by_type[$target['target_type']][$key] = $target['target_id'];
+    }
+
+    $labels = [];
+    foreach ($ids_by_type as $target_type => $ids) {
+      $entities = [];
+      if ($this->entityTypeManager->hasDefinition($target_type)) {
+        $entities = $this->entityTypeManager
+          ->getStorage($target_type)
+          ->loadMultiple($ids);
+      }
+      foreach ($ids as $key => $target_id) {
+        $entity = $entities[$target_id] ?? NULL;
+        if ($entity !== NULL) {
+          $cacheability->addCacheableDependency($entity);
+        }
+        $labels[$key] = $entity === NULL ? (string) $key : (string) $entity->label();
+      }
+    }
+    return $labels;
   }
 
   /* Cards. */
@@ -157,16 +206,18 @@ class CampaignStatsController implements ContainerInjectionInterface {
    *
    * @param array<string, mixed> $stats
    *   The stats of the campaign.
+   * @param array<string, string> $labels
+   *   The labels of the promoted entities, keyed by "{type}:{id}".
    *
    * @return array<string, mixed>
    *   The card.
    */
-  protected function targetsCard(array $stats): array {
+  protected function targetsCard(array $stats, array $labels): array {
 
     $rows = [];
-    foreach ($stats['targets'] as $target) {
+    foreach ($stats['targets'] as $key => $target) {
       $rows[] = [
-        $target['label'],
+        $labels[$key],
         $target['impressions'],
         $target['clicks'],
         $this->rate($target['click_rate']),
@@ -194,11 +245,13 @@ class CampaignStatsController implements ContainerInjectionInterface {
    *
    * @param array<string, mixed> $stats
    *   The stats of the campaign.
+   * @param array<string, string> $labels
+   *   The labels of the promoted entities, keyed by "{type}:{id}".
    *
    * @return array<string, mixed>
    *   The card.
    */
-  protected function outcomesCard(array $stats): array {
+  protected function outcomesCard(array $stats, array $labels): array {
 
     $card = $this->card($this->t('Outcomes'));
     if ($stats['outcomes_to'] === NULL) {
@@ -215,9 +268,9 @@ class CampaignStatsController implements ContainerInjectionInterface {
     }
 
     $rows = [];
-    foreach ($stats['targets'] as $target) {
+    foreach ($stats['targets'] as $key => $target) {
       $rows[] = [
-        $target['label'],
+        $labels[$key],
         $target['outcomes']['before'] ?? '–',
         $target['outcomes']['after'] ?? '–',
       ];

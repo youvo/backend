@@ -104,6 +104,8 @@ class CampaignSenderTest extends ExistingSiteBase {
     $uids = range($base, $base + 500);
     $this->useAudience($uids);
     $campaign = $this->createScheduledCampaign();
+    // A stale entry, whose done chunk would skip people of the new snapshot.
+    $this->setSendingEntry($campaign, ['chunks' => 1, 'done' => [0]]);
 
     $sender = $this->container->get(CampaignSender::class);
     $this->assertTrue($sender->start($campaign));
@@ -296,6 +298,86 @@ class CampaignSenderTest extends ExistingSiteBase {
     $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_message->getStatus());
     $this->assertSame([], $this->requeuedItems);
     $this->assertNull($this->sendingEntry($stale_campaign));
+  }
+
+  /**
+   * Tests that finishing a chunk cancels the messages of users who left.
+   *
+   * A user can unsubscribe between the worker's consent check and the
+   * enqueue; cancelForUnsubscribe() doesn't see a message saved after it.
+   */
+  public function testChunkCancelsMessagesOfUsersWhoLeft(): void {
+
+    $subscriber = $this->createSubscriber();
+    $left = $this->createAwkwardUser();
+    $this->createSubscriptionRow($left, $this->topic, SubscriptionInterface::STATUS_UNSUBSCRIBED);
+    $campaign = $this->createSendingCampaign(1);
+    $kept_message = $this->createCampaignMessage($campaign, ['user' => $subscriber->id()]);
+    $left_message = $this->createCampaignMessage($campaign, ['user' => $left->id()]);
+
+    $this->container
+      ->get(CampaignSender::class)
+      ->completeChunk($campaign, 0, [(int) $kept_message->id(), (int) $left_message->id()]);
+
+    $this->assertCount(1, $this->requeuedItems);
+    $this->assertSame([(int) $kept_message->id()], $this->requeuedItems[0]['messages']);
+    $stored_left = $this->reloadMessage($left_message);
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_left->getStatus());
+    $stored_kept = $this->reloadMessage($kept_message);
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_kept->getStatus());
+    $this->assertSame(['chunks' => 1, 'done' => [0]], $this->sendingEntry($campaign));
+  }
+
+  /**
+   * Tests that a resumed chunk cancels the unsent messages of skipped users.
+   *
+   * An earlier run saved their messages but stopped before enqueueing; since
+   * then one user unsubscribed, one was blocked and one deleted, which took
+   * the user off their message. Settle would otherwise wait for their queued
+   * messages forever.
+   */
+  public function testResumedChunkCancelsMessagesOfSkippedUsers(): void {
+
+    $left = $this->createSubscriber();
+    $blocked = $this->createSubscriber();
+    $campaign = $this->createSendingCampaign(1);
+    $key_prefix = 'campaign-' . $campaign->id() . '-';
+    $left_message = $this->createCampaignMessage($campaign, [
+      'user' => $left->id(),
+      'idempotency_key' => $key_prefix . $left->id(),
+    ]);
+    $blocked_message = $this->createCampaignMessage($campaign, [
+      'user' => $blocked->id(),
+      'idempotency_key' => $key_prefix . $blocked->id(),
+    ]);
+    $this->container
+      ->get(SubscriptionManager::class)
+      ->unsubscribe($left, $this->topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    // The unsubscribe would cancel a message tagged with the topic; this one
+    // was saved without the tag, so only the worker can catch it.
+    $left_status = $this->reloadMessage($left_message)->getStatus();
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $left_status);
+    $blocked->block()->save();
+    $deleted_uid = random_int(900000000, 990000000);
+    $deleted_message = $this->createCampaignMessage($campaign, [
+      'user' => NULL,
+      'idempotency_key' => $key_prefix . $deleted_uid,
+    ]);
+
+    $this->processRecipients($campaign, 0, [
+      (int) $left->id(),
+      (int) $blocked->id(),
+      $deleted_uid,
+    ]);
+
+    $this->assertSame([], $this->requeuedItems);
+    $stored_left = $this->reloadMessage($left_message);
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_left->getStatus());
+    $stored_blocked = $this->reloadMessage($blocked_message);
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_blocked->getStatus());
+    $stored_deleted = $this->reloadMessage($deleted_message);
+    $this->assertSame(LettermintMessageInterface::STATUS_CANCELED, $stored_deleted->getStatus());
+    $this->assertSame(['chunks' => 1, 'done' => [0]], $this->sendingEntry($campaign));
   }
 
   /**

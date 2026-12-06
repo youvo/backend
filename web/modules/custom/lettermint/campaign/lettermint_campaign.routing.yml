@@ -20,16 +20,16 @@ lettermint_campaign.preferences:
   options:
     no_cache: TRUE
 
-# Campaigns: the list for all campaign staff, the confirm forms of the
-# workflow, the test send form and the stats page. The route provider builds
-# the add, edit and delete forms.
+# Campaigns: the list for all campaign and stats staff, the confirm forms of
+# the workflow, the test send form and the stats page. The route provider
+# builds the add, edit and delete forms.
 entity.lettermint_campaign.collection:
   path: '/admin/content/lettermint/campaigns'
   defaults:
     _entity_list: 'lettermint_campaign'
     _title: 'Campaigns'
   requirements:
-    _permission: 'create lettermint campaigns+edit lettermint campaigns+delete lettermint campaigns+send lettermint campaigns'
+    _permission: 'create lettermint campaigns+edit lettermint campaigns+delete lettermint campaigns+send lettermint campaigns+view lettermint stats'
 
 entity.lettermint_campaign.schedule_form:
   path: '/admin/content/lettermint/campaigns/{lettermint_campaign}/schedule'
