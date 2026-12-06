@@ -33,7 +33,7 @@
 
   Drupal.behaviors.yvLightbox = {
     attach(context) {
-      once('yv-lightbox', '[data-lightbox-group]', context).forEach((group) => {
+      once('yv-lightbox', '[data-lightbox-group]', context).forEach(group => {
         const links = [...group.querySelectorAll('[data-lightbox]')];
         if (!links.length) {
           return;
@@ -50,7 +50,11 @@
         caption.setAttribute('aria-live', 'polite');
         figure.append(image, caption);
         const close = button('lightbox-close', Drupal.t('Close'), '×');
-        const previous = button('lightbox-previous', Drupal.t('Previous image'), '‹');
+        const previous = button(
+          'lightbox-previous',
+          Drupal.t('Previous image'),
+          '‹'
+        );
         const next = button('lightbox-next', Drupal.t('Next image'), '›');
         dialog.append(figure, close);
         if (links.length > 1) {
@@ -59,7 +63,7 @@
         document.body.append(dialog);
 
         let index = 0;
-        const show = (i) => {
+        const show = i => {
           index = (i + links.length) % links.length;
           image.src = links[index].dataset.lightbox;
           caption.textContent = links[index].dataset.lightboxCaption || '';
@@ -71,8 +75,14 @@
           if (hint) {
             hint.textContent = ` ${Drupal.t('(opens a preview)')}`;
           }
-          link.addEventListener('click', (event) => {
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+          link.addEventListener('click', event => {
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            ) {
               return;
             }
             event.preventDefault();
@@ -83,7 +93,7 @@
         close.addEventListener('click', () => dialog.close());
         previous.addEventListener('click', () => show(index - 1));
         next.addEventListener('click', () => show(index + 1));
-        dialog.addEventListener('keydown', (event) => {
+        dialog.addEventListener('keydown', event => {
           if (event.key === 'ArrowLeft') {
             show(index - 1);
           }
@@ -92,7 +102,7 @@
           }
         });
         // A click on the backdrop lands on the dialog itself.
-        dialog.addEventListener('click', (event) => {
+        dialog.addEventListener('click', event => {
           if (event.target === dialog) {
             dialog.close();
           }

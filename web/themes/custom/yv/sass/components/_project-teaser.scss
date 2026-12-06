@@ -80,15 +80,51 @@
 // and the dark mode texts lifted toward white, for at least 4.5:1 contrast.
 $project-teaser-orange-text: color.mix($color-orange-dark, #000, 70%);
 $project-teaser-badge-colors: (
-  "draft": ($color-red, $color-red-dark, $color-red-light),
-  "pending": ($color-red, $color-red-dark, $color-red-light),
-  "open": ($color-turquoise, color.mix($color-turquoise-dark, #000, 70%), $color-turquoise-light),
-  "ongoing": ($color-orange, $project-teaser-orange-text, $color-orange-light),
-  "completed": ($color-blue, $color-blue-dark, $color-blue-light),
-  "declined": ($color-black-light, $color-black, $color-grey),
-  "managed": ($color-blue, $color-blue-dark, $color-blue-light),
-  "participant": ($color-blue, $color-blue-dark, $color-blue-light),
-  "applied": ($color-orange, $project-teaser-orange-text, $color-orange-light),
+  "draft": (
+    $color-red,
+    $color-red-dark,
+    $color-red-light,
+  ),
+  "pending": (
+    $color-red,
+    $color-red-dark,
+    $color-red-light,
+  ),
+  "open": (
+    $color-turquoise,
+    color.mix($color-turquoise-dark, #000, 70%),
+    $color-turquoise-light,
+  ),
+  "ongoing": (
+    $color-orange,
+    $project-teaser-orange-text,
+    $color-orange-light,
+  ),
+  "completed": (
+    $color-blue,
+    $color-blue-dark,
+    $color-blue-light,
+  ),
+  "declined": (
+    $color-black-light,
+    $color-black,
+    $color-grey,
+  ),
+  "managed": (
+    $color-blue,
+    $color-blue-dark,
+    $color-blue-light,
+  ),
+  "participant": (
+    $color-blue,
+    $color-blue-dark,
+    $color-blue-light,
+  ),
+  "applied": (
+    $color-orange,
+    $project-teaser-orange-text,
+    $color-orange-light,
+  ),
 );
 
 @each $name, $colors in $project-teaser-badge-colors {

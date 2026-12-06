@@ -14,17 +14,17 @@
     "format": "yarn format:css && yarn format:js"
   },
   "devDependencies": {
-    "autoprefixer": "^10.6.1",
-    "postcss": "^8.5.29",
-    "postcss-loader": "^8.2.1",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.34",
+    "postcss-loader": "^8.2.2",
     "postcss-url": "^10.1.4",
-    "prettier": "^3.9.10",
-    "stylelint": "^17.16.0",
-    "stylelint-config-standard": "^40.0.0",
-    "vite": "^8.3.4",
+    "prettier": "^3.10.2",
+    "stylelint": "^18.2.0",
+    "stylelint-config-standard": "^41.1.0",
+    "vite": "^8.4.1",
     "vite-plugin-static-copy": "^4.1.1"
   },
   "resolutions": {
-    "postcss-url/minimatch": "^11.0.4"
+    "postcss-url/minimatch": "^11.0.10"
   }
 }

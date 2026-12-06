@@ -6,7 +6,7 @@
  * variant adds twinkling sparkles around the bird.
  */
 
-((Drupal) => {
+(Drupal => {
   // Sam's head, neck and body as one closed outline, taken from sam.svg.
   const body =
     'M121.8,64.4 L121.5,64.1 C121.4,64 109.9,52.1 102,39.6 C101.3,38.5 100.8,37.4 100.4,36.2 C99.2,32.7 97.9,26.9 99.7,22.9 C100,22.2 100.8,20.6 103.4,19 C105.2,24.7 110.6,28.8 116.9,28.8 C124.7,28.8 131.1,22.4 131.1,14.6 C131.1,6.8 124.7,0.4 116.9,0.4 L116.5,0.4 C109.1,-0.2 103.6,1.6 103.6,1.6 C103.6,1.6 103.6,1.6 103.6,1.7 C92.4,4.8 87.9,11.6 85.2,16.3 C77.6,29.4 87.3,46.1 87.3,46.1 C95.8,60.2 108.4,73.4 109.9,75.1 C121.6,88.5 121.5,100.9 120.4,107 C113.7,97.8 88.6,68.3 51.2,82.4 C43.6,84.5 36.9,88.3 31.6,93.3 C31.5,93.4 31.3,93.5 31.2,93.6 L31.3,93.6 C24.5,100.2 20.1,108.7 19.4,118.1 C11.4,123.7 -5.3,139.6 2.4,170.3 C2.5,170.8 3.3,170.9 3.5,170.3 C4.9,165 10.7,152.4 34.4,150.5 C39.6,154.7 46,157.8 53,159.6 L52.8,160.1 C51.6,162.7 52.9,165.8 55.5,167 C58.1,168.2 61.2,166.9 62.4,164.3 L63.8,161.1 L65.7,161.1 L67.1,161.1 L67.1,166.1 C67.1,169 69.4,171.3 72.3,171.3 C75.2,171.3 77.5,169 77.5,166.1 L77.5,159.8 C87.9,157.4 96.9,151.9 103.1,144.5 C113.7,143.2 127.6,135.9 134.4,116.5 C136,112.2 143.2,88.7 121.8,64.4 Z';
@@ -31,8 +31,8 @@
   ];
   const runners = ['tail', 'trail', 'head', 'spark']
     .map(
-      (name) =>
-        `<path class="yv-throbber-run yv-throbber-run-${name}" d="${body}" pathLength="100"/>`,
+      name =>
+        `<path class="yv-throbber-run yv-throbber-run-${name}" d="${body}" pathLength="100"/>`
     )
     .join('');
 
@@ -44,17 +44,18 @@
    * @return {string}
    *   The SVG throbber markup.
    */
-  const flamingo = (variant) => {
+  const flamingo = variant => {
     const extras =
       variant === 'fullscreen'
         ? sparkles
             .map(
               ([x, y]) =>
-                `<g transform="translate(${x} ${y})"><polygon class="yv-throbber-sparkle" points="${sparkle}"/></g>`,
+                `<g transform="translate(${x} ${y})"><polygon class="yv-throbber-sparkle" points="${sparkle}"/></g>`
             )
             .join('')
         : '';
-    const viewBox = variant === 'fullscreen' ? '-36 -26 210 400' : '-12 -12 162 384';
+    const viewBox =
+      variant === 'fullscreen' ? '-36 -26 210 400' : '-12 -12 162 384';
 
     // The halo sits behind the outline, so Sam stays readable over content.
     return `<span class="yv-throbber yv-throbber-${variant}" aria-hidden="true"><svg viewBox="${viewBox}" focusable="false"><ellipse class="yv-throbber-ground" cx="67.8" cy="346.3" rx="61" ry="13.4"/><g class="yv-throbber-halo"><path d="${body}"/><path d="${beak}"/><path class="yv-throbber-halo-legs" d="${legs}"/></g><path class="yv-throbber-track yv-throbber-legs" d="${legs}"/><circle class="yv-throbber-knee" cx="71.5" cy="234.7"/><circle class="yv-throbber-knee" cx="40.3" cy="237"/><path class="yv-throbber-zap" d="${zap}" pathLength="100"/><path class="yv-throbber-track" d="${body}"/><path class="yv-throbber-beak" d="${beak}"/><path class="yv-throbber-beak-tip" d="${beakTip}"/>${runners}<circle class="yv-throbber-eye" cx="120.8" cy="14" r="5"/>${extras}</svg></span>`;
@@ -77,7 +78,7 @@
    * @return {string}
    *   The HTML markup for the throbber.
    */
-  Drupal.theme.ajaxProgressThrobber = (message) => {
+  Drupal.theme.ajaxProgressThrobber = message => {
     // Build markup without adding extra white space since it affects rendering.
     const messageMarkup =
       typeof message === 'string'

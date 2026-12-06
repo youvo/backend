@@ -20,10 +20,30 @@ $throbber-start: 79;
 // The dashes stay opaque and taper by width: translucent orange over the blue
 // outline turns mauve.
 $throbber-runners: (
-  tail: (length: 34, delay: 0.05s, color: $color-orange-light, width: 0.75),
-  trail: (length: 18, delay: 0.025s, color: $color-orange, width: 1),
-  head: (length: 8, delay: 0s, color: $color-orange, width: 1.4),
-  spark: (length: 3, delay: 0s, color: $color-white, width: 0.5),
+  tail: (
+    length: 34,
+    delay: 0.05s,
+    color: $color-orange-light,
+    width: 0.75,
+  ),
+  trail: (
+    length: 18,
+    delay: 0.025s,
+    color: $color-orange,
+    width: 1,
+  ),
+  head: (
+    length: 8,
+    delay: 0s,
+    color: $color-orange,
+    width: 1.4,
+  ),
+  spark: (
+    length: 3,
+    delay: 0s,
+    color: $color-white,
+    width: 0.5,
+  ),
 );
 
 .yv-throbber {
