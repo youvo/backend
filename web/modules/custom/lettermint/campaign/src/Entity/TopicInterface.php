@@ -61,4 +61,11 @@ interface TopicInterface extends ConfigEntityInterface {
    */
   public function getWeight(): int;
 
+  /**
+   * Checks whether any user has a subscription row for the topic.
+   *
+   * Rows of every status count: they are the proof of consent.
+   */
+  public function hasSubscriptions(): bool;
+
 }

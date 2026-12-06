@@ -4,12 +4,13 @@ namespace Drupal\lettermint_campaign\Entity;
 
 use Drupal\Core\Config\Entity\ConfigEntityBase;
 use Drupal\Core\Entity\Attribute\ConfigEntityType;
-use Drupal\Core\Entity\EntityDeleteForm;
+use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\Routing\AdminHtmlRouteProvider;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Entity\LettermintRouteInterface;
+use Drupal\lettermint_campaign\Form\TopicDeleteForm;
 use Drupal\lettermint_campaign\Form\TopicForm;
 use Drupal\lettermint_campaign\TopicAccessControlHandler;
 use Drupal\lettermint_campaign\TopicListBuilder;
@@ -38,7 +39,7 @@ use Symfony\Component\Mime\Address;
     'form' => [
       'add' => TopicForm::class,
       'edit' => TopicForm::class,
-      'delete' => EntityDeleteForm::class,
+      'delete' => TopicDeleteForm::class,
     ],
     'access' => TopicAccessControlHandler::class,
     'route_provider' => [
@@ -182,6 +183,21 @@ class Topic extends ConfigEntityBase implements TopicInterface {
   }
 
   /**
+   * Checks whether any user has a subscription row for the topic.
+   */
+  public function hasSubscriptions(): bool {
+    $count = \Drupal::entityTypeManager()
+      ->getStorage('lettermint_subscription')
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('topic', $this->id())
+      ->range(0, 1)
+      ->count()
+      ->execute();
+    return $count > 0;
+  }
+
+  /**
    * Checks the ID and the route, and versions the consent text.
    */
   public function preSave(EntityStorageInterface $storage): void {
@@ -197,6 +213,24 @@ class Topic extends ConfigEntityBase implements TopicInterface {
     if (!$this->isNew() && $original && $original->getConsentText() !== $this->consent_text) {
       $this->consent_version = $original->getConsentVersion() + 1;
     }
+  }
+
+  /**
+   * Refuses to delete a topic that still has subscriptions.
+   *
+   * The rows stay as proof of consent. Deleting the topic's route deletes
+   * the topic as a dependent, so that is refused as well.
+   *
+   * @throws \Drupal\Core\Entity\EntityStorageException
+   *   When a topic has subscriptions.
+   */
+  public static function preDelete(EntityStorageInterface $storage, array $entities): void {
+    foreach ($entities as $topic) {
+      if ($topic instanceof TopicInterface && $topic->hasSubscriptions()) {
+        throw new EntityStorageException(sprintf('The topic "%s" has subscriptions and can\'t be deleted.', $topic->id()));
+      }
+    }
+    parent::preDelete($storage, $entities);
   }
 
   /**

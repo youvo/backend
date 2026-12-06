@@ -2,8 +2,11 @@
 
 namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 
+use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint_campaign\Entity\Subscription;
+use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -61,11 +64,32 @@ class TopicTest extends ExistingSiteBase {
    * {@inheritdoc}
    */
   protected function tearDown(): void {
+
+    // A topic with subscriptions can't be deleted, so the rows go first.
+    $topic_ids = [];
     foreach ($this->topics as $topic) {
-      $topic->delete();
+      $topic_ids[] = $topic->id();
     }
-    $this->broadcastRoute->delete();
+    if ($topic_ids !== []) {
+      $storage = $this->container
+        ->get('entity_type.manager')
+        ->getStorage('lettermint_subscription');
+      $ids = $storage->getQuery()
+        ->accessCheck(FALSE)
+        ->condition('topic', $topic_ids, 'IN')
+        ->execute();
+      $storage->delete($storage->loadMultiple($ids));
+    }
+    foreach ($this->topics as $topic) {
+      if (Topic::load($topic->id()) !== NULL) {
+        $topic->delete();
+      }
+    }
+    if (LettermintRoute::load($this->broadcastRoute->id()) !== NULL) {
+      $this->broadcastRoute->delete();
+    }
     $this->transactionalRoute->delete();
+
     parent::tearDown();
   }
 
@@ -138,6 +162,110 @@ class TopicTest extends ExistingSiteBase {
     $this->assertFalse($topic->access('delete', $user));
     $this->assertTrue($topic->access('update', $admin));
     $this->assertTrue($topic->access('delete', $admin));
+  }
+
+  /**
+   * Tests that a topic with subscriptions can't be deleted.
+   *
+   * The rows stay as proof of consent, also an unsubscribed one.
+   */
+  public function testTopicWithSubscriptionsNotDeleted(): void {
+
+    $topic = $this->createTopic();
+    $this->createUnsubscribedRow($topic);
+    $this->assertTrue($topic->hasSubscriptions());
+
+    try {
+      $topic->delete();
+      $this->fail('The topic was deleted.');
+    }
+    catch (EntityStorageException) {
+      $this->addToAssertionCount(1);
+    }
+    $this->assertNotNull(Topic::load($topic->id()));
+
+    // The delete form explains it and has no delete button.
+    // A site's form alter may still add attributes to the missing button.
+    $form = $this->deleteForm($topic);
+    $this->assertNotSame('submit', $form['actions']['submit']['#type'] ?? NULL);
+    $html = (string) $this->container
+      ->get('renderer')
+      ->renderInIsolation($form);
+    $this->assertStringContainsString('can not be deleted', $html);
+  }
+
+  /**
+   * Tests that a topic without subscriptions can be deleted.
+   */
+  public function testTopicWithoutSubscriptionsDeleted(): void {
+
+    $topic = $this->createTopic();
+    $this->assertFalse($topic->hasSubscriptions());
+    $form = $this->deleteForm($topic);
+    $this->assertSame('submit', $form['actions']['submit']['#type'] ?? NULL);
+
+    $topic->delete();
+    $this->assertNull(Topic::load($topic->id()));
+  }
+
+  /**
+   * Tests that deleting a route never removes a topic with subscriptions.
+   *
+   * Core deletes the topics of a route as its dependents, so the topic's
+   * refusal stops the route's deletion.
+   */
+  public function testRouteOfTopicWithSubscriptionsNotDeleted(): void {
+
+    $topic = $this->createTopic();
+    $this->createUnsubscribedRow($topic);
+
+    try {
+      $this->broadcastRoute->delete();
+      $this->fail('The route was deleted.');
+    }
+    catch (EntityStorageException) {
+      $this->addToAssertionCount(1);
+    }
+    $this->assertNotNull(LettermintRoute::load($this->broadcastRoute->id()));
+    $this->assertNotNull(Topic::load($topic->id()));
+  }
+
+  /**
+   * Creates an unsubscribed row of a new user for a topic.
+   */
+  protected function createUnsubscribedRow(TopicInterface $topic): SubscriptionInterface {
+    $subscription = Subscription::create([
+      'user' => $this->createUser()->id(),
+      'topic' => $topic->id(),
+    ]);
+    $subscription->setStatus(SubscriptionInterface::STATUS_UNSUBSCRIBED)
+      ->setUnsubscribedAt(time())
+      ->setSource(SubscriptionInterface::SOURCE_STAFF)
+      ->markSavedByManager()
+      ->save();
+    $this->markEntityForCleanup($subscription);
+    return $subscription;
+  }
+
+  /**
+   * Builds the delete form of a topic as a topic administrator.
+   *
+   * @return array<string, mixed>
+   *   The form.
+   */
+  protected function deleteForm(TopicInterface $topic): array {
+
+    $admin = $this->createUser(['administer lettermint topics']);
+    $account_switcher = $this->container->get('account_switcher');
+    $account_switcher->switchTo($admin);
+    try {
+      return $this->container
+        ->get('entity.form_builder')
+        ->getForm($topic, 'delete');
+    }
+    finally {
+      $account_switcher->switchBack();
+    }
   }
 
   /**

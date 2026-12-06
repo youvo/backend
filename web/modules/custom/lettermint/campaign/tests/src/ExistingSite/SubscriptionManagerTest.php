@@ -16,7 +16,6 @@ use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Exception\SubscriptionRefusedException;
-use Drupal\lettermint_campaign\Hook\SubscriptionHousekeepingHooks;
 use Drupal\lettermint_campaign\Service\ConsentTokens;
 use Drupal\lettermint_campaign\Service\SubscriptionManager;
 use Drupal\Tests\youvo\Traits\MailInterceptTrait;
@@ -87,7 +86,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   protected string $remoteRouteId;
 
   /**
-   * The state of the housekeeping jobs before the test.
+   * The state the test changes, as it was before the test.
    *
    * @var array<string, mixed>
    */
@@ -128,14 +127,8 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->manager = $this->container
       ->get('lettermint_campaign.subscription_manager');
     $state = $this->container->get('state');
-    $state_keys = [
-      SubscriptionHousekeepingHooks::REMIND_STATE,
-      SubscriptionHousekeepingHooks::DELETE_STATE,
-      LettermintSync::ROUTE_IDS_STATE,
-    ];
-    foreach ($state_keys as $key) {
-      $this->stateBefore[$key] = $state->get($key);
-    }
+    $key = LettermintSync::ROUTE_IDS_STATE;
+    $this->stateBefore[$key] = $state->get($key);
 
     // The sync maps the route's slug to its Lettermint ID.
     $this->remoteRouteId = $this->container->get('uuid')->generate();
@@ -166,6 +159,19 @@ class SubscriptionManagerTest extends ExistingSiteBase {
         ->execute();
       $storage->delete($storage->loadMultiple($ids));
     }
+
+    // A topic with subscriptions can't be deleted, so the rows go first.
+    $topic_ids = [$this->doubleOptInTopic->id(), $this->directTopic->id()];
+    $subscription_storage = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription');
+    $subscription_ids = $subscription_storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('topic', $topic_ids, 'IN')
+      ->execute();
+    $subscriptions = $subscription_storage->loadMultiple($subscription_ids);
+    $subscription_storage->delete($subscriptions);
+
     $this->doubleOptInTopic->delete();
     $this->directTopic->delete();
     $this->broadcastRoute->delete();
@@ -383,6 +389,28 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a blocked user's confirm link is refused.
+   */
+  public function testConfirmLinkOfBlockedUserRefused(): void {
+
+    $user = $this->createAwkwardUser();
+    $topic = $this->doubleOptInTopic;
+    $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $token = $this->confirmToken($mails[0]['html']);
+
+    $user->block()->save();
+    foreach ([$this->confirmPage($token), $this->confirmPage($token, 'POST')] as $response) {
+      $content = (string) $response->getContent();
+      $this->assertSame(200, $response->getStatusCode());
+      $this->assertStringContainsString('This link is no longer valid.', $content);
+      $this->assertStringNotContainsString('Confirm subscription', $content);
+    }
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+  }
+
+  /**
    * Tests that a failed confirmation mail keeps the pending row.
    */
   public function testMailFailureKeepsPendingRow(): void {
@@ -430,13 +458,12 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   /**
    * Tests that other suppressions don't hold up a direct subscribe.
    *
-   * Hard bounces, spam complaints and unsubscribes from other routes need no
-   * confirmation, and nothing of them is lifted.
+   * Hard bounces, and unsubscribes and spam complaints on other routes need
+   * no confirmation, and nothing of them is lifted.
    */
   public function testOtherSuppressionsKeepDirectSubscribe(): void {
 
     $direct_topic = $this->directTopic;
-    $route_id = $this->remoteRouteId;
     $this->useTeamToken('lm_team_test');
     $this->useResponses([]);
 
@@ -444,7 +471,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $hard_bounce_id = $this->storeSuppression($user, 'team', NULL, 'hard_bounce');
     $other_route = $this->container->get('uuid')->generate();
     $other_route_id = $this->storeSuppression($user, 'route', $other_route, 'unsubscribe');
-    $complaint_id = $this->storeSuppression($user, 'route', $route_id, 'spam_complaint');
+    $complaint_id = $this->storeSuppression($user, 'route', $other_route, 'spam_complaint');
 
     $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
@@ -487,21 +514,28 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $doi_topic = $this->doubleOptInTopic;
 
     $user = $this->createAwkwardUser();
-    $subscription = $this->subscribe($user, $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->createThroughApi($user, $doi_topic);
+    $subscription = $this->loadSubscription($user, $doi_topic);
+    $this->assertNotNull($subscription);
+    $this->assertCount(1, $this->mailsTo($user));
 
-    // Sending "subscribed" for a pending row keeps it pending and sends the
-    // mail again.
+    // Sending "subscribed" for a pending row changes nothing and sends no
+    // mail again, however often.
     $this->backdate($subscription, 60);
     $subscribed_at = $this->reload($subscription)->getSubscribedAt();
     $this->interceptedMails = [];
-    $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_SUBSCRIBED);
-    $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+    foreach ([1, 2] as $attempt) {
+      $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_SUBSCRIBED);
+      $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+      $document = Json::decode((string) $response->getContent());
+      $this->assertSame(SubscriptionInterface::STATUS_PENDING, $document['data']['status'], (string) $attempt);
+    }
     $stored = $this->reload($subscription);
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $stored->getStatus());
     $this->assertNull($stored->getConfirmedAt());
-    $this->assertGreaterThan($subscribed_at, $stored->getSubscribedAt());
+    $this->assertSame($subscribed_at, $stored->getSubscribedAt());
     $this->assertSame(SubscriptionInterface::SOURCE_API, $stored->getSource());
-    $this->assertCount(1, $this->mailsTo($user));
+    $this->assertSame([], $this->mailsTo($user));
 
     // "pending" is set only by the manager.
     $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_PENDING);
@@ -758,44 +792,91 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that after a spam complaint only staff subscribe the user again.
+   * Tests that a complaint suppression refuses a self-subscribe.
+   *
+   * The user's current address has a complaint suppression on the topic's
+   * route. Only staff may subscribe the user, and only while the address
+   * stays the same.
    */
-  public function testSpamComplaintRefusesSelfResubscribe(): void {
+  public function testSpamComplaintRefusesSelfSubscribe(): void {
 
     $manager = $this->manager;
     $direct_topic = $this->directTopic;
+    $route_id = $this->remoteRouteId;
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([]);
 
     $user = $this->createAwkwardUser();
     $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
-    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_SPAM_COMPLAINT);
-
-    $refused = FALSE;
-    try {
-      $manager->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
-    }
-    catch (SubscriptionRefusedException) {
-      $refused = TRUE;
-    }
-    $this->assertTrue($refused);
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->storeSuppression($user, 'route', $route_id, 'spam_complaint');
+    $this->assertRefused($user, $direct_topic);
+    $this->assertFalse($manager->canSubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_API));
 
     // Through JSON:API it is a validation error, not a server error.
     $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_SUBSCRIBED);
     $this->assertSame(422, $response->getStatusCode(), (string) $response->getContent());
     $stored = $this->reload($subscription);
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $stored->getStatus());
-    $this->assertSame(SubscriptionInterface::SOURCE_SPAM_COMPLAINT, $stored->getSource());
+    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $stored->getSource());
 
-    // Staff may, through the manager and through JSON:API.
+    // Staff may, through JSON:API and through the manager.
     $staff = $this->createAwkwardUser(['administer lettermint subscriptions']);
     $response = $this->patchStatus($subscription, $staff, SubscriptionInterface::STATUS_SUBSCRIBED);
     $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
     $stored = $this->reload($subscription);
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $stored->getStatus());
     $this->assertSame(SubscriptionInterface::SOURCE_STAFF, $stored->getSource());
-
-    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_SPAM_COMPLAINT);
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_STAFF);
     $manager->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_STAFF);
     $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+
+    // After the user leaves again, they are still refused.
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->assertRefused($user, $direct_topic);
+    $this->assertSame([], $this->history);
+
+    // An address without a complaint suppression may subscribe.
+    $changed_email = "Changed+O'Neil" . $this->randomMachineName(8) . '@Example.com';
+    $user->setEmail($changed_email)->save();
+    $manager->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+  }
+
+  /**
+   * Tests that the source "spam_complaint" alone refuses nothing.
+   *
+   * Without a complaint suppression in the mirror, the row's source is only
+   * a record.
+   */
+  public function testSpamComplaintSourceAloneAllowsSubscribe(): void {
+
+    $manager = $this->manager;
+    $direct_topic = $this->directTopic;
+    $user = $this->createAwkwardUser();
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_SPAM_COMPLAINT);
+    $source = $this->reload($subscription)->getSource();
+    $this->assertSame(SubscriptionInterface::SOURCE_SPAM_COMPLAINT, $source);
+
+    $manager->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+  }
+
+  /**
+   * Tests that a complaint without the route's Lettermint ID refuses nothing.
+   *
+   * Lettermint still suppresses the sends to the address.
+   */
+  public function testSpamComplaintWithUnmappedRoute(): void {
+
+    $direct_topic = $this->directTopic;
+    $user = $this->createAwkwardUser();
+    $this->storeSuppression($user, 'route', $this->remoteRouteId, 'spam_complaint');
+    $this->container->get('state')->set(LettermintSync::ROUTE_IDS_STATE, []);
+
+    $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertTrue($this->manager->isSubscribed($user, $direct_topic));
   }
 
   /**
@@ -812,7 +893,11 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests the reminder after 3 days and the deletion after 30 days.
+   * Tests the reminder after 3 days and the end after 30 days.
+   *
+   * The jobs run at a time ten years ago, and the rows of the test are
+   * backdated relative to it, so that no real row of the site qualifies.
+   * SubscriptionHousekeepingHooksTest covers the cron schedule.
    */
   public function testHousekeeping(): void {
 
@@ -820,57 +905,87 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $doi_topic = $this->doubleOptInTopic;
     $direct_topic = $this->directTopic;
 
-    $now = $this->container->get('datetime.time')->getRequestTime();
+    $request_time = $this->container
+      ->get('datetime.time')
+      ->getRequestTime();
+    $now = $request_time - 10 * 365 * 86400;
+    $names = ['remind', 'blocked', 'fresh', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'];
     $users = [];
-    foreach (['remind', 'fresh', 'expire', 'subscribed', 'unsubscribed'] as $name) {
+    foreach ($names as $name) {
       $users[$name] = $this->createAwkwardUser();
     }
     $remind = $this->subscribe($users['remind'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $blocked = $this->subscribe($users['blocked'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
     $fresh = $this->subscribe($users['fresh'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
     $expire = $this->subscribe($users['expire'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
     $subscribed = $this->subscribe($users['subscribed'], $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
     $unsubscribed = $this->subscribe($users['unsubscribed'], $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
     $manager->unsubscribe($users['unsubscribed'], $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $users['blocked']->block()->save();
+
+    // A subscribe again after an unsubscribe that was never confirmed.
+    $resubscribed = $this->subscribe($users['resubscribed'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->confirm($resubscribed);
+    $manager->unsubscribe($users['resubscribed'], $doi_topic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
+    $this->subscribe($users['resubscribed'], $doi_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $before = $this->reload($resubscribed);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $before->getStatus());
+    $this->assertNotNull($before->getUnsubscribedAt());
 
     $this->backdate($remind, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->backdate($blocked, SubscriptionManager::REMIND_AFTER + 60, $now);
     $this->backdate($fresh, SubscriptionManager::REMIND_AFTER - 3600, $now);
     $this->backdate($expire, SubscriptionManager::DELETE_AFTER + 60, $now, $now - 86400);
+    $this->backdate($resubscribed, SubscriptionManager::DELETE_AFTER + 60, $now, $now - 86400);
     $this->backdate($subscribed, SubscriptionManager::DELETE_AFTER + 60, $now);
     $this->backdate($unsubscribed, SubscriptionManager::DELETE_AFTER + 60, $now);
     $this->interceptedMails = [];
 
-    $hooks = $this->container
-      ->get('class_resolver')
-      ->getInstanceFromDefinition(SubscriptionHousekeepingHooks::class);
-    $state = $this->container->get('state');
-    $state->delete(SubscriptionHousekeepingHooks::REMIND_STATE);
-    $hooks->cronRemindPending();
-
+    $this->assertSame(1, $manager->remindPending($now));
     $mails = $this->mailsTo($users['remind']);
     $this->assertCount(1, $mails);
     $this->assertSame('lettermint_campaign.subscription.reminder', $mails[0]['tag']);
     $this->assertStringContainsString('Reminder', $mails[0]['subject']);
     $this->assertNotNull($this->confirmToken($mails[0]['html']));
-    foreach (['fresh', 'expire', 'subscribed', 'unsubscribed'] as $name) {
+    foreach (['blocked', 'fresh', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'] as $name) {
       $this->assertSame([], $this->mailsTo($users[$name]), $name);
     }
     $this->assertSame($now, $this->reload($remind)->getRemindedAt());
+    $this->assertNull($this->reload($blocked)->getRemindedAt());
     $this->assertNull($this->reload($fresh)->getRemindedAt());
-    $this->assertSame($now, $state->get(SubscriptionHousekeepingHooks::REMIND_STATE));
 
     // One reminder only, also when the job runs again.
-    $state->delete(SubscriptionHousekeepingHooks::REMIND_STATE);
     $this->interceptedMails = [];
-    $hooks->cronRemindPending();
+    $this->assertSame(0, $manager->remindPending($now));
     $this->assertSame([], $this->mailsTo($users['remind']));
 
-    $state->delete(SubscriptionHousekeepingHooks::DELETE_STATE);
-    $hooks->cronDeletePending();
+    // A first subscribe is deleted; a subscribe again goes back to
+    // unsubscribed and keeps the earlier unsubscribe time. The source stays
+    // the one of the subscribe again, which replaced the earlier one.
+    $this->assertSame(2, $manager->deletePending($now));
     $this->assertNull(Subscription::load($expire->id()));
+    $after = $this->reload($resubscribed);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $after->getStatus());
+    $this->assertSame($before->getUnsubscribedAt(), $after->getUnsubscribedAt());
+    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $after->getSource());
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($remind));
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($fresh));
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscribed));
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $this->statusOf($unsubscribed));
+  }
+
+  /**
+   * Asserts that the manager refuses a self-subscribe of the user.
+   */
+  protected function assertRefused(UserInterface $user, TopicInterface $topic): void {
+    try {
+      $this->manager
+        ->subscribe($user, $topic, SubscriptionInterface::SOURCE_PREFERENCES);
+      $this->fail('The subscribe was not refused.');
+    }
+    catch (SubscriptionRefusedException) {
+      $this->assertFalse($this->manager->isSubscribed($user, $topic));
+    }
   }
 
   /**

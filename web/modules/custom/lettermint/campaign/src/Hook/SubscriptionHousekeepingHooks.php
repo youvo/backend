@@ -8,7 +8,7 @@ use Drupal\Core\State\StateInterface;
 use Drupal\lettermint_campaign\Service\SubscriptionManager;
 
 /**
- * Hook implementations that remind and remove unconfirmed subscriptions.
+ * Hook implementations that remind and end unconfirmed subscriptions.
  */
 class SubscriptionHousekeepingHooks {
 
@@ -65,8 +65,9 @@ class SubscriptionHousekeepingHooks {
   /**
    * Implements hook_cron().
    *
-   * Deletes subscriptions still pending after 30 days, once a day. A run
-   * that hit the limit leaves the timestamp, so the next cron run goes on.
+   * Ends subscriptions still pending after 30 days, once a day; see
+   * SubscriptionManager::deletePending(). A run that hit the limit leaves
+   * the timestamp, so the next cron run goes on.
    */
   #[Hook('cron')]
   public function cronDeletePending(): void {

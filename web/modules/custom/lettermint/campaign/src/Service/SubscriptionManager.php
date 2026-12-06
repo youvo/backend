@@ -79,11 +79,11 @@ class SubscriptionManager {
 
     $uid = (int) $account->id();
     $subscription = Subscription::loadByUserAndTopic($uid, (string) $topic->id());
-    if (!$this->canSubscribe($account, $topic, $source, $subscription)) {
-      throw new SubscriptionRefusedException(sprintf('User %d may not subscribe to the topic "%s".', $uid, $topic->id()));
-    }
     if ($subscription?->isSubscribed()) {
       return $subscription;
+    }
+    if (!$this->canSubscribe($account, $topic, $source)) {
+      throw new SubscriptionRefusedException(sprintf('User %d may not subscribe to the topic "%s".', $uid, $topic->id()));
     }
 
     $subscription ??= Subscription::create([
@@ -125,9 +125,10 @@ class SubscriptionManager {
    * changes, so the first source stays.
    *
    * A spam complaint is the exception: it always leaves an unsubscribed row
-   * with the source "spam_complaint", so that the user can't subscribe again
-   * themselves (see canSubscribe()). Without a row it creates one; on an
-   * unsubscribed row it replaces the source and keeps the first time.
+   * with the source "spam_complaint", as a record of the complaint. Without
+   * a row it creates one; on an unsubscribed row it replaces the source and
+   * keeps the first time. The record doesn't refuse a later subscribe; the
+   * complaint suppression at Lettermint does (see canSubscribe()).
    */
   public function unsubscribe(AccountInterface $account, TopicInterface $topic, string $source): void {
 
@@ -178,6 +179,8 @@ class SubscriptionManager {
   /**
    * Reminds the pending subscriptions once to confirm, after 3 days.
    *
+   * Blocked users get no reminder.
+   *
    * @return int
    *   The number of reminded subscriptions.
    */
@@ -189,6 +192,7 @@ class SubscriptionManager {
       ->condition('status', SubscriptionInterface::STATUS_PENDING)
       ->notExists('reminded_at')
       ->condition('subscribed_at', $now - static::REMIND_AFTER, '<=')
+      ->condition('user.entity:user.status', 1)
       ->range(0, static::HOUSEKEEPING_LIMIT)
       ->execute();
 
@@ -205,10 +209,14 @@ class SubscriptionManager {
   }
 
   /**
-   * Deletes the subscriptions still pending after 30 days.
+   * Ends the subscriptions still pending after 30 days.
+   *
+   * A first subscribe that was never confirmed is deleted. A subscribe again
+   * after an unsubscribe goes back to unsubscribed and keeps the time of the
+   * earlier unsubscribe, so the row stays as proof of it.
    *
    * @return int
-   *   The number of deleted subscriptions.
+   *   The number of deleted or unsubscribed subscriptions.
    */
   public function deletePending(int $now): int {
 
@@ -220,7 +228,20 @@ class SubscriptionManager {
       ->range(0, static::HOUSEKEEPING_LIMIT)
       ->execute();
 
-    $storage->delete($storage->loadMultiple($ids));
+    $never_confirmed = [];
+    foreach ($storage->loadMultiple($ids) as $subscription) {
+      if (!$subscription instanceof SubscriptionInterface) {
+        continue;
+      }
+      if ($subscription->getUnsubscribedAt() === NULL) {
+        $never_confirmed[] = $subscription;
+        continue;
+      }
+      $subscription->setStatus(SubscriptionInterface::STATUS_UNSUBSCRIBED)
+        ->markSavedByManager()
+        ->save();
+    }
+    $storage->delete($never_confirmed);
     return count($ids);
   }
 
@@ -231,8 +252,9 @@ class SubscriptionManager {
    * save, this makes "subscribed" a subscribe (pending with double opt-in or
    * an unsubscribe suppression) and "unsubscribed" an unsubscribe, with
    * their consent fields, so a row that needs a confirmation becomes active
-   * only through confirm(). The subscription status constraint refuses the
-   * other writes first, so that JSON:API answers them with a 422.
+   * only through confirm(). "subscribed" on a pending row keeps it pending
+   * as it is. The subscription status constraint refuses the other writes
+   * first, so that JSON:API answers them with a 422.
    *
    * @internal
    *   Only the presave hook calls this.
@@ -250,6 +272,16 @@ class SubscriptionManager {
     if ($original instanceof SubscriptionInterface && $original->getStatus() === $status) {
       return;
     }
+
+    // "subscribed" on a pending row changes nothing and sends no mail again.
+    // Only subscribe() and the reminder resend the confirmation.
+    $was_pending = $original instanceof SubscriptionInterface
+      && $original->getStatus() === SubscriptionInterface::STATUS_PENDING;
+    if ($was_pending && $status === SubscriptionInterface::STATUS_SUBSCRIBED) {
+      $subscription->setStatus(SubscriptionInterface::STATUS_PENDING);
+      return;
+    }
+
     $topic = $subscription->getTopic();
     $account = $subscription->get('user')->entity;
     if (!$topic instanceof TopicInterface || !$account instanceof UserInterface) {
@@ -263,7 +295,7 @@ class SubscriptionManager {
     if ($status !== SubscriptionInterface::STATUS_SUBSCRIBED && $status !== '') {
       throw new SubscriptionRefusedException(sprintf('Only the subscription manager sets the status "%s".', $status));
     }
-    if (!$this->canSubscribe($account, $topic, $source, $original)) {
+    if (!$this->canSubscribe($account, $topic, $source)) {
       throw new SubscriptionRefusedException(sprintf('User %d may not subscribe to the topic "%s".', $account->id(), $topic->id()));
     }
     $this->prepareSubscribe($subscription, $topic, $account, $source);
@@ -299,7 +331,9 @@ class SubscriptionManager {
    * Checks whether a user may subscribe to a topic.
    *
    * The topic's "subscribe" access decides first. After a spam complaint
-   * only staff may subscribe the user again: Lettermint lifts a complaint
+   * only staff may subscribe the user again: while the user's current
+   * address has a complaint suppression on the topic's route, a subscribe
+   * from any other source is refused. Lettermint lifts a complaint
    * suppression only after a review by its support.
    *
    * @param \Drupal\Core\Session\AccountInterface $account
@@ -308,15 +342,20 @@ class SubscriptionManager {
    *   The topic.
    * @param string $source
    *   The way of the change, one of the SOURCE_* constants.
-   * @param \Drupal\lettermint_campaign\Entity\SubscriptionInterface|null $subscription
-   *   The stored subscription of the user to the topic, if any.
    */
-  public function canSubscribe(AccountInterface $account, TopicInterface $topic, string $source, ?SubscriptionInterface $subscription = NULL): bool {
+  public function canSubscribe(AccountInterface $account, TopicInterface $topic, string $source): bool {
+
     if (!$topic->access('subscribe', $account)) {
       return FALSE;
     }
-    return $subscription?->getSource() !== SubscriptionInterface::SOURCE_SPAM_COMPLAINT
-      || $source === SubscriptionInterface::SOURCE_STAFF;
+    if ($source === SubscriptionInterface::SOURCE_STAFF) {
+      return TRUE;
+    }
+
+    // Without the route's Lettermint ID no complaint matches, so the
+    // subscribe is allowed. Lettermint still suppresses the sends.
+    $complaints = $this->routeSuppressions($topic, $account, 'spam_complaint');
+    return $complaints === [];
   }
 
   /**
@@ -345,7 +384,7 @@ class SubscriptionManager {
       ->setSource($source);
 
     $needs_confirmation = $topic->needsDoubleOptIn()
-      || $this->unsubscribeSuppressions($topic, $account) !== [];
+      || $this->routeSuppressions($topic, $account, 'unsubscribe') !== [];
     if ($needs_confirmation) {
       $subscription->setStatus(SubscriptionInterface::STATUS_PENDING)
         ->setConfirmedAt(NULL)
@@ -395,7 +434,7 @@ class SubscriptionManager {
    *
    * Only confirm() calls this, once the address has proven itself. Hard
    * bounces, spam complaints and other routes stay; see
-   * unsubscribeSuppressions(). Without a team token, or when Lettermint
+   * routeSuppressions(). Without a team token, or when Lettermint
    * refuses, the subscription stays active and the suppression stays at
    * Lettermint.
    */
@@ -406,7 +445,7 @@ class SubscriptionManager {
     if (!$topic instanceof TopicInterface || !$account instanceof UserInterface) {
       return;
     }
-    $suppressions = $this->unsubscribeSuppressions($topic, $account);
+    $suppressions = $this->routeSuppressions($topic, $account, 'unsubscribe');
     if ($suppressions === []) {
       return;
     }
@@ -437,46 +476,50 @@ class SubscriptionManager {
   /* Suppression lookup. */
 
   /**
-   * Finds the unsubscribe suppressions of the user on the topic's route.
+   * Finds the suppressions of the user on the topic's route, by reason.
    *
    * Looks up the user's current address in the suppression mirror and keeps
-   * only route-scoped "unsubscribe" suppressions on the topic's route.
-   * Suppressions name the route by its Lettermint ID, which "drush
-   * lettermint:sync" maps from the slug.
+   * only route-scoped suppressions with the reason, such as "unsubscribe" or
+   * "spam_complaint", on the topic's route. Suppressions name the route by
+   * its Lettermint ID, which "drush lettermint:sync" maps from the slug.
    *
    * @return \Drupal\lettermint\Entity\LettermintSuppressionInterface[]
    *   The matching suppressions, or an empty list.
    */
-  protected function unsubscribeSuppressions(TopicInterface $topic, AccountInterface $account): array {
+  protected function routeSuppressions(TopicInterface $topic, AccountInterface $account, string $reason): array {
 
-    $unsubscribes = [];
+    $with_reason = [];
     $email = (string) $account->getEmail();
     foreach ($this->suppressionMirror->forEmail($email) as $suppression) {
-      $is_unsubscribe = $suppression->getType() === 'email'
+      $is_match = $suppression->getType() === 'email'
         && $suppression->getScope() === 'route'
-        && $suppression->getReason() === 'unsubscribe';
-      if ($is_unsubscribe) {
-        $unsubscribes[] = $suppression;
+        && $suppression->getReason() === $reason;
+      if ($is_match) {
+        $with_reason[] = $suppression;
       }
     }
-    if ($unsubscribes === []) {
+    if ($with_reason === []) {
       return [];
     }
 
-    // Without the route's Lettermint ID nothing matches, so the subscribe
-    // needs no confirmation. That is accepted: no suppression is lifted
-    // either, and Lettermint keeps suppressing the route for the address.
+    // Without the route's Lettermint ID nothing matches. For an unsubscribe
+    // that is accepted: the subscribe needs no confirmation, no suppression
+    // is lifted either, and Lettermint keeps suppressing the route for the
+    // address. A complaint is not logged: the preferences form checks it on
+    // every view.
     $route_id = $this->lettermintSync->getRouteId($topic->getRouteId());
     if ($route_id === NULL) {
-      $this->logger
-        ->warning('An unsubscribe suppression of user @user on the route of the topic @topic may stay at Lettermint: the Lettermint ID of the route is unknown until "drush lettermint:sync" has run.', [
-          '@user' => $account->id(),
-          '@topic' => $topic->id(),
-        ]);
+      if ($reason === 'unsubscribe') {
+        $this->logger
+          ->warning('An unsubscribe suppression of user @user on the route of the topic @topic may stay at Lettermint: the Lettermint ID of the route is unknown until "drush lettermint:sync" has run.', [
+            '@user' => $account->id(),
+            '@topic' => $topic->id(),
+          ]);
+      }
       return [];
     }
     $suppressions = [];
-    foreach ($unsubscribes as $suppression) {
+    foreach ($with_reason as $suppression) {
       if ($suppression->getRouteId() === $route_id) {
         $suppressions[] = $suppression;
       }

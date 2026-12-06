@@ -14,4 +14,3 @@ configuration:
     content:
       value: '<p>{% if reminder %}You have not confirmed your subscription to {{ topic }} yet.{% else %}Thank you for subscribing to {{ topic }}.{% endif %} Please confirm it with this link:</p><p><a href="{{ confirm_url }}">Confirm the subscription</a></p><p>The link is valid for 7 days. If you did not subscribe, ignore this mail.</p>'
       format: email_html
-

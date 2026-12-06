@@ -17,7 +17,7 @@ use Drupal\Core\Session\AccountInterface;
 class TopicAccessControlHandler extends EntityAccessControlHandler {
 
   /**
-   * {@inheritdoc}
+   * Checks access to view, subscribe to, update or delete a topic.
    */
   protected function checkAccess(EntityInterface $entity, $operation, AccountInterface $account): AccessResultInterface {
     if ($operation === 'view' || $operation === 'subscribe') {
@@ -31,7 +31,7 @@ class TopicAccessControlHandler extends EntityAccessControlHandler {
   }
 
   /**
-   * {@inheritdoc}
+   * Checks access to create a topic.
    */
   protected function checkCreateAccess(AccountInterface $account, array $context, $entity_bundle = NULL): AccessResultInterface {
     return AccessResult::allowedIfHasPermission($account, 'administer lettermint topics');

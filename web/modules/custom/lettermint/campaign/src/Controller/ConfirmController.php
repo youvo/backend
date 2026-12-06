@@ -20,8 +20,8 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * A valid link for a pending subscription shows a button that confirms it;
  * opening the link alone changes nothing, because mail scanners open links.
  * A link from an earlier pending round, for another address than the user's
- * current one, an invalid, expired or used link shows a plain message. The
- * page is public, starts no session and never fails.
+ * current one, for a blocked user, an invalid, expired or used link shows a
+ * plain message. The page is public, starts no session and never fails.
  */
 class ConfirmController implements ContainerInjectionInterface {
 
@@ -91,6 +91,9 @@ class ConfirmController implements ContainerInjectionInterface {
     $topic = $subscription->getTopic();
     $account = $subscription->get('user')->entity;
     if (!$topic instanceof TopicInterface || !$account instanceof UserInterface) {
+      return $invalid;
+    }
+    if (!$account->isActive()) {
       return $invalid;
     }
 

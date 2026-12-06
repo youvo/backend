@@ -4,6 +4,7 @@ namespace Drupal\lettermint_campaign;
 
 use Drupal\Core\Config\Entity\ConfigEntityListBuilder;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\lettermint_campaign\Entity\TopicInterface;
 
 /**
  * Lists the topics.
@@ -11,7 +12,7 @@ use Drupal\Core\Entity\EntityInterface;
 class TopicListBuilder extends ConfigEntityListBuilder {
 
   /**
-   * {@inheritdoc}
+   * Builds the header of the topic table.
    */
   public function buildHeader(): array {
     $header['label'] = $this->t('Topic');
@@ -22,10 +23,14 @@ class TopicListBuilder extends ConfigEntityListBuilder {
   }
 
   /**
-   * {@inheritdoc}
+   * Builds the row of a topic.
    */
   public function buildRow(EntityInterface $entity): array {
-    /** @var \Drupal\lettermint_campaign\Entity\TopicInterface $entity */
+
+    if (!$entity instanceof TopicInterface) {
+      return parent::buildRow($entity);
+    }
+
     $row['label'] = $entity->label();
     $row['route'] = $entity->getRouteId();
     $row['double_opt_in'] = $entity->needsDoubleOptIn() ? $this->t('Yes') : $this->t('No');

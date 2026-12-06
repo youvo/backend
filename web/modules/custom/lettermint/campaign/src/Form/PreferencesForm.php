@@ -49,7 +49,7 @@ class PreferencesForm extends FormBase {
   }
 
   /**
-   * Builds one box per topic the user may subscribe to, and the buttons.
+   * Builds one box per offered topic, and the buttons.
    *
    * @param array<string, mixed> $form
    *   The form.
@@ -72,9 +72,15 @@ class PreferencesForm extends FormBase {
     $subscription_type = $this->entityTypeManager
       ->getDefinition('lettermint_subscription');
     $topic_type = $this->entityTypeManager->getDefinition('lettermint_topic');
+    $suppression_type = $this->entityTypeManager
+      ->getDefinition('lettermint_suppression');
+    // The offered topics also follow the suppressions of the user's current
+    // address; see SubscriptionManager::canSubscribe().
     $form['#cache']['tags'] = array_merge(
       $subscription_type->getListCacheTags(),
       $topic_type->getListCacheTags(),
+      $suppression_type->getListCacheTags(),
+      ['user:' . $account->id()],
     );
 
     foreach ($form_state->get('results') ?? [] as $delta => $result) {
@@ -198,10 +204,11 @@ class PreferencesForm extends FormBase {
   /* Topics. */
 
   /**
-   * Gets the topics the user may subscribe to, with the user's status.
+   * Gets the topics the user may subscribe to or is on, with the status.
    *
-   * Topics refused after a spam complaint are left out; see
-   * SubscriptionManager::canSubscribe().
+   * A topic the user may not subscribe to, such as after a spam complaint
+   * (see SubscriptionManager::canSubscribe()), is offered only while the
+   * user is subscribed to it or pending, so that they can leave it.
    *
    * @return array<string, array{topic: \Drupal\lettermint_campaign\Entity\TopicInterface, status: string}>
    *   The topics by ID, sorted by weight and label, each with the status of
@@ -220,15 +227,18 @@ class PreferencesForm extends FormBase {
         continue;
       }
       $subscription = Subscription::loadByUserAndTopic($uid, (string) $topic_id);
+      $status = $subscription?->getStatus() ?? '';
+      if ($status === SubscriptionInterface::STATUS_UNSUBSCRIBED) {
+        $status = '';
+      }
       $can_subscribe = $this->subscriptionManager
-        ->canSubscribe($account, $topic, $source, $subscription);
-      if (!$can_subscribe) {
+        ->canSubscribe($account, $topic, $source);
+      if ($status === '' && !$can_subscribe) {
         continue;
       }
-      $status = $subscription?->getStatus() ?? '';
       $offered[$topic_id] = [
         'topic' => $topic,
-        'status' => $status === SubscriptionInterface::STATUS_UNSUBSCRIBED ? '' : $status,
+        'status' => $status,
       ];
     }
     uasort($offered, static fn (array $a, array $b) => Topic::sort($a['topic'], $b['topic']));

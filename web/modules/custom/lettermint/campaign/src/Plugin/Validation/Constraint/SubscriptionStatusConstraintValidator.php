@@ -20,7 +20,8 @@ use Symfony\Component\Validator\ConstraintValidator;
  * beforehand what the manager would refuse, so that JSON:API answers with a
  * 422 instead of failing in the save: a write without an existing user or
  * topic, a status other than "subscribed" or "unsubscribed", and a
- * subscribe the topic's access or a spam complaint forbids.
+ * subscribe that SubscriptionManager::canSubscribe() refuses. "subscribed"
+ * on a pending row is left alone, as the manager keeps it pending.
  */
 class SubscriptionStatusConstraintValidator extends ConstraintValidator implements ContainerInjectionInterface {
 
@@ -53,7 +54,8 @@ class SubscriptionStatusConstraintValidator extends ConstraintValidator implemen
       return;
     }
 
-    // Only a changed status is routed.
+    // Only a changed status is routed, and "subscribed" on a pending row
+    // keeps it pending.
     $original = NULL;
     if (!$value->isNew()) {
       $original = $this->entityTypeManager
@@ -62,6 +64,11 @@ class SubscriptionStatusConstraintValidator extends ConstraintValidator implemen
     }
     $status = $value->getStatus();
     if ($original instanceof SubscriptionInterface && $original->getStatus() === $status) {
+      return;
+    }
+    $was_pending = $original instanceof SubscriptionInterface
+      && $original->getStatus() === SubscriptionInterface::STATUS_PENDING;
+    if ($was_pending && $status === SubscriptionInterface::STATUS_SUBSCRIBED) {
       return;
     }
 
@@ -89,9 +96,8 @@ class SubscriptionStatusConstraintValidator extends ConstraintValidator implemen
     $source = $is_staff
       ? SubscriptionInterface::SOURCE_STAFF
       : SubscriptionInterface::SOURCE_API;
-    $stored = $original instanceof SubscriptionInterface ? $original : NULL;
     $can_subscribe = $this->subscriptionManager
-      ->canSubscribe($account, $topic, $source, $stored);
+      ->canSubscribe($account, $topic, $source);
     if (!$can_subscribe) {
       $this->context
         ->buildViolation($constraint->refusedMessage, ['%topic' => $topic->label()])

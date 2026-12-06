@@ -93,6 +93,10 @@ class LettermintSync {
   /**
    * Lists how Lettermint differs from the config routes and the webhook config.
    *
+   * Also records the slug to Lettermint route ID map in State (see
+   * getRouteId()), also when the operator then declines to apply the
+   * changes.
+   *
    * @return list<array{action: string, target: string, details: string, payload?: array<string, mixed>}>
    *   The changes, empty when Lettermint is in sync. The target is the slug,
    *   the Lettermint route ID for update_route and the webhook ID for

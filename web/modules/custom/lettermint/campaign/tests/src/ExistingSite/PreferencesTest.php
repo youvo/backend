@@ -9,6 +9,7 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\Core\Site\Settings;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint\Service\LettermintSync;
 use Drupal\lettermint_campaign\Entity\Subscription;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
@@ -63,6 +64,25 @@ class PreferencesTest extends ExistingSiteBase {
   protected ConsentTokens $tokens;
 
   /**
+   * The Lettermint ID of the test route, as the sync maps it.
+   */
+  protected string $remoteRouteId;
+
+  /**
+   * The route ID map in State before the test.
+   *
+   * @var array<string, string>|null
+   */
+  protected ?array $routeIdsBefore;
+
+  /**
+   * The suppression IDs the test stored in the mirror.
+   *
+   * @var string[]
+   */
+  protected array $suppressionIds = [];
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -84,12 +104,51 @@ class PreferencesTest extends ExistingSiteBase {
       ->get('lettermint_campaign.subscription_manager');
     $this->tokens = $this->container
       ->get('lettermint_campaign.consent_tokens');
+
+    // The sync maps the route's slug to its Lettermint ID.
+    $state = $this->container->get('state');
+    $this->routeIdsBefore = $state->get(LettermintSync::ROUTE_IDS_STATE);
+    $this->remoteRouteId = $this->container->get('uuid')->generate();
+    $route_ids = $this->routeIdsBefore ?? [];
+    $route_ids[$this->broadcastRoute->id()] = $this->remoteRouteId;
+    $state->set(LettermintSync::ROUTE_IDS_STATE, $route_ids);
   }
 
   /**
    * {@inheritdoc}
    */
   protected function tearDown(): void {
+
+    $state = $this->container->get('state');
+    if ($this->routeIdsBefore === NULL) {
+      $state->delete(LettermintSync::ROUTE_IDS_STATE);
+    }
+    else {
+      $state->set(LettermintSync::ROUTE_IDS_STATE, $this->routeIdsBefore);
+    }
+    if ($this->suppressionIds !== []) {
+      $storage = $this->container
+        ->get('entity_type.manager')
+        ->getStorage('lettermint_suppression');
+      $ids = $storage->getQuery()
+        ->accessCheck(FALSE)
+        ->condition('suppression_id', $this->suppressionIds, 'IN')
+        ->execute();
+      $storage->delete($storage->loadMultiple($ids));
+    }
+
+    // A topic with subscriptions can't be deleted, so the rows go first.
+    $topic_ids = [$this->doubleOptInTopic->id(), $this->directTopic->id()];
+    $subscription_storage = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription');
+    $subscription_ids = $subscription_storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('topic', $topic_ids, 'IN')
+      ->execute();
+    $subscriptions = $subscription_storage->loadMultiple($subscription_ids);
+    $subscription_storage->delete($subscriptions);
+
     $this->doubleOptInTopic->delete();
     $this->directTopic->delete();
     $this->broadcastRoute->delete();
@@ -248,6 +307,9 @@ class PreferencesTest extends ExistingSiteBase {
 
   /**
    * Tests that a topic refused after a spam complaint is not offered.
+   *
+   * The user's address has a complaint suppression on the topics' route, so
+   * neither topic is offered.
    */
   public function testSpamComplaintTopicNotOffered(): void {
 
@@ -257,17 +319,51 @@ class PreferencesTest extends ExistingSiteBase {
     $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
     $this->manager
       ->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_SPAM_COMPLAINT);
+    $this->storeComplaintSuppression($user);
 
     $token = $this->tokens->preferences($user);
     $content = (string) $this->preferencesPage($token)->getContent();
-    $this->assertStringContainsString($doi_topic->label(), $content);
+    $this->assertStringContainsString('Unsubscribe from all', $content);
+    $this->assertStringNotContainsString($doi_topic->label(), $content);
     $this->assertStringNotContainsString($direct_topic->label(), $content);
 
     // A posted box for it changes nothing.
-    $this->preferencesPage($token, [$direct_topic]);
+    $this->preferencesPage($token, [$direct_topic, $doi_topic]);
+    $doi_topic_id = (string) $doi_topic->id();
+    $this->assertNull(Subscription::loadByUserAndTopic((int) $user->id(), $doi_topic_id));
     $subscription = $this->loadSubscription($user, $direct_topic);
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $subscription->getStatus());
     $this->assertSame(SubscriptionInterface::SOURCE_SPAM_COMPLAINT, $subscription->getSource());
+  }
+
+  /**
+   * Tests that a topic the user may not subscribe to can still be left.
+   *
+   * Staff subscribed the user again after a complaint. The page shows the
+   * topic while the user is on it, and refuses it once they left.
+   */
+  public function testSubscribedTopicNotOfferedCanBeLeft(): void {
+
+    $direct_topic = $this->directTopic;
+    $user = $this->createAwkwardUser();
+    $this->storeComplaintSuppression($user);
+    $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_STAFF);
+
+    $token = $this->tokens->preferences($user);
+    $content = (string) $this->preferencesPage($token)->getContent();
+    $this->assertTrue($this->isChecked($content, $direct_topic));
+
+    // Unchecking unsubscribes, and the topic is no longer offered.
+    $content = (string) $this->preferencesPage($token, [])->getContent();
+    $subscription = $this->loadSubscription($user, $direct_topic);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $subscription->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $subscription->getSource());
+    $this->assertStringNotContainsString($direct_topic->label(), $content);
+
+    // Checking it again is refused.
+    $this->preferencesPage($token, [$direct_topic]);
+    $subscription = $this->loadSubscription($user, $direct_topic);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $subscription->getStatus());
   }
 
   /**
@@ -400,6 +496,26 @@ class PreferencesTest extends ExistingSiteBase {
     $subscription = $this->manager->subscribe($user, $topic, $source);
     $this->markEntityForCleanup($subscription);
     return $subscription;
+  }
+
+  /**
+   * Stores a complaint suppression of the user's address on the test route.
+   */
+  protected function storeComplaintSuppression(UserInterface $user): void {
+    $suppression_id = 'sup-test-' . strtolower($this->randomMachineName(12));
+    $this->suppressionIds[] = $suppression_id;
+    $this->container
+      ->get('lettermint.suppression_mirror')
+      ->upsert([
+        'id' => $suppression_id,
+        'type' => 'email',
+        'value' => $user->getEmail(),
+        'scope' => 'route',
+        'route_id' => $this->remoteRouteId,
+        'applies_to' => 'broadcast',
+        'reason' => 'spam_complaint',
+        'created_at' => '2026-12-01T10:00:00Z',
+      ]);
   }
 
   /**

@@ -5,6 +5,7 @@ namespace Drupal\lettermint_campaign\Form;
 use Drupal\Core\Entity\EntityForm;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\lettermint\Entity\LettermintRouteInterface;
+use Drupal\lettermint_campaign\Entity\TopicInterface;
 
 /**
  * Provides the form to add and edit a topic.
@@ -12,12 +13,23 @@ use Drupal\lettermint\Entity\LettermintRouteInterface;
 class TopicForm extends EntityForm {
 
   /**
-   * {@inheritdoc}
+   * Builds the fields of the topic.
+   *
+   * @param array<string, mixed> $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   *
+   * @return array<string, mixed>
+   *   The form.
    */
   public function form(array $form, FormStateInterface $form_state): array {
+
     $form = parent::form($form, $form_state);
-    /** @var \Drupal\lettermint_campaign\Entity\TopicInterface $topic */
     $topic = $this->entity;
+    if (!$topic instanceof TopicInterface) {
+      return $form;
+    }
 
     $route_options = [];
     $routes = $this->entityTypeManager
@@ -99,7 +111,12 @@ class TopicForm extends EntityForm {
   }
 
   /**
-   * {@inheritdoc}
+   * Saves the topic and returns to the topic list.
+   *
+   * @param array<string, mixed> $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
    */
   public function save(array $form, FormStateInterface $form_state): int {
     $status = parent::save($form, $form_state);

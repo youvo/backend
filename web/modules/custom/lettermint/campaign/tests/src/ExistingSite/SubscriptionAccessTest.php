@@ -91,6 +91,19 @@ class SubscriptionAccessTest extends ExistingSiteBase {
    * {@inheritdoc}
    */
   protected function tearDown(): void {
+
+    // A topic with subscriptions can't be deleted, so the rows go first.
+    $topic_ids = [$this->topic->id()];
+    $subscription_storage = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription');
+    $subscription_ids = $subscription_storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('topic', $topic_ids, 'IN')
+      ->execute();
+    $subscriptions = $subscription_storage->loadMultiple($subscription_ids);
+    $subscription_storage->delete($subscriptions);
+
     $this->topic->delete();
     $this->broadcastRoute->delete();
     parent::tearDown();

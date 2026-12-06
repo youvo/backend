@@ -7,6 +7,7 @@ use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Entity\LettermintRouteInterface;
+use Drupal\lettermint\Service\LettermintSync;
 use Drupal\lettermint_campaign\Entity\Subscription;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
@@ -64,6 +65,25 @@ class SubscriptionWebhookTest extends ExistingSiteBase {
   protected SubscriptionManager $manager;
 
   /**
+   * The Lettermint ID of route A, as the sync maps it.
+   */
+  protected string $remoteRouteIdA;
+
+  /**
+   * The route ID map in State before the test.
+   *
+   * @var array<string, string>|null
+   */
+  protected ?array $routeIdsBefore;
+
+  /**
+   * The suppression IDs the test stored in the mirror.
+   *
+   * @var string[]
+   */
+  protected array $suppressionIds = [];
+
+  /**
    * Creates the routes and topics.
    */
   protected function setUp(): void {
@@ -81,12 +101,55 @@ class SubscriptionWebhookTest extends ExistingSiteBase {
 
     $this->manager = $this->container
       ->get('lettermint_campaign.subscription_manager');
+
+    // The sync maps the slug of route A to its Lettermint ID.
+    $state = $this->container->get('state');
+    $this->routeIdsBefore = $state->get(LettermintSync::ROUTE_IDS_STATE);
+    $this->remoteRouteIdA = $this->container->get('uuid')->generate();
+    $route_ids = $this->routeIdsBefore ?? [];
+    $route_ids[$this->routeA->id()] = $this->remoteRouteIdA;
+    $state->set(LettermintSync::ROUTE_IDS_STATE, $route_ids);
   }
 
   /**
-   * Deletes the topics and routes.
+   * Restores the state and deletes the suppressions, topics and routes.
    */
   protected function tearDown(): void {
+
+    $state = $this->container->get('state');
+    if ($this->routeIdsBefore === NULL) {
+      $state->delete(LettermintSync::ROUTE_IDS_STATE);
+    }
+    else {
+      $state->set(LettermintSync::ROUTE_IDS_STATE, $this->routeIdsBefore);
+    }
+    if ($this->suppressionIds !== []) {
+      $storage = $this->container
+        ->get('entity_type.manager')
+        ->getStorage('lettermint_suppression');
+      $ids = $storage->getQuery()
+        ->accessCheck(FALSE)
+        ->condition('suppression_id', $this->suppressionIds, 'IN')
+        ->execute();
+      $storage->delete($storage->loadMultiple($ids));
+    }
+
+    // A topic with subscriptions can't be deleted, so the rows go first.
+    $topic_ids = [
+      $this->topicA->id(),
+      $this->topicA2->id(),
+      $this->topicB->id(),
+    ];
+    $subscription_storage = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription');
+    $subscription_ids = $subscription_storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('topic', $topic_ids, 'IN')
+      ->execute();
+    $subscriptions = $subscription_storage->loadMultiple($subscription_ids);
+    $subscription_storage->delete($subscriptions);
+
     $this->topicA->delete();
     $this->topicA2->delete();
     $this->topicB->delete();
@@ -168,7 +231,8 @@ class SubscriptionWebhookTest extends ExistingSiteBase {
    * Tests that a spam complaint always leaves the source spam_complaint.
    *
    * Also on a row that was unsubscribed another way and where there was no
-   * row, so that the user can't subscribe again themselves.
+   * row, as a record of the complaint. The complaint suppression that
+   * Lettermint adds, not the record, refuses a later self-subscribe.
    */
   public function testSpamComplaint(): void {
 
@@ -211,6 +275,10 @@ class SubscriptionWebhookTest extends ExistingSiteBase {
     $this->assertInstanceOf(SubscriptionInterface::class, $created_a2);
     $this->assertSame(SubscriptionInterface::SOURCE_SPAM_COMPLAINT, $created_a2->getSource());
 
+    // Lettermint's suppression webhook mirrors the complaint suppression.
+    foreach ([$subscribed, $unsubscribed, $without_row] as $user) {
+      $this->storeComplaintSuppression($user);
+    }
     foreach ([$subscribed, $unsubscribed, $without_row] as $user) {
       $refused = FALSE;
       try {
@@ -365,6 +433,26 @@ class SubscriptionWebhookTest extends ExistingSiteBase {
     $this->assertInstanceOf(LettermintEventInterface::class, $event);
     $this->markEntityForCleanup($event);
     $this->container->get('lettermint.event_processor')->process($event);
+  }
+
+  /**
+   * Stores a complaint suppression of the user's address on route A.
+   */
+  protected function storeComplaintSuppression(UserInterface $user): void {
+    $suppression_id = 'sup-test-' . strtolower($this->randomMachineName(12));
+    $this->suppressionIds[] = $suppression_id;
+    $this->container
+      ->get('lettermint.suppression_mirror')
+      ->upsert([
+        'id' => $suppression_id,
+        'type' => 'email',
+        'value' => $user->getEmail(),
+        'scope' => 'route',
+        'route_id' => $this->remoteRouteIdA,
+        'applies_to' => 'broadcast',
+        'reason' => 'spam_complaint',
+        'created_at' => '2026-12-01T10:00:00Z',
+      ]);
   }
 
   /**
