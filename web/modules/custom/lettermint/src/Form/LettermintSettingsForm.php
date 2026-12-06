@@ -209,7 +209,7 @@ class LettermintSettingsForm extends ConfigFormBase {
       ],
       [
         '3',
-        $this->t('For the health check, the suppression sync and lifting an unsubscribe when someone subscribes again, open Manage team, then API tokens, and click Create API token. Turn on Webhooks: Read, Suppressions: Read and Write, and leave everything else off. Copy the token into <code>@team_token</code>.', [
+        $this->t('For the health check, the suppression sync and lifting an unsubscribe once someone confirms a new subscription, open Manage team, then API tokens, and click Create API token. Turn on Webhooks: Read, Suppressions: Read and Write, and leave everything else off. Copy the token into <code>@team_token</code>.', [
           '@team_token' => "\$settings['lettermint']['team_token']",
         ]),
       ],

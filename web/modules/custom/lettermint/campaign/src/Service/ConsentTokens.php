@@ -12,7 +12,9 @@ use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
  *
  * A token is "{id}.{expires}.{hmac}". The HMAC covers the purpose, the ID and
  * the expiry, so a token can't be changed or used for the other purpose. A
- * token carries an ID, never an address.
+ * confirmation token's HMAC also covers the lowercased address it was mailed
+ * to, so it is valid only while the user still has that address. A token
+ * carries an ID, never an address.
  */
 class ConsentTokens {
 
@@ -57,11 +59,30 @@ class ConsentTokens {
   }
 
   /**
-   * Signs the confirmation token of a subscription.
+   * Signs the confirmation token of a subscription for an address.
+   *
+   * @param \Drupal\lettermint_campaign\Entity\SubscriptionInterface $subscription
+   *   The pending subscription.
+   * @param string $email
+   *   The address the confirmation mail goes to.
    */
-  public function confirmation(SubscriptionInterface $subscription): string {
+  public function confirmation(SubscriptionInterface $subscription, string $email): string {
     $id = (int) $subscription->id();
-    return $this->sign(static::PURPOSE_CONFIRMATION, $id, static::CONFIRMATION_LIFETIME);
+    return $this->sign(static::PURPOSE_CONFIRMATION, $id, static::CONFIRMATION_LIFETIME, $email);
+  }
+
+  /**
+   * Gets the ID a token names, before it is verified.
+   *
+   * The confirm page needs it to load the subscription, whose user's address
+   * the token is then verified against.
+   *
+   * @return int|null
+   *   The ID, or NULL for a malformed token.
+   */
+  public function unverifiedId(string $token): ?int {
+    $parts = $this->parse($token);
+    return $parts === NULL ? NULL : (int) $parts[0];
   }
 
   /**
@@ -77,11 +98,17 @@ class ConsentTokens {
   /**
    * Gets the subscription ID of a valid confirmation token.
    *
+   * @param string $token
+   *   The token.
+   * @param string $email
+   *   The current address of the subscription's user; case doesn't matter.
+   *
    * @return int|null
-   *   The subscription ID, or NULL for a malformed, changed or expired token.
+   *   The subscription ID, or NULL for a malformed, changed or expired token,
+   *   or one signed for another address.
    */
-  public function verifyConfirmation(string $token): ?int {
-    return $this->verify(static::PURPOSE_CONFIRMATION, $token)['id'] ?? NULL;
+  public function verifyConfirmation(string $token, string $email): ?int {
+    return $this->verify(static::PURPOSE_CONFIRMATION, $token, $email)['id'] ?? NULL;
   }
 
   /**
@@ -90,11 +117,17 @@ class ConsentTokens {
    * A token signed before the subscription's current subscribe time belongs
    * to an earlier pending round and is refused by the confirm page.
    *
+   * @param string $token
+   *   The token.
+   * @param string $email
+   *   The current address of the subscription's user; case doesn't matter.
+   *
    * @return int|null
-   *   The time, or NULL for a malformed, changed or expired token.
+   *   The time, or NULL for a malformed, changed or expired token, or one
+   *   signed for another address.
    */
-  public function confirmationIssuedAt(string $token): ?int {
-    $verified = $this->verify(static::PURPOSE_CONFIRMATION, $token);
+  public function confirmationIssuedAt(string $token, string $email): ?int {
+    $verified = $this->verify(static::PURPOSE_CONFIRMATION, $token, $email);
     if ($verified === NULL) {
       return NULL;
     }
@@ -102,11 +135,11 @@ class ConsentTokens {
   }
 
   /**
-   * Signs a token for an ID and purpose.
+   * Signs a token for an ID and purpose, and for an address if given.
    */
-  protected function sign(string $purpose, int $id, int $lifetime): string {
+  protected function sign(string $purpose, int $id, int $lifetime, ?string $email = NULL): string {
     $expires = (string) ($this->time->getCurrentTime() + $lifetime);
-    return $id . '.' . $expires . '.' . $this->hmac($purpose, (string) $id, $expires);
+    return $id . '.' . $expires . '.' . $this->hmac($purpose, (string) $id, $expires, $email);
   }
 
   /**
@@ -118,18 +151,15 @@ class ConsentTokens {
    * @return array{id: int, expires: int}|null
    *   The ID and the expiry, or NULL for an invalid token.
    */
-  protected function verify(string $purpose, string $token): ?array {
+  protected function verify(string $purpose, string $token, ?string $email = NULL): ?array {
 
-    $parts = explode('.', $token);
-    if (count($parts) !== 3) {
+    $parts = $this->parse($token);
+    if ($parts === NULL) {
       return NULL;
     }
     [$id, $expires, $hmac] = $parts;
-    if (!ctype_digit($id) || !ctype_digit($expires) || (int) $id === 0) {
-      return NULL;
-    }
 
-    if (!hash_equals($this->hmac($purpose, $id, $expires), $hmac)) {
+    if (!hash_equals($this->hmac($purpose, $id, $expires, $email), $hmac)) {
       return NULL;
     }
     if ((int) $expires < $this->time->getCurrentTime()) {
@@ -139,10 +169,34 @@ class ConsentTokens {
   }
 
   /**
-   * Computes the HMAC of a purpose, an ID and an expiry.
+   * Splits a well-formed token into its ID, expiry and HMAC.
+   *
+   * @return array{0: string, 1: string, 2: string}|null
+   *   The parts as given, or NULL for a malformed token.
    */
-  protected function hmac(string $purpose, string $id, string $expires): string {
-    return hash_hmac('sha256', "$purpose:$id:$expires", $this->salt);
+  protected function parse(string $token): ?array {
+    $parts = explode('.', $token);
+    if (count($parts) !== 3) {
+      return NULL;
+    }
+    [$id, $expires, $hmac] = $parts;
+    if (!ctype_digit($id) || !ctype_digit($expires) || (int) $id === 0) {
+      return NULL;
+    }
+    return [$id, $expires, $hmac];
+  }
+
+  /**
+   * Computes the HMAC of a purpose, an ID, an expiry and maybe an address.
+   *
+   * The address is lowercased, so its case doesn't matter.
+   */
+  protected function hmac(string $purpose, string $id, string $expires, ?string $email = NULL): string {
+    $data = "$purpose:$id:$expires";
+    if ($email !== NULL) {
+      $data .= ':' . mb_strtolower($email);
+    }
+    return hash_hmac('sha256', $data, $this->salt);
   }
 
 }

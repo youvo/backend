@@ -26,9 +26,14 @@ use Psr\Log\LoggerInterface;
  * link, JSON:API, the webhooks and staff edits. Only this service writes the
  * status and the consent fields of a subscription.
  *
- * What follows a change, the confirmation mail and lifting the unsubscribe
- * suppression at Lettermint, runs after the save in settle(), for the
+ * The confirmation mail follows a change after the save in settle(), for the
  * manager's own saves and the routed ones alike.
+ *
+ * An unsubscribe suppression at Lettermint is lifted only after the address
+ * has proven itself: when the user's current address has one on the topic's
+ * route, a subscribe always goes through double opt-in, and only confirm()
+ * lifts it. Otherwise anyone who put someone else's address on their account
+ * could lift that person's unsubscribe.
  */
 class SubscriptionManager {
 
@@ -63,7 +68,9 @@ class SubscriptionManager {
    *
    * With double opt-in the subscription is pending until the user confirms
    * it by mail; subscribing again while pending sends the mail again. An
-   * active subscription stays as it is.
+   * unsubscribe suppression of the user's address on the topic's route
+   * makes it pending also on a topic without double opt-in, whatever the
+   * source. An active subscription stays as it is.
    *
    * @throws \Drupal\lettermint_campaign\Exception\SubscriptionRefusedException
    *   When the user may not subscribe; see canSubscribe().
@@ -83,13 +90,16 @@ class SubscriptionManager {
       'user' => $uid,
       'topic' => $topic->id(),
     ]);
-    $this->prepareSubscribe($subscription, $topic, $source);
+    $this->prepareSubscribe($subscription, $topic, $account, $source);
     $subscription->markSavedByManager()->save();
     return $subscription;
   }
 
   /**
    * Confirms a pending subscription.
+   *
+   * The confirmed address has proven itself, so the unsubscribe suppression
+   * of the topic's route is lifted at Lettermint.
    *
    * @return bool
    *   TRUE when the subscription was pending and is now active.
@@ -104,6 +114,7 @@ class SubscriptionManager {
       ->setConfirmedAt($this->time->getCurrentTime())
       ->markSavedByManager()
       ->save();
+    $this->liftUnsubscribeSuppressions($subscription);
     return TRUE;
   }
 
@@ -217,10 +228,11 @@ class SubscriptionManager {
    * Turns a status write from outside the manager into its logic.
    *
    * A JSON:API write or a staff edit sets the status and saves. Before the
-   * save, this makes "subscribed" a subscribe (pending with double opt-in)
-   * and "unsubscribed" an unsubscribe, with their consent fields. The
-   * subscription status constraint refuses the other writes first, so that
-   * JSON:API answers them with a 422.
+   * save, this makes "subscribed" a subscribe (pending with double opt-in or
+   * an unsubscribe suppression) and "unsubscribed" an unsubscribe, with
+   * their consent fields, so a row that needs a confirmation becomes active
+   * only through confirm(). The subscription status constraint refuses the
+   * other writes first, so that JSON:API answers them with a 422.
    *
    * @internal
    *   Only the presave hook calls this.
@@ -254,7 +266,7 @@ class SubscriptionManager {
     if (!$this->canSubscribe($account, $topic, $source, $original)) {
       throw new SubscriptionRefusedException(sprintf('User %d may not subscribe to the topic "%s".', $account->id(), $topic->id()));
     }
-    $this->prepareSubscribe($subscription, $topic, $source);
+    $this->prepareSubscribe($subscription, $topic, $account, $source);
   }
 
   /**
@@ -262,8 +274,7 @@ class SubscriptionManager {
    *
    * A subscription that became pending, or was subscribed again while
    * pending, gets the confirmation mail. Within the same second a second
-   * subscribe sends no second mail. A subscription that became active has
-   * its unsubscribe suppression lifted at Lettermint.
+   * subscribe sends no second mail.
    *
    * @internal
    *   Only the insert and update hooks call this, after every save.
@@ -281,12 +292,6 @@ class SubscriptionManager {
       && $subscription->getSubscribedAt() > $original->getSubscribedAt();
     if ($is_pending && (!$was_pending || $subscribed_again)) {
       $this->sendConfirmation($subscription, FALSE);
-    }
-
-    $is_subscribed = $status === SubscriptionInterface::STATUS_SUBSCRIBED;
-    $was_subscribed = $original_status === SubscriptionInterface::STATUS_SUBSCRIBED;
-    if ($is_subscribed && !$was_subscribed) {
-      $this->liftUnsubscribeSuppressions($subscription);
     }
   }
 
@@ -327,15 +332,21 @@ class SubscriptionManager {
 
   /**
    * Sets the consent fields of a subscribe, without saving.
+   *
+   * The subscription is pending with double opt-in, and also when the user's
+   * address has an unsubscribe suppression on the topic's route: only a
+   * confirmation lifts that.
    */
-  protected function prepareSubscribe(SubscriptionInterface $subscription, TopicInterface $topic, string $source): void {
+  protected function prepareSubscribe(SubscriptionInterface $subscription, TopicInterface $topic, AccountInterface $account, string $source): void {
 
     $now = $this->time->getCurrentTime();
     $subscription->setSubscribedAt($now)
       ->setConsentVersion($topic->getConsentVersion())
       ->setSource($source);
 
-    if ($topic->needsDoubleOptIn()) {
+    $needs_confirmation = $topic->needsDoubleOptIn()
+      || $this->unsubscribeSuppressions($topic, $account) !== [];
+    if ($needs_confirmation) {
       $subscription->setStatus(SubscriptionInterface::STATUS_PENDING)
         ->setConfirmedAt(NULL)
         ->setRemindedAt(NULL);
@@ -358,6 +369,9 @@ class SubscriptionManager {
 
   /**
    * Sends the mail with the confirm link to the user's current address.
+   *
+   * The link is signed for exactly that address, so it stops working when
+   * the user changes it.
    */
   protected function sendConfirmation(SubscriptionInterface $subscription, bool $reminder): void {
 
@@ -367,7 +381,8 @@ class SubscriptionManager {
       return;
     }
 
-    $token = $this->consentTokens->confirmation($subscription);
+    $email = (string) $account->getEmail();
+    $token = $this->consentTokens->confirmation($subscription, $email);
     $confirm_url = Url::fromRoute('lettermint_campaign.confirm', ['token' => $token])
       ->setAbsolute()
       ->toString();
@@ -378,12 +393,11 @@ class SubscriptionManager {
   /**
    * Lifts the unsubscribe suppression of the topic's route at Lettermint.
    *
-   * Looks up the user's current address in the suppression mirror. Only a
-   * route-scoped "unsubscribe" suppression on the topic's route is deleted;
-   * hard bounces, spam complaints and other routes stay. Suppressions name
-   * the route by its Lettermint ID, which "drush lettermint:sync" maps from
-   * the slug. Without that ID or a team token, or when Lettermint refuses,
-   * the subscription stays active and the suppression stays at Lettermint.
+   * Only confirm() calls this, once the address has proven itself. Hard
+   * bounces, spam complaints and other routes stay; see
+   * unsubscribeSuppressions(). Without a team token, or when Lettermint
+   * refuses, the subscription stays active and the suppression stays at
+   * Lettermint.
    */
   protected function liftUnsubscribeSuppressions(SubscriptionInterface $subscription): void {
 
@@ -392,36 +406,7 @@ class SubscriptionManager {
     if (!$topic instanceof TopicInterface || !$account instanceof UserInterface) {
       return;
     }
-
-    $unsubscribes = [];
-    $email = (string) $account->getEmail();
-    foreach ($this->suppressionMirror->forEmail($email) as $suppression) {
-      $is_unsubscribe = $suppression->getType() === 'email'
-        && $suppression->getScope() === 'route'
-        && $suppression->getReason() === 'unsubscribe';
-      if ($is_unsubscribe) {
-        $unsubscribes[] = $suppression;
-      }
-    }
-    if ($unsubscribes === []) {
-      return;
-    }
-
-    $route_id = $this->lettermintSync->getRouteId($topic->getRouteId());
-    if ($route_id === NULL) {
-      $this->logger
-        ->warning('The subscription @subscription to the topic @topic is active, but its unsubscribe suppression may stay at Lettermint: the Lettermint ID of the route is unknown until "drush lettermint:sync" has run.', [
-          '@subscription' => $subscription->id(),
-          '@topic' => $topic->id(),
-        ]);
-      return;
-    }
-    $suppressions = [];
-    foreach ($unsubscribes as $suppression) {
-      if ($suppression->getRouteId() === $route_id) {
-        $suppressions[] = $suppression;
-      }
-    }
+    $suppressions = $this->unsubscribeSuppressions($topic, $account);
     if ($suppressions === []) {
       return;
     }
@@ -447,6 +432,56 @@ class SubscriptionManager {
       }
       $this->suppressionMirror->remove($suppression_id);
     }
+  }
+
+  /* Suppression lookup. */
+
+  /**
+   * Finds the unsubscribe suppressions of the user on the topic's route.
+   *
+   * Looks up the user's current address in the suppression mirror and keeps
+   * only route-scoped "unsubscribe" suppressions on the topic's route.
+   * Suppressions name the route by its Lettermint ID, which "drush
+   * lettermint:sync" maps from the slug.
+   *
+   * @return \Drupal\lettermint\Entity\LettermintSuppressionInterface[]
+   *   The matching suppressions, or an empty list.
+   */
+  protected function unsubscribeSuppressions(TopicInterface $topic, AccountInterface $account): array {
+
+    $unsubscribes = [];
+    $email = (string) $account->getEmail();
+    foreach ($this->suppressionMirror->forEmail($email) as $suppression) {
+      $is_unsubscribe = $suppression->getType() === 'email'
+        && $suppression->getScope() === 'route'
+        && $suppression->getReason() === 'unsubscribe';
+      if ($is_unsubscribe) {
+        $unsubscribes[] = $suppression;
+      }
+    }
+    if ($unsubscribes === []) {
+      return [];
+    }
+
+    // Without the route's Lettermint ID nothing matches, so the subscribe
+    // needs no confirmation. That is accepted: no suppression is lifted
+    // either, and Lettermint keeps suppressing the route for the address.
+    $route_id = $this->lettermintSync->getRouteId($topic->getRouteId());
+    if ($route_id === NULL) {
+      $this->logger
+        ->warning('An unsubscribe suppression of user @user on the route of the topic @topic may stay at Lettermint: the Lettermint ID of the route is unknown until "drush lettermint:sync" has run.', [
+          '@user' => $account->id(),
+          '@topic' => $topic->id(),
+        ]);
+      return [];
+    }
+    $suppressions = [];
+    foreach ($unsubscribes as $suppression) {
+      if ($suppression->getRouteId() === $route_id) {
+        $suppressions[] = $suppression;
+      }
+    }
+    return $suppressions;
   }
 
   /* Logging. */

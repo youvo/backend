@@ -10,6 +10,7 @@ use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Form\ConfirmSubscriptionForm;
 use Drupal\lettermint_campaign\Service\ConsentTokens;
+use Drupal\user\UserInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -18,9 +19,9 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  *
  * A valid link for a pending subscription shows a button that confirms it;
  * opening the link alone changes nothing, because mail scanners open links.
- * A link from an earlier pending round, an invalid, expired or used link
- * shows a plain message. The page is public, starts no session and never
- * fails.
+ * A link from an earlier pending round, for another address than the user's
+ * current one, an invalid, expired or used link shows a plain message. The
+ * page is public, starts no session and never fails.
  */
 class ConfirmController implements ContainerInjectionInterface {
 
@@ -77,7 +78,7 @@ class ConfirmController implements ContainerInjectionInterface {
   protected function buildPage(string $token): array {
 
     $invalid = $this->message($this->t('This link is no longer valid.'));
-    $subscription_id = $this->consentTokens->verifyConfirmation($token);
+    $subscription_id = $this->consentTokens->unverifiedId($token);
     if ($subscription_id === NULL) {
       return $invalid;
     }
@@ -88,7 +89,15 @@ class ConfirmController implements ContainerInjectionInterface {
       return $invalid;
     }
     $topic = $subscription->getTopic();
-    if (!$topic instanceof TopicInterface) {
+    $account = $subscription->get('user')->entity;
+    if (!$topic instanceof TopicInterface || !$account instanceof UserInterface) {
+      return $invalid;
+    }
+
+    // The link counts only for the address it was mailed to.
+    $email = (string) $account->getEmail();
+    $verified_id = $this->consentTokens->verifyConfirmation($token, $email);
+    if ($verified_id !== $subscription_id) {
       return $invalid;
     }
 
@@ -102,7 +111,7 @@ class ConfirmController implements ContainerInjectionInterface {
     }
 
     // A link from an earlier pending round no longer counts.
-    $issued_at = $this->consentTokens->confirmationIssuedAt($token);
+    $issued_at = $this->consentTokens->confirmationIssuedAt($token, $email);
     if ($issued_at === NULL || $issued_at < (int) $subscription->getSubscribedAt()) {
       return $invalid;
     }

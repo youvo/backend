@@ -23,30 +23,58 @@ class ConsentTokensTest extends UnitTestCase {
   const int NOW = 1800000000;
 
   /**
+   * The address the confirmation tokens are signed for.
+   */
+  const string EMAIL = "O'Neil+Test@Example.com";
+
+  /**
    * Tests that each token verifies for its own purpose until it expires.
    */
   public function testRoundTrip(): void {
 
     $tokens = $this->tokens(static::NOW);
     $preferences = $tokens->preferences($this->account(42));
-    $confirmation = $tokens->confirmation($this->subscription(7));
+    $confirmation = $tokens->confirmation($this->subscription(7), static::EMAIL);
 
     $this->assertSame(42, $tokens->verifyPreferences($preferences));
-    $this->assertSame(7, $tokens->verifyConfirmation($confirmation));
-    $this->assertSame(static::NOW, $tokens->confirmationIssuedAt($confirmation));
-    $this->assertNull($tokens->confirmationIssuedAt($preferences));
+    $this->assertSame(7, $tokens->verifyConfirmation($confirmation, static::EMAIL));
+    $this->assertSame(static::NOW, $tokens->confirmationIssuedAt($confirmation, static::EMAIL));
+    $this->assertNull($tokens->confirmationIssuedAt($preferences, static::EMAIL));
     $this->assertStringStartsWith('42.' . (static::NOW + ConsentTokens::PREFERENCES_LIFETIME) . '.', $preferences);
     $this->assertStringStartsWith('7.' . (static::NOW + ConsentTokens::CONFIRMATION_LIFETIME) . '.', $confirmation);
 
     // Valid up to the expiry, and not a second later.
     $at_expiry = $this->tokens(static::NOW + ConsentTokens::CONFIRMATION_LIFETIME);
-    $this->assertSame(7, $at_expiry->verifyConfirmation($confirmation));
+    $this->assertSame(7, $at_expiry->verifyConfirmation($confirmation, static::EMAIL));
     $expired = $this->tokens(static::NOW + ConsentTokens::CONFIRMATION_LIFETIME + 1);
-    $this->assertNull($expired->verifyConfirmation($confirmation));
-    $this->assertNull($expired->confirmationIssuedAt($confirmation));
+    $this->assertNull($expired->verifyConfirmation($confirmation, static::EMAIL));
+    $this->assertNull($expired->confirmationIssuedAt($confirmation, static::EMAIL));
     $this->assertSame(42, $expired->verifyPreferences($preferences));
     $expired = $this->tokens(static::NOW + ConsentTokens::PREFERENCES_LIFETIME + 1);
     $this->assertNull($expired->verifyPreferences($preferences));
+  }
+
+  /**
+   * Tests that a confirmation token is valid only for its address.
+   *
+   * Both sides are lowercased, so the case of the address doesn't matter.
+   */
+  public function testConfirmationBoundToAddress(): void {
+
+    $tokens = $this->tokens(static::NOW);
+    $confirmation = $tokens->confirmation($this->subscription(7), static::EMAIL);
+
+    $this->assertSame(7, $tokens->verifyConfirmation($confirmation, "o'neil+test@example.com"));
+    $this->assertSame(7, $tokens->verifyConfirmation($confirmation, "O'NEIL+TEST@EXAMPLE.COM"));
+    $this->assertNull($tokens->verifyConfirmation($confirmation, 'other@example.com'));
+    $this->assertNull($tokens->confirmationIssuedAt($confirmation, 'other@example.com'));
+    $this->assertNull($tokens->verifyConfirmation($confirmation, ''));
+    $this->assertSame(7, $tokens->unverifiedId($confirmation));
+
+    // Signing with another case gives the same token.
+    $upper = $tokens->confirmation($this->subscription(7), mb_strtoupper(static::EMAIL));
+    $this->assertSame($confirmation, $upper);
+    $this->assertStringNotContainsStringIgnoringCase('example', $confirmation);
   }
 
   /**
@@ -55,8 +83,8 @@ class ConsentTokensTest extends UnitTestCase {
   public function testCrossPurposeRefused(): void {
     $tokens = $this->tokens(static::NOW);
     $preferences = $tokens->preferences($this->account(42));
-    $confirmation = $tokens->confirmation($this->subscription(42));
-    $this->assertNull($tokens->verifyConfirmation($preferences));
+    $confirmation = $tokens->confirmation($this->subscription(42), static::EMAIL);
+    $this->assertNull($tokens->verifyConfirmation($preferences, static::EMAIL));
     $this->assertNull($tokens->verifyPreferences($confirmation));
   }
 
@@ -66,7 +94,7 @@ class ConsentTokensTest extends UnitTestCase {
   public function testTamperedRefused(): void {
 
     $tokens = $this->tokens(static::NOW);
-    [$id, $expires, $hmac] = explode('.', $tokens->confirmation($this->subscription(7)));
+    [$id, $expires, $hmac] = explode('.', $tokens->confirmation($this->subscription(7), static::EMAIL));
 
     $tampered = [
       'id' => "8.$expires.$hmac",
@@ -76,12 +104,12 @@ class ConsentTokensTest extends UnitTestCase {
       'short signature' => "$id.$expires." . substr($hmac, 1),
     ];
     foreach ($tampered as $label => $token) {
-      $this->assertNull($tokens->verifyConfirmation($token), $label);
+      $this->assertNull($tokens->verifyConfirmation($token, static::EMAIL), $label);
     }
 
     // Another salt signs differently.
     $other_salt = new ConsentTokens('other-salt', $this->time(static::NOW));
-    $this->assertNull($other_salt->verifyConfirmation("$id.$expires.$hmac"));
+    $this->assertNull($other_salt->verifyConfirmation("$id.$expires.$hmac", static::EMAIL));
   }
 
   /**
@@ -101,8 +129,9 @@ class ConsentTokensTest extends UnitTestCase {
       ' 1.1900000000.abc',
     ];
     foreach ($malformed as $token) {
-      $this->assertNull($tokens->verifyConfirmation($token), $token);
+      $this->assertNull($tokens->verifyConfirmation($token, static::EMAIL), $token);
       $this->assertNull($tokens->verifyPreferences($token), $token);
+      $this->assertNull($tokens->unverifiedId($token), $token);
     }
   }
 
