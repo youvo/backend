@@ -1,0 +1,113 @@
+<?php
+
+namespace Drupal\lettermint_campaign\Form;
+
+use Drupal\Core\Entity\EntityForm;
+use Drupal\Core\Form\FormStateInterface;
+use Drupal\lettermint\Entity\LettermintRouteInterface;
+
+/**
+ * Provides the form to add and edit a topic.
+ */
+class TopicForm extends EntityForm {
+
+  /**
+   * {@inheritdoc}
+   */
+  public function form(array $form, FormStateInterface $form_state): array {
+    $form = parent::form($form, $form_state);
+    /** @var \Drupal\lettermint_campaign\Entity\TopicInterface $topic */
+    $topic = $this->entity;
+
+    $route_options = [];
+    $routes = $this->entityTypeManager
+      ->getStorage('lettermint_route')
+      ->loadByProperties(['route_type' => LettermintRouteInterface::ROUTE_TYPE_BROADCAST]);
+    foreach ($routes as $route) {
+      $route_options[$route->id()] = $route->label();
+    }
+
+    $form['label'] = [
+      '#type' => 'textfield',
+      '#title' => $this->t('Label'),
+      '#default_value' => $topic->label(),
+      '#maxlength' => 255,
+      '#required' => TRUE,
+    ];
+    $form['id'] = [
+      '#type' => 'machine_name',
+      '#default_value' => $topic->id(),
+      '#maxlength' => 64,
+      '#machine_name' => [
+        'exists' => '\Drupal\lettermint_campaign\Entity\Topic::load',
+        'source' => ['label'],
+        'replace_pattern' => '[^a-z0-9_]+',
+        'replace' => '_',
+      ],
+      '#disabled' => !$topic->isNew(),
+      '#description' => $this->t('Messages of the topic carry this ID as their "topic" tag.'),
+    ];
+    $form['description'] = [
+      '#type' => 'textarea',
+      '#title' => $this->t('Description'),
+      '#default_value' => $topic->getDescription(),
+      '#description' => $this->t('Tells people what they get when they subscribe.'),
+    ];
+    $form['route'] = [
+      '#type' => 'select',
+      '#title' => $this->t('Route'),
+      '#options' => $route_options,
+      '#default_value' => $topic->getRouteId(),
+      '#empty_option' => $this->t('- Select -'),
+      '#required' => TRUE,
+      '#description' => $this->t('The broadcast route that sends the campaigns of this topic.'),
+    ];
+    $form['from_name'] = [
+      '#type' => 'textfield',
+      '#title' => $this->t('From name'),
+      '#default_value' => $topic->getFromName(),
+      '#maxlength' => 255,
+    ];
+    $form['from_address'] = [
+      '#type' => 'email',
+      '#title' => $this->t('From address'),
+      '#default_value' => $topic->getFromAddress(),
+      '#required' => TRUE,
+    ];
+    $form['double_opt_in'] = [
+      '#type' => 'checkbox',
+      '#title' => $this->t('Double opt-in'),
+      '#default_value' => $topic->needsDoubleOptIn(),
+      '#description' => $this->t('Subscribers have to confirm their subscription by mail.'),
+    ];
+    $form['consent_text'] = [
+      '#type' => 'textarea',
+      '#title' => $this->t('Consent text'),
+      '#default_value' => $topic->getConsentText(),
+      '#description' => $this->t('Changing the text raises the consent version. Current version: @version.', [
+        '@version' => $topic->getConsentVersion(),
+      ]),
+    ];
+    $form['weight'] = [
+      '#type' => 'number',
+      '#title' => $this->t('Weight'),
+      '#default_value' => $topic->getWeight(),
+      '#description' => $this->t('Topics with a lower weight are listed first.'),
+    ];
+
+    return $form;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function save(array $form, FormStateInterface $form_state): int {
+    $status = parent::save($form, $form_state);
+    $this->messenger()->addStatus($this->t('Saved the topic %label.', [
+      '%label' => $this->entity->label(),
+    ]));
+    $form_state->setRedirectUrl($this->entity->toUrl('collection'));
+    return $status;
+  }
+
+}

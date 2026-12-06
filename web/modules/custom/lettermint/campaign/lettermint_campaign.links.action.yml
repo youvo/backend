@@ -1,0 +1,5 @@
+entity.lettermint_topic.add_form:
+  route_name: entity.lettermint_topic.add_form
+  title: 'Add topic'
+  appears_on:
+    - entity.lettermint_topic.collection

@@ -1,0 +1,8 @@
+name: Lettermint Campaign
+type: module
+description: Topics, subscriptions and campaigns sent as Lettermint broadcasts.
+package: Lettermint
+core_version_requirement: ^11
+dependencies:
+  - lettermint:lettermint
+  - lettermint:lettermint_broadcast
