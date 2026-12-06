@@ -11,12 +11,15 @@ use Drupal\lettermint\Service\TrackingPolicy;
 use Drupal\lettermint_campaign\CampaignAudienceManager;
 use Drupal\lettermint_campaign\Entity\Campaign;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
+use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Plugin\CampaignAudience\CampaignAudienceInterface;
 use Drupal\lettermint_campaign\Plugin\QueueWorker\CampaignRecipientsWorker;
 use Drupal\lettermint_campaign\Service\CampaignSender;
+use Drupal\lettermint_campaign\Service\SubscriptionManager;
 use Drupal\Tests\lettermint_broadcast\Traits\BroadcastTestTrait;
 use Drupal\Tests\lettermint_campaign\Traits\CampaignTestTrait;
+use Drupal\user\UserInterface;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
@@ -150,11 +153,11 @@ class CampaignSenderTest extends ExistingSiteBase {
    */
   public function testWorkerCreatesMessages(): void {
 
-    $first = $this->createAwkwardUser();
+    $first = $this->createSubscriber();
     $mixed_case_mail = 'MIXED.Case+' . $this->randomMachineName() . '@Example.ORG';
-    $second = $this->createAwkwardUser([], ['mail' => $mixed_case_mail]);
-    $blocked = $this->createAwkwardUser([], ['status' => 0]);
-    $without_mail = $this->createAwkwardUser([], ['mail' => NULL]);
+    $second = $this->createSubscriber(['mail' => $mixed_case_mail]);
+    $blocked = $this->createSubscriber(['status' => 0]);
+    $without_mail = $this->createSubscriber(['mail' => NULL]);
     $deleted_uid = random_int(900000000, 990000000);
 
     $campaign = $this->createSendingCampaign(1);
@@ -201,10 +204,10 @@ class CampaignSenderTest extends ExistingSiteBase {
    */
   public function testCreationResumesWithoutDuplicates(): void {
 
-    $resumed = $this->createAwkwardUser();
-    $accepted = $this->createAwkwardUser();
-    $new = $this->createAwkwardUser();
-    $tester = $this->createAwkwardUser();
+    $resumed = $this->createSubscriber();
+    $accepted = $this->createSubscriber();
+    $new = $this->createSubscriber();
+    $tester = $this->createSubscriber();
     $uids = [
       (int) $resumed->id(),
       (int) $accepted->id(),
@@ -388,6 +391,72 @@ class CampaignSenderTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the worker checks consent again before creating messages.
+   *
+   * The audience is a snapshot from the start, so a user who unsubscribed
+   * meanwhile is still in the item.
+   */
+  public function testWorkerSkipsUsersNoLongerSubscribed(): void {
+
+    $subscriber = $this->createSubscriber();
+    $unsubscribed = $this->createAwkwardUser();
+    $this->createSubscriptionRow($unsubscribed, $this->topic, SubscriptionInterface::STATUS_UNSUBSCRIBED);
+    $other_topic_subscriber = $this->createAwkwardUser();
+    $other_topic = $this->createCampaignTopic();
+    $this->createSubscriptionRow($other_topic_subscriber, $other_topic, SubscriptionInterface::STATUS_SUBSCRIBED);
+    $uids = [
+      (int) $subscriber->id(),
+      (int) $unsubscribed->id(),
+      (int) $other_topic_subscriber->id(),
+    ];
+
+    $campaign = $this->createSendingCampaign(1);
+    $this->processRecipients($campaign, 0, $uids);
+
+    $this->assertSame([1, 0, 0], $this->realMessageCounts($campaign, $uids));
+    $this->assertSame(['chunks' => 1, 'done' => [0]], $this->sendingEntry($campaign));
+  }
+
+  /**
+   * Tests that an unsubscribe cancels the user's unsent campaign messages.
+   */
+  public function testUnsubscribeCancelsUnsentMessages(): void {
+
+    $user = $this->createSubscriber();
+    $campaign = $this->createSendingCampaign(1);
+    $topic_values = ['user' => $user->id()];
+    $never_attempted = $this->createCampaignMessage($campaign, $topic_values);
+    $never_attempted->addTag('topic', $this->topic->id())->save();
+    $attempted = $this->createCampaignMessage($campaign, $topic_values);
+    $attempted->addTag('topic', $this->topic->id())
+      ->markAttempted(time())
+      ->save();
+    $other_topic_message = $this->createCampaignMessage($campaign, $topic_values);
+    $other_topic_message->addTag('topic', 'other_topic')->save();
+    $test_message = $this->createCampaignMessage($campaign, $topic_values + [
+      'test' => TRUE,
+    ]);
+    $test_message->addTag('topic', $this->topic->id())->save();
+
+    $this->container
+      ->get(SubscriptionManager::class)
+      ->unsubscribe($user, $this->topic, SubscriptionInterface::SOURCE_PREFERENCES);
+
+    $statuses = [
+      'never attempted' => $this->reloadMessage($never_attempted)->getStatus(),
+      'attempted' => $this->reloadMessage($attempted)->getStatus(),
+      'other topic' => $this->reloadMessage($other_topic_message)->getStatus(),
+      'test' => $this->reloadMessage($test_message)->getStatus(),
+    ];
+    $this->assertSame([
+      'never attempted' => LettermintMessageInterface::STATUS_CANCELED,
+      'attempted' => LettermintMessageInterface::STATUS_QUEUED,
+      'other topic' => LettermintMessageInterface::STATUS_QUEUED,
+      'test' => LettermintMessageInterface::STATUS_QUEUED,
+    ], $statuses);
+  }
+
+  /**
    * Tests that hook_lettermint_campaign_recipient_alter() can add a tag.
    *
    * A hook implementation can't be registered at runtime without a module, so
@@ -398,7 +467,7 @@ class CampaignSenderTest extends ExistingSiteBase {
    */
   public function testRecipientAlterHook(): void {
 
-    $user = $this->createAwkwardUser();
+    $user = $this->createSubscriber();
     $campaign = $this->createSendingCampaign(1);
 
     $module_handler = $this->container->get('module_handler');
@@ -434,6 +503,18 @@ class CampaignSenderTest extends ExistingSiteBase {
     $message = reset($messages);
     $this->assertSame('uid-' . $user->id(), $message->getTag('segment'));
     $this->assertSame((string) $campaign->id(), $message->getTag('campaign'));
+  }
+
+  /**
+   * Creates a user with an awkward address, subscribed to the test topic.
+   *
+   * @param array<string, mixed> $values
+   *   Values for the user.
+   */
+  protected function createSubscriber(array $values = []): UserInterface {
+    $user = $this->createAwkwardUser([], $values);
+    $this->createSubscriptionRow($user, $this->topic, SubscriptionInterface::STATUS_SUBSCRIBED);
+    return $user;
   }
 
   /**

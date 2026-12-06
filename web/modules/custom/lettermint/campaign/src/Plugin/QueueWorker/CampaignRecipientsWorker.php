@@ -14,6 +14,7 @@ use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRouteInterface;
 use Drupal\lettermint\Service\TrackingPolicy;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
+use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Service\CampaignSender;
 use Drupal\user\UserInterface;
@@ -150,8 +151,10 @@ class CampaignRecipientsWorker extends QueueWorkerBase implements ContainerFacto
   /**
    * Creates the messages of the users who are still recipients.
    *
-   * Skips blocked, deleted and address-less users, and users who have their
-   * message already.
+   * Skips users who are no longer subscribed to the topic, blocked, deleted
+   * and address-less users, and users who have their message already. The
+   * audience is a snapshot from the start, and a chunk can run hours later:
+   * consent is checked again right before the messages are created.
    *
    * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
    *   The campaign.
@@ -168,9 +171,13 @@ class CampaignRecipientsWorker extends QueueWorkerBase implements ContainerFacto
     $message_storage = $this->entityTypeManager
       ->getStorage('lettermint_message');
     $users = $this->entityTypeManager->getStorage('user')->loadMultiple($uids);
+    $subscribed = $this->subscribedUids($topic, $uids);
 
     $message_ids = [];
     foreach ($uids as $uid) {
+      if (!isset($subscribed[$uid])) {
+        continue;
+      }
       $user = $users[$uid] ?? NULL;
       if (!$user instanceof UserInterface || !$user->isActive() || (string) $user->getEmail() === '') {
         continue;
@@ -209,6 +216,37 @@ class CampaignRecipientsWorker extends QueueWorkerBase implements ContainerFacto
     }
 
     return $message_ids;
+  }
+
+  /**
+   * Gets which of the users are subscribed to the topic now.
+   *
+   * @param \Drupal\lettermint_campaign\Entity\TopicInterface $topic
+   *   The topic.
+   * @param int[] $uids
+   *   The user IDs.
+   *
+   * @return array<int, true>
+   *   The subscribed user IDs, as keys.
+   */
+  protected function subscribedUids(TopicInterface $topic, array $uids): array {
+
+    $subscription_storage = $this->entityTypeManager
+      ->getStorage('lettermint_subscription');
+    $ids = $subscription_storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('topic', $topic->id())
+      ->condition('status', SubscriptionInterface::STATUS_SUBSCRIBED)
+      ->condition('user', $uids, 'IN')
+      ->execute();
+
+    $subscribed = [];
+    foreach ($subscription_storage->loadMultiple($ids) as $subscription) {
+      if ($subscription instanceof SubscriptionInterface) {
+        $subscribed[$subscription->getUserId()] = TRUE;
+      }
+    }
+    return $subscribed;
   }
 
   /**

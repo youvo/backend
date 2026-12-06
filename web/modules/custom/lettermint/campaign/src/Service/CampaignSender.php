@@ -269,6 +269,31 @@ class CampaignSender {
   }
 
   /**
+   * Cancels a user's unsent messages of a topic's campaigns.
+   *
+   * Called when the user leaves the topic, so a message created before the
+   * unsubscribe isn't sent after it. Attempted messages stay, as in cancel().
+   */
+  public function cancelForUnsubscribe(int $uid, string $topic_id): void {
+
+    $tag = $this->database->select('lettermint_message__tags', 't');
+    $tag->addExpression('1');
+    $tag->where('[t].[entity_id] = [m].[id]');
+    $tag->condition('t.tags_name', 'topic')
+      ->condition('t.tags_value', $topic_id);
+
+    $query = $this->database->select('lettermint_message', 'm');
+    $query->addField('m', 'id');
+    $query->condition('m.user', $uid)
+      ->condition('m.status', LettermintMessageInterface::STATUS_QUEUED)
+      ->isNull('m.attempted_at')
+      ->condition('m.test', 0)
+      ->exists($tag);
+    $message_ids = array_map('intval', $query->execute()->fetchCol());
+    $this->cancelMessages($message_ids);
+  }
+
+  /**
    * Checks whether a chunk of a sending campaign is done.
    */
   public function isChunkDone(int $campaign_id, int $chunk): bool {
