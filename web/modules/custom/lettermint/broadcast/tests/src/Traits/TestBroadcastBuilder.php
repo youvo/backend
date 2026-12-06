@@ -26,6 +26,13 @@ class TestBroadcastBuilder implements BroadcastBuilderInterface {
   public array $failingIds = [];
 
   /**
+   * The IDs of the messages that get a tag value the SDK rejects.
+   *
+   * @var int[]
+   */
+  public array $invalidTagIds = [];
+
+  /**
    * Builds a mail with the message ID in its subject and adds a tag.
    */
   public function build(LettermintMessageInterface $message): BroadcastContent {
@@ -36,7 +43,8 @@ class TestBroadcastBuilder implements BroadcastBuilderInterface {
       throw new \RuntimeException('The test builder fails for ' . $message->getEmail() . '.');
     }
 
-    $message->addTag('builder', 'test');
+    $invalid_tag = in_array($message_id, $this->invalidTagIds, TRUE);
+    $message->addTag('builder', $invalid_tag ? 'not valid!' : 'test');
     return new BroadcastContent(
       from: 'Broadcast Test <broadcast@example.org>',
       subject: 'Broadcast ' . $message_id,

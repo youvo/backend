@@ -4,13 +4,13 @@ namespace Drupal\Tests\lettermint_broadcast\ExistingSite;
 
 use Drupal\Core\Queue\SuspendQueueException;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
-use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
 use Drupal\Tests\lettermint_broadcast\Traits\BroadcastTestTrait;
+use Lettermint\Exceptions\ValidationException;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
 /**
- * Tests that the broadcast worker builds, stores and sends a batch.
+ * Tests that the broadcast worker sends a batch and settles its messages.
  */
 #[Group('lettermint_broadcast')]
 class BroadcastWorkerTest extends ExistingSiteBase {
@@ -18,12 +18,14 @@ class BroadcastWorkerTest extends ExistingSiteBase {
   use BroadcastTestTrait;
 
   /**
-   * Sets a sending token and the test builder.
+   * Sets a sending token, the test builder, the queue double and a log.
    */
   protected function setUp(): void {
     parent::setUp();
     $this->useTokens('lm_sending_test');
     $this->useTestBuilder();
+    $this->useRecordingQueue();
+    $this->captureLogs();
   }
 
   /**
@@ -91,8 +93,7 @@ class BroadcastWorkerTest extends ExistingSiteBase {
       $this->assertSame('test', $stored_message->getTag('builder'));
     }
     $this->assertSame($message_ids, $this->builder->builtIds);
-    $payloads = $this->container->get(BroadcastPayloads::class);
-    $this->assertSame([], $payloads->getMultiple($this->messageUuids));
+    $this->assertSame([], $this->storedPayloads());
   }
 
   /**
@@ -116,8 +117,7 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $stored_message = $this->reloadMessage($message);
     $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_message->getStatus());
     $this->assertSame($message->getIdempotencyKey(), $stored_message->getIdempotencyKey());
-    $payloads = $this->container->get(BroadcastPayloads::class);
-    $this->assertSame([], $payloads->getMultiple($this->messageUuids));
+    $this->assertSame([], $this->storedPayloads());
   }
 
   /**
@@ -152,20 +152,23 @@ class BroadcastWorkerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that a failing builder fails only its message.
+   * Tests that a failing builder, also by a bad tag, fails only its message.
    */
   public function testBuilderFailureFailsOneMessage(): void {
 
     $first = $this->createMessage();
     $failing = $this->createMessage();
+    $bad_tag = $this->createMessage();
     $last = $this->createMessage();
     $this->builder->failingIds = [(int) $failing->id()];
-    $lettermint_ids = ['lm-1-' . $this->randomMachineName(), 'lm-3-' . $this->randomMachineName()];
+    $this->builder->invalidTagIds = [(int) $bad_tag->id()];
+    $lettermint_ids = ['lm-1-' . $this->randomMachineName(), 'lm-4-' . $this->randomMachineName()];
     $this->useResponses([$this->batchResponse($lettermint_ids)]);
 
     $this->processItem([
       (int) $first->id(),
       (int) $failing->id(),
+      (int) $bad_tag->id(),
       (int) $last->id(),
     ]);
 
@@ -174,8 +177,10 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $this->assertSame(['message' => $first->uuid()], $items[0]['metadata']);
     $this->assertSame(['message' => $last->uuid()], $items[1]['metadata']);
 
-    $stored_failing = $this->reloadMessage($failing);
-    $this->assertSame(LettermintMessageInterface::STATUS_FAILED_TO_SEND, $stored_failing->getStatus());
+    foreach ([$failing, $bad_tag] as $message) {
+      $stored_message = $this->reloadMessage($message);
+      $this->assertSame(LettermintMessageInterface::STATUS_FAILED_TO_SEND, $stored_message->getStatus());
+    }
     $stored_first = $this->reloadMessage($first);
     $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_first->getStatus());
     $this->assertSame($lettermint_ids[0], $stored_first->getMessageId());
@@ -199,6 +204,247 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $this->assertSame($key, $this->requestItems(0)[0]['idempotency_key']);
     $stored_message = $this->reloadMessage($message);
     $this->assertSame($key, $stored_message->getIdempotencyKey());
+  }
+
+  /**
+   * Tests that a retry after a timeout resends the stored payloads.
+   */
+  public function testTimeoutRetriesStoredPayload(): void {
+
+    $messages = [$this->createMessage(), $this->createMessage()];
+    $message_ids = array_map(static fn ($message) => (int) $message->id(), $messages);
+    $lettermint_ids = ['lm-1-' . $this->randomMachineName(), 'lm-2-' . $this->randomMachineName()];
+    $this->useResponses([
+      $this->timeoutResponse(),
+      $this->batchResponse($lettermint_ids),
+    ]);
+
+    $this->processItem($message_ids);
+
+    // The messages stay queued, and a new item retries them in a minute.
+    $request_time = \Drupal::time()->getRequestTime();
+    $this->assertSame([
+      [
+        'messages' => $message_ids,
+        'builder' => 'test_builder',
+        'attempt' => 1,
+        'first_attempt' => $request_time,
+        'not_before' => $request_time + 60,
+      ],
+    ], $this->requeuedItems);
+    foreach ($messages as $message) {
+      $stored_message = $this->reloadMessage($message);
+      $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_message->getStatus());
+    }
+
+    // The retry sends the same body without building again.
+    $retry = $this->requeuedItems[0];
+    $this->processItem($retry['messages'], ['not_before' => $request_time - 1] + $retry);
+
+    $this->assertCount(2, $this->history);
+    $first_body = (string) $this->history[0]['request']->getBody();
+    $second_body = (string) $this->history[1]['request']->getBody();
+    $this->assertSame($first_body, $second_body);
+    $this->assertSame($message_ids, $this->builder->builtIds);
+    foreach ($messages as $index => $message) {
+      $stored_message = $this->reloadMessage($message);
+      $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_message->getStatus());
+      $this->assertSame($lettermint_ids[$index], $stored_message->getMessageId());
+    }
+    $this->assertCount(1, $this->requeuedItems);
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that retries wait 1, 5, 15 and then 60 minutes.
+   */
+  public function testBackoff(): void {
+
+    $message = $this->createMessage();
+    $this->storePayload($message);
+    $this->useResponses(array_fill(0, 5, $this->timeoutResponse()));
+    $request_time = \Drupal::time()->getRequestTime();
+
+    $delays = [0 => 1, 1 => 5, 2 => 15, 3 => 60, 4 => 60];
+    foreach ($delays as $attempt => $minutes) {
+      $this->processItem([(int) $message->id()], [
+        'attempt' => $attempt,
+        'first_attempt' => $request_time,
+      ]);
+      $retry = $this->requeuedItems[$attempt];
+      $this->assertSame($attempt + 1, $retry['attempt']);
+      $this->assertSame($request_time, $retry['first_attempt']);
+      $this->assertSame($request_time + $minutes * 60, $retry['not_before']);
+    }
+
+    $this->assertCount(5, $this->history);
+    $this->assertSame([], $this->builder->builtIds);
+    $stored_message = $this->reloadMessage($message);
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_message->getStatus());
+  }
+
+  /**
+   * Tests that a timeout a day after the first attempt ends the retries.
+   */
+  public function testUnknownAfterOneDay(): void {
+
+    $messages = [$this->createMessage(), $this->createMessage()];
+    foreach ($messages as $message) {
+      $this->storePayload($message);
+    }
+    $this->useResponses([$this->timeoutResponse()]);
+    $request_time = \Drupal::time()->getRequestTime();
+
+    $this->processItem(array_map(static fn ($message) => (int) $message->id(), $messages), [
+      'attempt' => 4,
+      'first_attempt' => $request_time - 23 * 3600 - 1,
+    ]);
+
+    $this->assertCount(1, $this->history);
+    $this->assertSame([], $this->requeuedItems);
+    foreach ($messages as $message) {
+      $stored_message = $this->reloadMessage($message);
+      $this->assertSame(LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN, $stored_message->getStatus());
+    }
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that a 422 accepts the listed, fails the next and requeues the rest.
+   */
+  public function testPartialAcceptance(): void {
+
+    $accepted = $this->createMessage();
+    $failed = $this->createMessage();
+    $rest = $this->createMessage();
+    foreach ([$accepted, $failed, $rest] as $message) {
+      $this->storePayload($message);
+    }
+    $lettermint_id = 'lm-1-' . $this->randomMachineName();
+    $this->useResponses([
+      $this->errorResponse(422, 'The second email is invalid.', [
+        'accepted' => [['index' => 0, 'message_id' => $lettermint_id]],
+      ]),
+    ]);
+    $first_attempt = \Drupal::time()->getRequestTime() - 3600;
+
+    $this->processItem([
+      (int) $accepted->id(),
+      (int) $failed->id(),
+      (int) $rest->id(),
+    ], ['attempt' => 2, 'first_attempt' => $first_attempt]);
+
+    $this->assertCount(1, $this->history);
+    $stored_accepted = $this->reloadMessage($accepted);
+    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_accepted->getStatus());
+    $this->assertSame($lettermint_id, $stored_accepted->getMessageId());
+    $stored_failed = $this->reloadMessage($failed);
+    $this->assertSame(LettermintMessageInterface::STATUS_FAILED_TO_SEND, $stored_failed->getStatus());
+    $stored_rest = $this->reloadMessage($rest);
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_rest->getStatus());
+    $this->assertSame([
+      [
+        'messages' => [(int) $rest->id()],
+        'builder' => 'test_builder',
+        'attempt' => 2,
+        'first_attempt' => $first_attempt,
+        'not_before' => 0,
+      ],
+    ], $this->requeuedItems);
+    $this->assertSame([$rest->uuid()], array_keys($this->storedPayloads()));
+  }
+
+  /**
+   * Tests that another API error settles the accepted and suspends the queue.
+   */
+  public function testOtherApiErrorSuspends(): void {
+
+    $accepted = $this->createMessage();
+    $unsent = $this->createMessage();
+    $lettermint_id = 'lm-1-' . $this->randomMachineName();
+    $this->useResponses([
+      $this->errorResponse(413, 'Payload too large.', [
+        'accepted' => [['index' => 0, 'message_id' => $lettermint_id]],
+      ]),
+    ]);
+
+    try {
+      $this->processItem([(int) $accepted->id(), (int) $unsent->id()]);
+      $this->fail('The worker did not suspend the queue.');
+    }
+    catch (SuspendQueueException) {
+    }
+
+    $this->assertCount(1, $this->history);
+    $stored_accepted = $this->reloadMessage($accepted);
+    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_accepted->getStatus());
+    $this->assertSame($lettermint_id, $stored_accepted->getMessageId());
+    $stored_unsent = $this->reloadMessage($unsent);
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_unsent->getStatus());
+    $this->assertSame([], $this->requeuedItems);
+    $this->assertSame([$unsent->uuid()], array_keys($this->storedPayloads()));
+    $this->assertStringContainsString('HTTP 413', implode("\n", $this->loggedErrors()));
+  }
+
+  /**
+   * Tests that an API error echoing the recipient logs none of it.
+   */
+  public function testErrorLogHasNoRecipient(): void {
+
+    $message = $this->createMessage();
+    $email = $message->getEmail();
+    $this->assertNotNull($email);
+    $this->useResponses([
+      $this->errorResponse(422, 'Recipient rejected: ' . $email),
+    ]);
+
+    $this->processItem([(int) $message->id()]);
+
+    $stored_message = $this->reloadMessage($message);
+    $this->assertSame(LettermintMessageInterface::STATUS_FAILED_TO_SEND, $stored_message->getStatus());
+    $this->assertStringContainsString(ValidationException::class, implode("\n", $this->loggedErrors()));
+    $logged = var_export($this->logRecords, TRUE);
+    $this->assertStringNotContainsStringIgnoringCase($email, $logged);
+    $this->assertStringNotContainsStringIgnoringCase('Recipient rejected', $logged);
+  }
+
+  /**
+   * Tests that a skipped message loses its stored payload.
+   */
+  public function testSkippedMessageLosesPayload(): void {
+
+    $canceled = $this->createMessage([
+      'status' => LettermintMessageInterface::STATUS_CANCELED,
+    ]);
+    $this->storePayload($canceled);
+    $this->useResponses([]);
+
+    $this->processItem([(int) $canceled->id()], [
+      'first_attempt' => \Drupal::time()->getRequestTime(),
+    ]);
+
+    $this->assertSame([], $this->history);
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that a message without a payload after an attempt is not built.
+   */
+  public function testMissingPayloadAfterAttemptIsUnknown(): void {
+
+    $message = $this->createMessage();
+    $this->useResponses([]);
+
+    $this->processItem([(int) $message->id()], [
+      'attempt' => 1,
+      'first_attempt' => \Drupal::time()->getRequestTime() - 60,
+    ]);
+
+    $this->assertSame([], $this->history);
+    $this->assertSame([], $this->builder->builtIds);
+    $stored_message = $this->reloadMessage($message);
+    $this->assertSame(LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN, $stored_message->getStatus());
+    $this->assertSame([], $this->requeuedItems);
   }
 
 }

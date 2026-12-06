@@ -33,20 +33,29 @@ class BroadcastQueue {
   /**
    * Enqueues messages for sending, in items of at most BATCH_SIZE.
    *
+   * A broadcast's owner passes only the messages and the builder. The worker
+   * also passes the attempt fields when it queues open messages again.
+   *
    * @param int[] $message_ids
-   *   The IDs of the Lettermint messages.
+   *   The IDs of the Lettermint messages; none enqueues nothing.
    * @param string $builder_id
    *   The ID of the broadcast builder plugin.
+   * @param int $attempt
+   *   The number of send attempts so far.
+   * @param int|null $first_attempt
+   *   The timestamp of the first send attempt, or NULL.
+   * @param int $not_before
+   *   The timestamp before which the items are not processed.
    */
-  public function enqueue(array $message_ids, string $builder_id): void {
+  public function enqueue(array $message_ids, string $builder_id, int $attempt = 0, ?int $first_attempt = NULL, int $not_before = 0): void {
     $queue = $this->queueFactory->get(static::QUEUE);
     foreach (array_chunk($message_ids, static::BATCH_SIZE) as $batch) {
       $queue->createItem([
         'messages' => $batch,
         'builder' => $builder_id,
-        'attempt' => 0,
-        'first_attempt' => NULL,
-        'not_before' => 0,
+        'attempt' => $attempt,
+        'first_attempt' => $first_attempt,
+        'not_before' => $not_before,
       ]);
     }
   }

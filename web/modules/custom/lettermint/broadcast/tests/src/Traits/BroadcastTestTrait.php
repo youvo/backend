@@ -3,6 +3,8 @@
 namespace Drupal\Tests\lettermint_broadcast\Traits;
 
 use Drupal\Component\Serialization\Json;
+use Drupal\Core\Logger\RfcLoggerTrait;
+use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Core\Site\Settings;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
@@ -10,11 +12,14 @@ use Drupal\lettermint_broadcast\BroadcastBuilderManager;
 use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
 use Drupal\lettermint_broadcast\Service\BroadcastQueue;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\After;
+use Psr\Http\Message\RequestInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Runs the broadcast worker on a mock client and a test builder.
@@ -42,6 +47,20 @@ trait BroadcastTestTrait {
    * The builder that the stub builder manager returns.
    */
   protected TestBroadcastBuilder $builder;
+
+  /**
+   * The data of the items the worker queued again, in call order.
+   *
+   * @var array<int, array<string, mixed>>
+   */
+  protected array $requeuedItems = [];
+
+  /**
+   * The entries logged to the lettermint channel.
+   *
+   * @var array<int, array{level: mixed, message: string, context: array<string, mixed>}>
+   */
+  protected array $logRecords = [];
 
   /**
    * The UUIDs of the messages the test created.
@@ -78,8 +97,9 @@ trait BroadcastTestTrait {
   /**
    * Lets the client factory answer with the given responses only.
    *
-   * @param \GuzzleHttp\Psr7\Response[] $responses
-   *   The responses of the Lettermint API; any further request fails.
+   * @param array<int, \GuzzleHttp\Psr7\Response|\Closure> $responses
+   *   The responses of the Lettermint API, or steps from timeoutResponse();
+   *   any further request fails.
    */
   protected function useResponses(array $responses): void {
     $handler_stack = HandlerStack::create(new MockHandler($responses));
@@ -102,6 +122,73 @@ trait BroadcastTestTrait {
   }
 
   /**
+   * Puts a queue double in place that records the items queued again.
+   *
+   * The site's real queue is never touched.
+   */
+  protected function useRecordingQueue(): void {
+    $record = function (array $message_ids, string $builder_id, int $attempt = 0, ?int $first_attempt = NULL, int $not_before = 0): void {
+      foreach (array_chunk($message_ids, BroadcastQueue::BATCH_SIZE) as $batch) {
+        $this->requeuedItems[] = [
+          'messages' => $batch,
+          'builder' => $builder_id,
+          'attempt' => $attempt,
+          'first_attempt' => $first_attempt,
+          'not_before' => $not_before,
+        ];
+      }
+    };
+    $queue = $this->createMock(BroadcastQueue::class);
+    $queue->method('enqueue')->willReturnCallback($record);
+    $this->container->set('lettermint_broadcast.queue', $queue);
+  }
+
+  /**
+   * Records every entry logged to the lettermint channel.
+   */
+  protected function captureLogs(): void {
+
+    $record = function (array $record): void {
+      $this->logRecords[] = $record;
+    };
+
+    $logger = $this->container->get('logger.channel.lettermint');
+    $logger->addLogger(new class($record) implements LoggerInterface {
+
+      use RfcLoggerTrait;
+
+      public function __construct(
+        protected \Closure $record,
+      ) {}
+
+      /**
+       * Records the log entry.
+       */
+      public function log($level, string|\Stringable $message, array $context = []): void {
+        ($this->record)(['level' => $level, 'message' => (string) $message, 'context' => $context]);
+      }
+
+    });
+  }
+
+  /**
+   * Gets the logged errors with their placeholders filled in.
+   *
+   * @return string[]
+   *   The error messages.
+   */
+  protected function loggedErrors(): array {
+    $errors = [];
+    foreach ($this->logRecords as $record) {
+      if ($record['level'] === RfcLogLevel::ERROR) {
+        $placeholders = array_filter($record['context'], static fn ($key) => str_starts_with($key, '@'), ARRAY_FILTER_USE_KEY);
+        $errors[] = strtr($record['message'], $placeholders);
+      }
+    }
+    return $errors;
+  }
+
+  /**
    * Creates a queued broadcast message and marks it for cleanup.
    *
    * @param array<string, mixed> $values
@@ -121,6 +208,37 @@ trait BroadcastTestTrait {
     $this->markEntityForCleanup($message);
     $this->messageUuids[] = $message->uuid();
     return $message;
+  }
+
+  /**
+   * Stores a batch item for a message, as an earlier attempt would have.
+   */
+  protected function storePayload(LettermintMessageInterface $message): void {
+    $this->container
+      ->get(BroadcastPayloads::class)
+      ->set($message->uuid(), [
+        'idempotency_key' => $message->getIdempotencyKey(),
+        'route' => $message->getRouteId(),
+        'from' => 'Broadcast Test <broadcast@example.org>',
+        'to' => [$message->getEmail()],
+        'subject' => 'Stored ' . $message->id(),
+        'html' => '<p>Stored ' . $message->id() . '</p>',
+        'text' => 'Stored ' . $message->id(),
+        'metadata' => ['message' => $message->uuid()],
+        'tags' => $message->getTags(),
+      ]);
+  }
+
+  /**
+   * Gets the stored batch items of the test's messages, keyed by UUID.
+   *
+   * @return array<string, array<string, mixed>>
+   *   The stored batch items.
+   */
+  protected function storedPayloads(): array {
+    return $this->container
+      ->get(BroadcastPayloads::class)
+      ->getMultiple($this->messageUuids);
   }
 
   /**
@@ -155,7 +273,35 @@ trait BroadcastTestTrait {
     foreach ($message_ids as $message_id) {
       $results[] = ['message_id' => $message_id, 'status' => 'pending'];
     }
-    return new Response(200, ['Content-Type' => 'application/json'], Json::encode($results));
+    return new Response(202, ['Content-Type' => 'application/json'], Json::encode($results));
+  }
+
+  /**
+   * Builds an API error response.
+   *
+   * @param int $status
+   *   The HTTP status.
+   * @param string $message
+   *   The error message.
+   * @param array<string, mixed> $details
+   *   The error details, such as `accepted`.
+   */
+  protected function errorResponse(int $status, string $message, array $details = []): Response {
+    $body = [
+      'error' => [
+        'code' => 'TEST_ERROR',
+        'message' => $message,
+        'details' => $details,
+      ],
+    ];
+    return new Response($status, ['Content-Type' => 'application/json'], Json::encode($body));
+  }
+
+  /**
+   * Builds a mock handler step that times out.
+   */
+  protected function timeoutResponse(): \Closure {
+    return static fn (RequestInterface $request) => new ConnectException('Operation timed out', $request);
   }
 
   /**

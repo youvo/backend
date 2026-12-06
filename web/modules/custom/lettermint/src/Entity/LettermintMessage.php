@@ -171,11 +171,21 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
    * Adds a tag, replacing the value of an existing tag with that name.
    */
   public function addTag(string $name, string $value): static {
+
+    $valid_name = preg_match('/\A[A-Za-z0-9_-]{1,32}\z/', $name) === 1
+      && !str_starts_with(strtolower($name), '__lettermint');
+    if (!$valid_name || preg_match('/\A[A-Za-z0-9_-]{1,64}\z/', $value) !== 1) {
+      throw new \InvalidArgumentException('A Lettermint tag needs a name of 1 to 32 and a value of 1 to 64 letters, digits, "_" or "-"; the name must not start with "__lettermint".');
+    }
+
     foreach ($this->get('tags') as $item) {
       if ($item->get('name')->getValue() === $name) {
         $item->set('value', $value);
         return $this;
       }
+    }
+    if ($this->get('tags')->count() >= static::TAGS_MAX_COUNT) {
+      throw new \InvalidArgumentException('A Lettermint message has at most ' . static::TAGS_MAX_COUNT . ' tags.');
     }
     $this->get('tags')->appendItem(['name' => $name, 'value' => $value]);
     return $this;

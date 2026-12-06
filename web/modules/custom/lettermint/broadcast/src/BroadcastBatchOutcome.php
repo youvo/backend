@@ -1,0 +1,267 @@
+<?php
+
+namespace Drupal\lettermint_broadcast;
+
+use Lettermint\Exceptions\ApiException;
+use Lettermint\Exceptions\ConflictException;
+use Lettermint\Exceptions\ConnectionException;
+use Lettermint\Exceptions\LettermintException;
+use Lettermint\Exceptions\RateLimitException;
+use Lettermint\Exceptions\RedirectException;
+use Lettermint\Exceptions\ServerException;
+use Lettermint\Exceptions\TimeoutException;
+use Lettermint\Exceptions\UnexpectedResponseException;
+use Lettermint\Exceptions\ValidationException;
+
+/**
+ * What the result of a /send/batch request proves about each email.
+ *
+ * The groups hold batch indexes. An index in no group remains open, and the
+ * queue action says what the worker does with the open emails:
+ * - Success: every email is accepted.
+ * - 429: nothing was sent; the item is delayed (QUEUE_DELAY).
+ * - Timeout, connection error, 5xx, unreadable response or redirect: the
+ *   outcome is unknown (QUEUE_BACKOFF).
+ * - 409: nothing was sent. An email whose key may have sent it before, or
+ *   was used with other content, is unknown. An email whose key is still
+ *   being processed, and every email not in conflict, is retried
+ *   (QUEUE_BACKOFF).
+ *   Conflicts that name no email of the batch make every email unknown.
+ * - 422: the emails Lettermint lists as accepted are accepted, the next one
+ *   failed, and the open ones are sent again at once (QUEUE_REQUEUE).
+ * - Any other API error, such as 401, 403 or 413: the emails listed as
+ *   accepted are accepted, and the queue is suspended (QUEUE_SUSPEND).
+ * Other SDK exceptions, such as its own validation, are bugs: they are
+ * thrown again.
+ */
+class BroadcastBatchOutcome {
+
+  /**
+   * The seconds a rate-limited item waits when Lettermint names no time.
+   */
+  const int RATE_LIMIT_DELAY = 60;
+
+  /**
+   * Queue action: a new item resends the open emails after a back-off.
+   */
+  const string QUEUE_BACKOFF = 'backoff';
+
+  /**
+   * Queue action: a new item sends the open emails at once.
+   */
+  const string QUEUE_REQUEUE = 'requeue';
+
+  /**
+   * Queue action: the item comes back unchanged after the delay.
+   */
+  const string QUEUE_DELAY = 'delay';
+
+  /**
+   * Queue action: the queue stops for this run; the item stays.
+   */
+  const string QUEUE_SUSPEND = 'suspend';
+
+  /**
+   * Creates an outcome.
+   *
+   * @param array<int, string|null> $accepted
+   *   The accepted emails: their Lettermint message IDs by batch index.
+   * @param int[] $failed
+   *   The batch indexes of the emails Lettermint refused.
+   * @param int[] $unknown
+   *   The batch indexes of the emails that may or may not have been sent.
+   * @param string|null $queueAction
+   *   What the worker does with the open emails, one of the QUEUE_*
+   *   constants, or NULL after a success.
+   * @param int $delay
+   *   The seconds of QUEUE_DELAY.
+   * @param \Lettermint\Exceptions\LettermintException|null $exception
+   *   The exception of the request, or NULL after a success.
+   */
+  public function __construct(
+    public readonly array $accepted = [],
+    public readonly array $failed = [],
+    public readonly array $unknown = [],
+    public readonly ?string $queueAction = NULL,
+    public readonly int $delay = 0,
+    public readonly ?LettermintException $exception = NULL,
+  ) {}
+
+  /**
+   * Creates the outcome of a successful request.
+   *
+   * @param list<\Lettermint\Types\SendMailResponse> $responses
+   *   The responses, in batch order.
+   */
+  public static function fromResponses(array $responses): static {
+    $accepted = [];
+    foreach ($responses as $index => $response) {
+      $accepted[$index] = $response->message_id;
+    }
+    return new static(accepted: $accepted);
+  }
+
+  /**
+   * Creates the outcome of a failed request.
+   *
+   * @param \Lettermint\Exceptions\LettermintException $e
+   *   The exception of the request.
+   * @param list<string> $keys
+   *   The idempotency keys of the batch's emails, in batch order.
+   *
+   * @throws \Lettermint\Exceptions\LettermintException
+   *   The exception, when it proves nothing about the emails.
+   */
+  public static function fromException(LettermintException $e, array $keys): static {
+
+    if ($e instanceof RateLimitException) {
+      $delay = $e->retryAfter ?? static::RATE_LIMIT_DELAY;
+      return new static(queueAction: static::QUEUE_DELAY, delay: $delay, exception: $e);
+    }
+    $unknown_outcome = $e instanceof TimeoutException
+      || $e instanceof ConnectionException
+      || $e instanceof ServerException
+      || $e instanceof UnexpectedResponseException
+      || $e instanceof RedirectException;
+    if ($unknown_outcome) {
+      return new static(queueAction: static::QUEUE_BACKOFF, exception: $e);
+    }
+    if ($e instanceof ConflictException) {
+      return static::fromConflict($e, $keys);
+    }
+    if ($e instanceof ValidationException) {
+      return static::fromValidation($e, $keys);
+    }
+    if ($e instanceof ApiException) {
+      $accepted = static::listedAccepted($e, $keys);
+      return new static(accepted: $accepted, queueAction: static::QUEUE_SUSPEND, exception: $e);
+    }
+
+    throw $e;
+  }
+
+  /**
+   * Gets the HTTP status of the response, if there was one.
+   */
+  public function status(): ?int {
+    $e = $this->exception;
+    return match (TRUE) {
+      $e instanceof ApiException => $e->status,
+      $e instanceof UnexpectedResponseException => $e->status,
+      $e instanceof RedirectException => $e->status,
+      default => NULL,
+    };
+  }
+
+  /**
+   * Gets the error code of the API error, if there was one.
+   */
+  public function errorCode(): ?string {
+    return $this->exception instanceof ApiException ? $this->exception->errorCode : NULL;
+  }
+
+  /**
+   * Creates the outcome of idempotency conflicts (409).
+   *
+   * The entries of `details.conflicts` name an email by its batch `index`,
+   * or else by its `idempotency_key`.
+   *
+   * @param \Lettermint\Exceptions\ConflictException $e
+   *   The exception of the request.
+   * @param list<string> $keys
+   *   The idempotency keys of the batch's emails, in batch order.
+   */
+  protected static function fromConflict(ConflictException $e, array $keys): static {
+
+    $details = $e->details;
+    $conflicts = is_array($details) && is_array($details['conflicts'] ?? NULL) ? $details['conflicts'] : [];
+    $unknown = [];
+    $all_matched = $conflicts !== [];
+    foreach ($conflicts as $conflict) {
+      $index = static::conflictIndex($conflict, $keys);
+      if ($index === NULL) {
+        $all_matched = FALSE;
+        break;
+      }
+      $concurrent = ($conflict['reason'] ?? NULL) === 'concurrent_idempotent_requests';
+      if (!$concurrent || ($conflict['outcome_unknown'] ?? FALSE) === TRUE) {
+        $unknown[] = $index;
+      }
+    }
+
+    // Without conflicts that name its emails, every email is in doubt.
+    if (!$all_matched) {
+      $unknown = array_keys($keys);
+    }
+    return new static(unknown: array_values(array_unique($unknown)), queueAction: static::QUEUE_BACKOFF, exception: $e);
+  }
+
+  /**
+   * Gets the batch index of an idempotency conflict.
+   *
+   * @param mixed $conflict
+   *   An entry of `details.conflicts`.
+   * @param list<string> $keys
+   *   The idempotency keys of the batch's emails, in batch order.
+   *
+   * @return int|null
+   *   The batch index, or NULL when the entry names no email of the batch.
+   */
+  protected static function conflictIndex(mixed $conflict, array $keys): ?int {
+
+    if (!is_array($conflict)) {
+      return NULL;
+    }
+    $index = $conflict['index'] ?? NULL;
+    if (is_int($index) && isset($keys[$index])) {
+      return $index;
+    }
+
+    $key = $conflict['idempotency_key'] ?? NULL;
+    $index = is_string($key) ? array_search($key, $keys, TRUE) : FALSE;
+    return $index === FALSE ? NULL : $index;
+  }
+
+  /**
+   * Creates the outcome of a batch rejected at one email (422).
+   *
+   * Lettermint accepts a batch in order: the emails it lists as accepted are
+   * accepted, and the next one failed.
+   *
+   * @param \Lettermint\Exceptions\ValidationException $e
+   *   The exception of the request.
+   * @param list<string> $keys
+   *   The idempotency keys of the batch's emails, in batch order.
+   */
+  protected static function fromValidation(ValidationException $e, array $keys): static {
+    $accepted = static::listedAccepted($e, $keys);
+    $failed_index = $accepted === [] ? 0 : max(array_keys($accepted)) + 1;
+    $failed = isset($keys[$failed_index]) ? [$failed_index] : [];
+    return new static(accepted: $accepted, failed: $failed, queueAction: static::QUEUE_REQUEUE, exception: $e);
+  }
+
+  /**
+   * Gets the emails an API error lists as accepted before the error.
+   *
+   * @param \Lettermint\Exceptions\ApiException $e
+   *   The exception of the request; `details.accepted` lists the `index` and
+   *   `message_id` of each email accepted before the error.
+   * @param list<string> $keys
+   *   The idempotency keys of the batch's emails, in batch order.
+   *
+   * @return array<int, string|null>
+   *   The Lettermint message IDs by batch index.
+   */
+  protected static function listedAccepted(ApiException $e, array $keys): array {
+    $details = $e->details;
+    $entries = is_array($details) && is_array($details['accepted'] ?? NULL) ? $details['accepted'] : [];
+    $accepted = [];
+    foreach ($entries as $entry) {
+      if (isset($entry['index'], $keys[$entry['index']])) {
+        $accepted[(int) $entry['index']] = $entry['message_id'] ?? NULL;
+      }
+    }
+    return $accepted;
+  }
+
+}

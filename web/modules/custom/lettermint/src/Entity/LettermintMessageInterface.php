@@ -35,6 +35,11 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   const string STATUS_CANCELED = 'canceled';
 
   /**
+   * The maximum number of tags of a message, as Lettermint allows.
+   */
+  const int TAGS_MAX_COUNT = 20;
+
+  /**
    * Gets the message type, transactional or broadcast.
    */
   public function getMessageType(): string;
@@ -122,6 +127,11 @@ interface LettermintMessageInterface extends ContentEntityInterface {
 
   /**
    * Adds a tag, replacing the value of an existing tag with that name.
+   *
+   * @throws \InvalidArgumentException
+   *   When the tag breaks Lettermint's rules: a name of 1 to 32 and a value of
+   *   1 to 64 characters from [A-Za-z0-9_-], a name not starting with
+   *   "__lettermint", and at most TAGS_MAX_COUNT tags.
    */
   public function addTag(string $name, string $value): static;
 
