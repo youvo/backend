@@ -112,6 +112,7 @@ services:
     class: Drupal\lettermint\Service\LettermintSync
     arguments:
       - '@lettermint.client_factory'
+      - '@state'
       - '@lettermint.webhook_config'
   Drupal\lettermint\Service\LettermintSync: '@lettermint.sync'
 

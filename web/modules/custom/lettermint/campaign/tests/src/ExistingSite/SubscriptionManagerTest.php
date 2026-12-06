@@ -1,0 +1,1314 @@
+<?php
+
+namespace Drupal\Tests\lettermint_campaign\ExistingSite;
+
+use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Serialization\Json;
+use Drupal\Core\Logger\RfcLoggerTrait;
+use Drupal\Core\Logger\RfcLogLevel;
+use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\Core\Site\Settings;
+use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint\Service\LettermintSync;
+use Drupal\lettermint_campaign\Entity\Subscription;
+use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
+use Drupal\lettermint_campaign\Entity\Topic;
+use Drupal\lettermint_campaign\Entity\TopicInterface;
+use Drupal\lettermint_campaign\Exception\SubscriptionRefusedException;
+use Drupal\lettermint_campaign\Service\ConsentTokens;
+use Drupal\lettermint_campaign\Service\SubscriptionManager;
+use Drupal\Tests\youvo\Traits\MailInterceptTrait;
+use Drupal\Tests\youvo\Traits\RequestTrait;
+use Drupal\user\UserInterface;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response as HttpResponse;
+use PHPUnit\Framework\Attributes\Group;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use weitzman\DrupalTestTraits\ExistingSiteBase;
+
+/**
+ * Tests subscribing, double opt-in, the confirm link and housekeeping.
+ */
+#[Group('lettermint_campaign')]
+class SubscriptionManagerTest extends ExistingSiteBase {
+
+  use MailInterceptTrait;
+  use RequestTrait;
+
+  /**
+   * The path of the subscription collection.
+   */
+  const string COLLECTION = '/api/lettermint_subscription/lettermint_subscription';
+
+  /**
+   * The broadcast route of the topics.
+   */
+  protected LettermintRoute $broadcastRoute;
+
+  /**
+   * A topic with double opt-in.
+   */
+  protected TopicInterface $doubleOptInTopic;
+
+  /**
+   * A topic without double opt-in.
+   */
+  protected TopicInterface $directTopic;
+
+  /**
+   * The subscription manager.
+   */
+  protected SubscriptionManager $manager;
+
+  /**
+   * The suppression IDs the test stored in the mirror.
+   *
+   * @var string[]
+   */
+  protected array $suppressionIds = [];
+
+  /**
+   * The settings before the test changed the tokens.
+   *
+   * @var array<string, mixed>|null
+   */
+  protected ?array $settingsBefore = NULL;
+
+  /**
+   * The Lettermint ID of the test route, as the sync maps it.
+   */
+  protected string $remoteRouteId;
+
+  /**
+   * The state the test changes, as it was before the test.
+   *
+   * @var array<string, mixed>
+   */
+  protected array $stateBefore = [];
+
+  /**
+   * The requests of the mock client.
+   *
+   * @var array<int, array{request: \Psr\Http\Message\RequestInterface}>
+   */
+  protected array $history = [];
+
+  /**
+   * The entries logged to the lettermint channel.
+   *
+   * @var array<int, array{level: mixed, message: string, context: array<string, mixed>}>
+   */
+  protected array $logRecords = [];
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+
+    parent::setUp();
+    $this->interceptMails();
+
+    $suffix = strtolower($this->randomMachineName(8));
+    $this->broadcastRoute = LettermintRoute::create([
+      'id' => 'test-manager-bc-' . $suffix,
+      'label' => 'Test manager broadcast',
+      'route_type' => LettermintRoute::ROUTE_TYPE_BROADCAST,
+    ]);
+    $this->broadcastRoute->save();
+    $this->doubleOptInTopic = $this->createTopic('test_manager_doi_' . $suffix, TRUE);
+    $this->directTopic = $this->createTopic('test_manager_direct_' . $suffix, FALSE);
+
+    $this->manager = $this->container
+      ->get('lettermint_campaign.subscription_manager');
+    $state = $this->container->get('state');
+    $key = LettermintSync::ROUTE_IDS_STATE;
+    $this->stateBefore[$key] = $state->get($key);
+
+    // The sync maps the route's slug to its Lettermint ID.
+    $this->remoteRouteId = $this->container->get('uuid')->generate();
+    $route_ids = $state->get(LettermintSync::ROUTE_IDS_STATE, []);
+    $route_ids[$this->broadcastRoute->id()] = $this->remoteRouteId;
+    $state->set(LettermintSync::ROUTE_IDS_STATE, $route_ids);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function tearDown(): void {
+
+    $state = $this->container->get('state');
+    foreach ($this->stateBefore as $key => $value) {
+      $value === NULL ? $state->delete($key) : $state->set($key, $value);
+    }
+    if ($this->settingsBefore !== NULL) {
+      new Settings($this->settingsBefore);
+    }
+    if ($this->suppressionIds !== []) {
+      $storage = $this->container
+        ->get('entity_type.manager')
+        ->getStorage('lettermint_suppression');
+      $ids = $storage->getQuery()
+        ->accessCheck(FALSE)
+        ->condition('suppression_id', $this->suppressionIds, 'IN')
+        ->execute();
+      $storage->delete($storage->loadMultiple($ids));
+    }
+
+    // A topic with subscriptions can't be deleted, so the rows go first.
+    $topic_ids = [$this->doubleOptInTopic->id(), $this->directTopic->id()];
+    $subscription_storage = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription');
+    $subscription_ids = $subscription_storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('topic', $topic_ids, 'IN')
+      ->execute();
+    $subscriptions = $subscription_storage->loadMultiple($subscription_ids);
+    $subscription_storage->delete($subscriptions);
+
+    $this->doubleOptInTopic->delete();
+    $this->directTopic->delete();
+    $this->broadcastRoute->delete();
+
+    parent::tearDown();
+  }
+
+  /**
+   * Tests double opt-in from the mail to the confirm link.
+   */
+  public function testDoubleOptInConfirmation(): void {
+
+    $user = $this->createAwkwardUser();
+    $topic = $this->doubleOptInTopic;
+    $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscription->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_PROFILE, $subscription->getSource());
+    $this->assertSame($topic->getConsentVersion(), $subscription->getConsentVersion());
+    $this->assertNotNull($subscription->getSubscribedAt());
+    $this->assertNull($subscription->getConfirmedAt());
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $this->assertSame('lettermint_campaign.subscription.confirmation', $mails[0]['tag']);
+    $this->assertStringContainsString($topic->label(), $mails[0]['subject']);
+    $this->assertStringContainsString($topic->label(), $mails[0]['html']);
+
+    // Subscribing again later while pending sends the mail again.
+    $this->backdate($subscription, 60);
+    $this->interceptedMails = [];
+    $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $subscription = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscription->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $subscription->getSource());
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+
+    // Opening the link in the mail only asks, as a mail scanner would.
+    $token = $this->confirmToken($mails[0]['html']);
+    $response = $this->confirmPage($token);
+    $content = (string) $response->getContent();
+    $this->assertSame(200, $response->getStatusCode());
+    $this->assertStringContainsString('Confirm subscription', $content);
+    $this->assertStringContainsString($topic->label(), $content);
+    $robots = (string) $response->headers->get('X-Robots-Tag');
+    $this->assertStringContainsString('noindex', $robots);
+    $this->assertSame([], $response->headers->getCookies());
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+
+    // The button confirms, without a session or a cached form.
+    $cached_forms = $this->cachedFormCount();
+    $response = $this->confirmPage($token, 'POST');
+    $content = (string) $response->getContent();
+    $this->assertSame(200, $response->getStatusCode());
+    $this->assertStringContainsString('is confirmed', $content);
+    $this->assertStringNotContainsString('Confirm subscription', $content);
+    $this->assertSame([], $response->headers->getCookies());
+    $this->assertSame($cached_forms, $this->cachedFormCount());
+    $subscription = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
+    $this->assertNotNull($subscription->getConfirmedAt());
+
+    // The link used again changes nothing.
+    $confirmed_at = $subscription->getConfirmedAt();
+    foreach ([$this->confirmPage($token), $this->confirmPage($token, 'POST')] as $response) {
+      $content = (string) $response->getContent();
+      $this->assertSame(200, $response->getStatusCode());
+      $this->assertStringContainsString('already confirmed', $content);
+      $this->assertStringNotContainsString('Confirm subscription', $content);
+    }
+    $stored = $this->reload($subscription);
+    $this->assertSame($confirmed_at, $stored->getConfirmedAt());
+
+    // Subscribing while subscribed changes nothing and sends nothing.
+    $this->interceptedMails = [];
+    $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_API);
+    $subscription = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $subscription->getSource());
+    $this->assertSame([], $this->mailsTo($user));
+  }
+
+  /**
+   * Tests that invalid confirm links show a plain page and change nothing.
+   */
+  public function testConfirmLinkRefusesInvalidTokens(): void {
+
+    $manager = $this->manager;
+    $doi_topic = $this->doubleOptInTopic;
+
+    $user = $this->createAwkwardUser();
+    $subscription = $this->subscribe($user, $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $email = (string) $user->getEmail();
+    $tokens = $this->container->get('lettermint_campaign.consent_tokens');
+    $token = $tokens->confirmation($subscription, $email);
+    [$id, $expires, $hmac] = explode('.', $token);
+
+    // A token signed eight days ago has expired.
+    $expired_tokens = $this->tokensAt(time() - 8 * 86400);
+    $expired = $expired_tokens->confirmation($subscription, $email);
+    $unknown_subscription = Subscription::create(['id' => 2147483000]);
+    $unknown = $tokens->confirmation($unknown_subscription, $email);
+
+    $invalid_tokens = [
+      'tampered' => "$id.$expires." . strrev($hmac),
+      'expired' => $expired,
+      'malformed' => 'not-a-token',
+      'preferences' => $tokens->preferences($user),
+      'unknown' => $unknown,
+    ];
+    foreach ($invalid_tokens as $label => $invalid_token) {
+      $response = $this->confirmPage($invalid_token, 'POST');
+      $content = (string) $response->getContent();
+      $this->assertSame(200, $response->getStatusCode(), $label);
+      $this->assertStringNotContainsString('Confirm subscription', $content, $label);
+      $response = $this->confirmPage($invalid_token);
+      $this->assertSame(200, $response->getStatusCode(), $label);
+      $this->assertStringContainsString('This link is no longer valid.', (string) $response->getContent(), $label);
+      $robots = (string) $response->headers->get('X-Robots-Tag');
+      $this->assertStringContainsString('noindex', $robots, $label);
+    }
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+
+    // An unsubscribed row is not confirmed by an earlier link.
+    $manager->unsubscribe($user, $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $response = $this->confirmPage($token);
+    $this->assertSame(200, $response->getStatusCode());
+    $this->assertStringContainsString('This link is no longer valid.', (string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $this->statusOf($subscription));
+  }
+
+  /**
+   * Tests that a link from an earlier pending round is refused.
+   */
+  public function testConfirmLinkOfEarlierRoundRefused(): void {
+
+    $manager = $this->manager;
+    $user = $this->createAwkwardUser();
+    $topic = $this->doubleOptInTopic;
+    $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+
+    // The round began two minutes ago, and its link was sent a minute ago.
+    $this->backdate($subscription, 120);
+    $earlier_tokens = $this->tokensAt(time() - 60);
+    $earlier_token = $earlier_tokens
+      ->confirmation($subscription, (string) $user->getEmail());
+    $content = (string) $this->confirmPage($earlier_token)->getContent();
+    $this->assertStringContainsString('Confirm subscription', $content);
+
+    // A new round after an unsubscribe makes the earlier link invalid.
+    $manager->unsubscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->interceptedMails = [];
+    $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $earlier_responses = [
+      $this->confirmPage($earlier_token),
+      $this->confirmPage($earlier_token, 'POST'),
+    ];
+    foreach ($earlier_responses as $response) {
+      $content = (string) $response->getContent();
+      $this->assertSame(200, $response->getStatusCode());
+      $this->assertStringContainsString('This link is no longer valid.', $content);
+      $this->assertStringNotContainsString('Confirm subscription', $content);
+    }
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+
+    // The link of the new round works.
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $response = $this->confirmPage($this->confirmToken($mails[0]['html']), 'POST');
+    $this->assertStringContainsString('is confirmed', (string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscription));
+  }
+
+  /**
+   * Tests that a confirm link counts only for the address it was mailed to.
+   */
+  public function testConfirmLinkBoundToAddress(): void {
+
+    $user = $this->createAwkwardUser();
+    $original_email = (string) $user->getEmail();
+    $topic = $this->doubleOptInTopic;
+    $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $token = $this->confirmToken($mails[0]['html']);
+
+    // After an email change the link is refused, on GET and on POST.
+    $changed_email = "Changed+O'Neil" . $this->randomMachineName(8) . '@Example.com';
+    $user->setEmail($changed_email)->save();
+    foreach ([$this->confirmPage($token), $this->confirmPage($token, 'POST')] as $response) {
+      $content = (string) $response->getContent();
+      $this->assertSame(200, $response->getStatusCode());
+      $this->assertStringContainsString('This link is no longer valid.', $content);
+      $this->assertStringNotContainsString('Confirm subscription', $content);
+    }
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+
+    // Changing back, in another case, makes it valid again.
+    $user->setEmail(mb_strtoupper($original_email))->save();
+    $content = (string) $this->confirmPage($token)->getContent();
+    $this->assertStringContainsString('Confirm subscription', $content);
+
+    // A resend after a change mails a link for the new address.
+    $changed_email = "Changed+O'Neil" . $this->randomMachineName(8) . '@Example.com';
+    $user->setEmail($changed_email)->save();
+    $this->backdate($subscription, 60);
+    $this->interceptedMails = [];
+    $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $new_token = $this->confirmToken($mails[0]['html']);
+    $response = $this->confirmPage($new_token, 'POST');
+    $this->assertStringContainsString('is confirmed', (string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscription));
+  }
+
+  /**
+   * Tests that a blocked user's confirm link is refused.
+   */
+  public function testConfirmLinkOfBlockedUserRefused(): void {
+
+    $user = $this->createAwkwardUser();
+    $topic = $this->doubleOptInTopic;
+    $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $token = $this->confirmToken($mails[0]['html']);
+
+    $user->block()->save();
+    foreach ([$this->confirmPage($token), $this->confirmPage($token, 'POST')] as $response) {
+      $content = (string) $response->getContent();
+      $this->assertSame(200, $response->getStatusCode());
+      $this->assertStringContainsString('This link is no longer valid.', $content);
+      $this->assertStringNotContainsString('Confirm subscription', $content);
+    }
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+  }
+
+  /**
+   * Tests that a failed confirmation mail keeps the pending row.
+   */
+  public function testMailFailureKeepsPendingRow(): void {
+
+    $user = $this->createAwkwardUser();
+    $topic = $this->doubleOptInTopic;
+    $this->failMails();
+
+    $response = $this->createThroughApi($user, $topic);
+    $subscription = $this->loadSubscription($user, $topic);
+    $this->assertSame(201, $response->getStatusCode(), (string) $response->getContent());
+    $this->assertNotNull($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscription->getStatus());
+
+    // A later subscribe sends the mail again.
+    $this->mailTransportDsn = 'null://smtp.lettermint.co';
+    $this->backdate($subscription, 60);
+    $this->interceptedMails = [];
+    $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+    $this->assertCount(1, $this->mailsTo($user));
+  }
+
+  /**
+   * Tests that a topic without double opt-in subscribes at once.
+   */
+  public function testSubscribeWithoutDoubleOptIn(): void {
+
+    $manager = $this->manager;
+    $doi_topic = $this->doubleOptInTopic;
+    $direct_topic = $this->directTopic;
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([]);
+
+    $user = $this->createAwkwardUser();
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
+    $this->assertNotNull($subscription->getConfirmedAt());
+    $this->assertSame([], $this->mailsTo($user));
+    $this->assertSame([], $this->history);
+    $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+    $this->assertFalse($manager->isSubscribed($user, $doi_topic));
+  }
+
+  /**
+   * Tests that other suppressions don't hold up a direct subscribe.
+   *
+   * Hard bounces, and unsubscribes and spam complaints on other routes need
+   * no confirmation, and nothing of them is lifted.
+   */
+  public function testOtherSuppressionsKeepDirectSubscribe(): void {
+
+    $direct_topic = $this->directTopic;
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([]);
+
+    $user = $this->createAwkwardUser();
+    $hard_bounce_id = $this->storeSuppression($user, 'team', NULL, 'hard_bounce');
+    $other_route = $this->container->get('uuid')->generate();
+    $other_route_id = $this->storeSuppression($user, 'route', $other_route, 'unsubscribe');
+    $complaint_id = $this->storeSuppression($user, 'route', $other_route, 'spam_complaint');
+
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
+    $this->assertSame([], $this->mailsTo($user));
+    $this->assertSame([], $this->history);
+    $this->assertTrue($this->hasSuppression($hard_bounce_id));
+    $this->assertTrue($this->hasSuppression($other_route_id));
+    $this->assertTrue($this->hasSuppression($complaint_id));
+  }
+
+  /**
+   * Tests that a JSON:API create starts double opt-in like the manager.
+   */
+  public function testApiCreateStartsDoubleOptIn(): void {
+
+    $doi_topic = $this->doubleOptInTopic;
+
+    $user = $this->createAwkwardUser();
+    $response = $this->createThroughApi($user, $doi_topic);
+    $subscription = $this->loadSubscription($user, $doi_topic);
+    $this->assertSame(201, $response->getStatusCode(), (string) $response->getContent());
+    $this->assertNotNull($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscription->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_API, $subscription->getSource());
+    $this->assertSame($doi_topic->getConsentVersion(), $subscription->getConsentVersion());
+    $this->assertNull($subscription->getConfirmedAt());
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $this->assertNotNull($this->confirmToken($mails[0]['html']));
+    $document = Json::decode((string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $document['data']['status']);
+  }
+
+  /**
+   * Tests status changes through JSON:API PATCH.
+   */
+  public function testApiStatusChanges(): void {
+
+    $manager = $this->manager;
+    $doi_topic = $this->doubleOptInTopic;
+
+    $user = $this->createAwkwardUser();
+    $this->createThroughApi($user, $doi_topic);
+    $subscription = $this->loadSubscription($user, $doi_topic);
+    $this->assertNotNull($subscription);
+    $this->assertCount(1, $this->mailsTo($user));
+
+    // Sending "subscribed" for a pending row changes nothing and sends no
+    // mail again, however often.
+    $this->backdate($subscription, 60);
+    $subscribed_at = $this->reload($subscription)->getSubscribedAt();
+    $this->interceptedMails = [];
+    foreach ([1, 2] as $attempt) {
+      $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_SUBSCRIBED);
+      $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+      $document = Json::decode((string) $response->getContent());
+      $this->assertSame(SubscriptionInterface::STATUS_PENDING, $document['data']['status'], (string) $attempt);
+    }
+    $stored = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $stored->getStatus());
+    $this->assertNull($stored->getConfirmedAt());
+    $this->assertSame($subscribed_at, $stored->getSubscribedAt());
+    $this->assertSame(SubscriptionInterface::SOURCE_API, $stored->getSource());
+    $this->assertSame([], $this->mailsTo($user));
+
+    // "pending" is set only by the manager.
+    $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_PENDING);
+    $this->assertSame(200, $response->getStatusCode(), 'Unchanged status');
+    $manager->confirm($this->reload($subscription));
+    $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_PENDING);
+    $this->assertSame(422, $response->getStatusCode(), (string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscription));
+
+    // Unsubscribing sets the time and the source.
+    $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_UNSUBSCRIBED);
+    $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+    $stored = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $stored->getStatus());
+    $this->assertNotNull($stored->getUnsubscribedAt());
+    $this->assertSame(SubscriptionInterface::SOURCE_API, $stored->getSource());
+
+    // Subscribing again starts double opt-in again.
+    $this->interceptedMails = [];
+    $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_SUBSCRIBED);
+    $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+    $this->assertCount(1, $this->mailsTo($user));
+  }
+
+  /**
+   * Tests unsubscribing from one topic and from all.
+   */
+  public function testUnsubscribe(): void {
+
+    $manager = $this->manager;
+    $doi_topic = $this->doubleOptInTopic;
+    $direct_topic = $this->directTopic;
+
+    $user = $this->createAwkwardUser();
+    $other_user = $this->createAwkwardUser();
+    $direct = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $pending = $this->subscribe($user, $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $other = $this->subscribe($other_user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
+    $stored = $this->reload($direct);
+    $unsubscribed_at = $stored->getUnsubscribedAt();
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $stored->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_UNSUBSCRIBE, $stored->getSource());
+    $this->assertNotNull($unsubscribed_at);
+    $this->assertFalse($manager->isSubscribed($user, $direct_topic));
+
+    // A repeated unsubscribe keeps the first source. Only a spam complaint
+    // replaces it; SubscriptionWebhookTest covers that.
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $stored = $this->reload($direct);
+    $this->assertSame(SubscriptionInterface::SOURCE_UNSUBSCRIBE, $stored->getSource());
+    $this->assertSame($unsubscribed_at, $stored->getUnsubscribedAt());
+
+    // Without a row there is nothing to unsubscribe.
+    $manager->unsubscribe($other_user, $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertNull($this->loadSubscription($other_user, $doi_topic));
+
+    $manager->unsubscribeAll($user, SubscriptionInterface::SOURCE_PREFERENCES);
+    $stored = $this->reload($pending);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $stored->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $stored->getSource());
+    $stored = $this->reload($direct);
+    $this->assertSame(SubscriptionInterface::SOURCE_UNSUBSCRIBE, $stored->getSource());
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($other));
+  }
+
+  /**
+   * Tests that an unsubscribe suppression is lifted only on confirmation.
+   *
+   * Without double opt-in on the topic, a route unsubscribe still makes the
+   * subscribe pending, so that the address proves itself before the
+   * suppression goes.
+   */
+  public function testSuppressionForcesDoubleOptIn(): void {
+
+    $manager = $this->manager;
+    $direct_topic = $this->directTopic;
+    $route_id = $this->remoteRouteId;
+
+    $user = $this->createAwkwardUser();
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([
+      new HttpResponse(200, [], Json::encode(['success' => TRUE, 'status' => 'deleted', 'message' => 'Deleted'])),
+    ]);
+
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
+    $unsubscribe_id = $this->storeSuppression($user, 'route', $route_id, 'unsubscribe');
+    $hard_bounce_id = $this->storeSuppression($user, 'team', NULL, 'hard_bounce');
+    $this->interceptedMails = [];
+
+    $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $stored = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $stored->getStatus());
+    $this->assertNull($stored->getConfirmedAt());
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $this->assertSame([], $this->history);
+    $this->assertTrue($this->hasSuppression($unsubscribe_id));
+
+    $response = $this->confirmPage($this->confirmToken($mails[0]['html']), 'POST');
+    $this->assertStringContainsString('is confirmed', (string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscription));
+    $this->assertCount(1, $this->history);
+    $request = $this->history[0]['request'];
+    $this->assertSame('DELETE', $request->getMethod());
+    $path = $request->getUri()->getPath();
+    $this->assertSame('/v1/suppressions/' . $unsubscribe_id, $path);
+    $this->assertFalse($this->hasSuppression($unsubscribe_id));
+    $this->assertTrue($this->hasSuppression($hard_bounce_id));
+  }
+
+  /**
+   * Tests that a staff subscribe also waits for the confirmation.
+   */
+  public function testStaffSubscribeWithSuppressionIsPending(): void {
+
+    $direct_topic = $this->directTopic;
+    $route_id = $this->remoteRouteId;
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([]);
+
+    $user = $this->createAwkwardUser();
+    $suppression_id = $this->storeSuppression($user, 'route', $route_id, 'unsubscribe');
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_STAFF);
+
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscription->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_STAFF, $subscription->getSource());
+    $this->assertCount(1, $this->mailsTo($user));
+    $this->assertSame([], $this->history);
+    $this->assertTrue($this->hasSuppression($suppression_id));
+  }
+
+  /**
+   * Tests that a JSON:API PATCH can't skip the confirmation.
+   */
+  public function testApiResubscribeWithSuppressionIsPending(): void {
+
+    $manager = $this->manager;
+    $direct_topic = $this->directTopic;
+    $route_id = $this->remoteRouteId;
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([]);
+
+    $user = $this->createAwkwardUser();
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
+    $suppression_id = $this->storeSuppression($user, 'route', $route_id, 'unsubscribe');
+
+    $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_SUBSCRIBED);
+    $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+    $this->assertCount(1, $this->mailsTo($user));
+
+    // A second "subscribed" keeps it pending and lifts nothing.
+    $this->backdate($subscription, 60);
+    $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_SUBSCRIBED);
+    $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+    $this->assertSame([], $this->history);
+    $this->assertTrue($this->hasSuppression($suppression_id));
+  }
+
+  /**
+   * Tests that a confirmation without a team token still subscribes.
+   */
+  public function testConfirmWithoutTeamToken(): void {
+
+    $manager = $this->manager;
+    $direct_topic = $this->directTopic;
+    $route_id = $this->remoteRouteId;
+
+    $user = $this->createAwkwardUser();
+    $this->useTeamToken(NULL);
+    $this->captureLogs();
+
+    $suppression_id = $this->storeSuppression($user, 'route', $route_id, 'unsubscribe');
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscription->getStatus());
+    $this->assertTrue($manager->confirm($subscription));
+
+    $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+    $this->assertTrue($this->hasSuppression($suppression_id));
+    $warnings = $this->loggedMessages(RfcLogLevel::WARNING);
+    $this->assertCount(1, $warnings);
+    $this->assertStringContainsString('no team token', $warnings[0]);
+    $this->assertStringContainsString((string) $subscription->id(), $warnings[0]);
+    $this->assertStringContainsString((string) $direct_topic->id(), $warnings[0]);
+    $this->assertStringNotContainsStringIgnoringCase($user->getEmail(), $warnings[0]);
+  }
+
+  /**
+   * Tests that without the route's Lettermint ID nothing is held or lifted.
+   */
+  public function testResubscribeWithUnmappedRoute(): void {
+
+    $manager = $this->manager;
+    $topic = $this->directTopic;
+    $user = $this->createAwkwardUser();
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([]);
+    $this->captureLogs();
+    $this->container->get('state')->set(LettermintSync::ROUTE_IDS_STATE, []);
+
+    $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->unsubscribe($user, $topic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
+    $route_id = $this->remoteRouteId;
+    $suppression_id = $this->storeSuppression($user, 'route', $route_id, 'unsubscribe');
+    $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+
+    $this->assertTrue($manager->isSubscribed($user, $topic));
+    $this->assertSame([], $this->mailsTo($user));
+    $this->assertSame([], $this->history);
+    $this->assertTrue($this->hasSuppression($suppression_id));
+    $warnings = $this->loggedMessages(RfcLogLevel::WARNING);
+    $this->assertCount(1, $warnings);
+    $this->assertStringContainsString('drush lettermint:sync', $warnings[0]);
+    $this->assertStringContainsString('user ' . $user->id(), $warnings[0]);
+    $this->assertStringContainsString((string) $topic->id(), $warnings[0]);
+    $this->assertStringNotContainsStringIgnoringCase($user->getEmail(), $warnings[0]);
+  }
+
+  /**
+   * Tests that a refused deletion is logged and the subscription stays.
+   */
+  public function testLiftFailureKeepsSubscription(): void {
+
+    $manager = $this->manager;
+    $direct_topic = $this->directTopic;
+    $route_id = $this->remoteRouteId;
+
+    $user = $this->createAwkwardUser();
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([
+      new HttpResponse(403, [], Json::encode([
+        'message' => 'Forbidden for ' . $user->getEmail(),
+        'error' => ['code' => 'missing_ability'],
+      ])),
+    ]);
+    $this->captureLogs();
+
+    $suppression_id = $this->storeSuppression($user, 'route', $route_id, 'unsubscribe');
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->confirm($subscription);
+
+    $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+    $this->assertTrue($this->hasSuppression($suppression_id));
+    $errors = $this->loggedMessages(RfcLogLevel::ERROR);
+    $this->assertCount(1, $errors);
+    $this->assertStringContainsString('HTTP 403, error code missing_ability', $errors[0]);
+    $this->assertStringNotContainsStringIgnoringCase($user->getEmail(), $errors[0]);
+  }
+
+  /**
+   * Tests that a complaint suppression refuses a self-subscribe.
+   *
+   * The user's current address has a complaint suppression on the topic's
+   * route. Only staff may subscribe the user, and only while the address
+   * stays the same.
+   */
+  public function testSpamComplaintRefusesSelfSubscribe(): void {
+
+    $manager = $this->manager;
+    $direct_topic = $this->directTopic;
+    $route_id = $this->remoteRouteId;
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([]);
+
+    $user = $this->createAwkwardUser();
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->storeSuppression($user, 'route', $route_id, 'spam_complaint');
+    $this->assertRefused($user, $direct_topic);
+    $this->assertFalse($manager->canSubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_API));
+
+    // Through JSON:API it is a validation error, not a server error.
+    $response = $this->patchStatus($subscription, $user, SubscriptionInterface::STATUS_SUBSCRIBED);
+    $this->assertSame(422, $response->getStatusCode(), (string) $response->getContent());
+    $stored = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $stored->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $stored->getSource());
+
+    // Staff may, through JSON:API and through the manager.
+    $staff = $this->createAwkwardUser(['administer lettermint subscriptions']);
+    $response = $this->patchStatus($subscription, $staff, SubscriptionInterface::STATUS_SUBSCRIBED);
+    $this->assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+    $stored = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $stored->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_STAFF, $stored->getSource());
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_STAFF);
+    $manager->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_STAFF);
+    $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+
+    // After the user leaves again, they are still refused.
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->assertRefused($user, $direct_topic);
+    $this->assertSame([], $this->history);
+
+    // An address without a complaint suppression may subscribe.
+    $changed_email = "Changed+O'Neil" . $this->randomMachineName(8) . '@Example.com';
+    $user->setEmail($changed_email)->save();
+    $manager->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+  }
+
+  /**
+   * Tests that the source "spam_complaint" alone refuses nothing.
+   *
+   * Without a complaint suppression in the mirror, the row's source is only
+   * a record.
+   */
+  public function testSpamComplaintSourceAloneAllowsSubscribe(): void {
+
+    $manager = $this->manager;
+    $direct_topic = $this->directTopic;
+    $user = $this->createAwkwardUser();
+    $subscription = $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_SPAM_COMPLAINT);
+    $source = $this->reload($subscription)->getSource();
+    $this->assertSame(SubscriptionInterface::SOURCE_SPAM_COMPLAINT, $source);
+
+    $manager->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->assertTrue($manager->isSubscribed($user, $direct_topic));
+  }
+
+  /**
+   * Tests that a complaint without the route's Lettermint ID refuses nothing.
+   *
+   * Lettermint still suppresses the sends to the address.
+   */
+  public function testSpamComplaintWithUnmappedRoute(): void {
+
+    $direct_topic = $this->directTopic;
+    $user = $this->createAwkwardUser();
+    $this->storeSuppression($user, 'route', $this->remoteRouteId, 'spam_complaint');
+    $this->container->get('state')->set(LettermintSync::ROUTE_IDS_STATE, []);
+
+    $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertTrue($this->manager->isSubscribed($user, $direct_topic));
+  }
+
+  /**
+   * Tests that the topic's subscribe access is checked.
+   *
+   * Topic access is narrowed through hook_lettermint_topic_access(), which
+   * needs a module; the default access already refuses an anonymous account.
+   */
+  public function testTopicAccessRefusesSubscribe(): void {
+    $manager = $this->manager;
+    $direct_topic = $this->directTopic;
+    $this->expectException(SubscriptionRefusedException::class);
+    $manager->subscribe(new AnonymousUserSession(), $direct_topic, SubscriptionInterface::SOURCE_API);
+  }
+
+  /**
+   * Tests the reminder after 3 days and the end after 30 days.
+   *
+   * The jobs run at a time ten years ago, and the rows of the test are
+   * backdated relative to it, so that no real row of the site qualifies.
+   * SubscriptionHousekeepingHooksTest covers the cron schedule.
+   */
+  public function testHousekeeping(): void {
+
+    $manager = $this->manager;
+    $doi_topic = $this->doubleOptInTopic;
+    $direct_topic = $this->directTopic;
+
+    $request_time = $this->container
+      ->get('datetime.time')
+      ->getRequestTime();
+    $now = $request_time - 10 * 365 * 86400;
+    $names = ['remind', 'blocked', 'fresh', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'];
+    $users = [];
+    foreach ($names as $name) {
+      $users[$name] = $this->createAwkwardUser();
+    }
+    $remind = $this->subscribe($users['remind'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $blocked = $this->subscribe($users['blocked'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $fresh = $this->subscribe($users['fresh'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $expire = $this->subscribe($users['expire'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $subscribed = $this->subscribe($users['subscribed'], $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $unsubscribed = $this->subscribe($users['unsubscribed'], $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->unsubscribe($users['unsubscribed'], $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $users['blocked']->block()->save();
+
+    // A subscribe again after an unsubscribe that was never confirmed.
+    $resubscribed = $this->subscribe($users['resubscribed'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $manager->confirm($resubscribed);
+    $manager->unsubscribe($users['resubscribed'], $doi_topic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
+    $this->subscribe($users['resubscribed'], $doi_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $before = $this->reload($resubscribed);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $before->getStatus());
+    $this->assertNotNull($before->getUnsubscribedAt());
+
+    $this->backdate($remind, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->backdate($blocked, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->backdate($fresh, SubscriptionManager::REMIND_AFTER - 3600, $now);
+    $this->backdate($expire, SubscriptionManager::DELETE_AFTER + 60, $now, $now - 86400);
+    $this->backdate($resubscribed, SubscriptionManager::DELETE_AFTER + 60, $now, $now - 86400);
+    $this->backdate($subscribed, SubscriptionManager::DELETE_AFTER + 60, $now);
+    $this->backdate($unsubscribed, SubscriptionManager::DELETE_AFTER + 60, $now);
+    $this->interceptedMails = [];
+
+    $this->assertSame(1, $manager->remindPending($now));
+    $mails = $this->mailsTo($users['remind']);
+    $this->assertCount(1, $mails);
+    $this->assertSame('lettermint_campaign.subscription.reminder', $mails[0]['tag']);
+    $this->assertStringContainsString('Reminder', $mails[0]['subject']);
+    $this->assertNotNull($this->confirmToken($mails[0]['html']));
+    foreach (['blocked', 'fresh', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'] as $name) {
+      $this->assertSame([], $this->mailsTo($users[$name]), $name);
+    }
+    $this->assertSame($now, $this->reload($remind)->getRemindedAt());
+    $this->assertNull($this->reload($blocked)->getRemindedAt());
+    $this->assertNull($this->reload($fresh)->getRemindedAt());
+
+    // One reminder only, also when the job runs again.
+    $this->interceptedMails = [];
+    $this->assertSame(0, $manager->remindPending($now));
+    $this->assertSame([], $this->mailsTo($users['remind']));
+
+    // A first subscribe is deleted; a subscribe again goes back to
+    // unsubscribed and keeps the earlier unsubscribe time. The source stays
+    // the one of the subscribe again, which replaced the earlier one.
+    $this->assertSame(2, $manager->deletePending($now));
+    $this->assertNull(Subscription::load($expire->id()));
+    $after = $this->reload($resubscribed);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $after->getStatus());
+    $this->assertSame($before->getUnsubscribedAt(), $after->getUnsubscribedAt());
+    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $after->getSource());
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($remind));
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($fresh));
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscribed));
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $this->statusOf($unsubscribed));
+  }
+
+  /**
+   * Asserts that the manager refuses a self-subscribe of the user.
+   */
+  protected function assertRefused(UserInterface $user, TopicInterface $topic): void {
+    try {
+      $this->manager
+        ->subscribe($user, $topic, SubscriptionInterface::SOURCE_PREFERENCES);
+      $this->fail('The subscribe was not refused.');
+    }
+    catch (SubscriptionRefusedException) {
+      $this->assertFalse($this->manager->isSubscribed($user, $topic));
+    }
+  }
+
+  /**
+   * Creates a topic on the test route.
+   */
+  protected function createTopic(string $id, bool $double_opt_in): TopicInterface {
+    $topic = Topic::create([
+      'id' => $id,
+      'label' => 'Test topic ' . $id,
+      'route' => $this->broadcastRoute->id(),
+      'from_name' => 'Test',
+      'from_address' => 'test@example.org',
+      'double_opt_in' => $double_opt_in,
+    ]);
+    $topic->save();
+    return $topic;
+  }
+
+  /**
+   * Creates a user with an awkward address and the password "password".
+   *
+   * @param string[] $permissions
+   *   The permissions of the user.
+   */
+  protected function createAwkwardUser(array $permissions = []): UserInterface {
+    $user = $this->createUser($permissions, NULL, FALSE, [
+      'mail' => "O'Neil+Test" . $this->randomMachineName(8) . '@Example.com',
+      'pass' => 'password',
+    ]);
+    $this->markEntityForCleanup($user);
+    return $user;
+  }
+
+  /**
+   * Subscribes through the manager and marks the row for cleanup.
+   */
+  protected function subscribe(UserInterface $user, TopicInterface $topic, string $source): SubscriptionInterface {
+    $subscription = $this->manager->subscribe($user, $topic, $source);
+    $this->markEntityForCleanup($subscription);
+    return $subscription;
+  }
+
+  /**
+   * Moves the subscribe time of a row into the past, as time went by.
+   */
+  protected function backdate(SubscriptionInterface $subscription, int $seconds, ?int $now = NULL, ?int $reminded_at = NULL): void {
+    $now ??= $this->container->get('datetime.time')->getCurrentTime();
+    $this->reload($subscription)
+      ->setSubscribedAt($now - $seconds)
+      ->setRemindedAt($reminded_at)
+      ->markSavedByManager()
+      ->save();
+  }
+
+  /**
+   * Loads the stored row of a subscription.
+   */
+  protected function reload(SubscriptionInterface $subscription): SubscriptionInterface {
+    $stored = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription')
+      ->loadUnchanged($subscription->id());
+    $this->assertInstanceOf(SubscriptionInterface::class, $stored);
+    return $stored;
+  }
+
+  /**
+   * Gets the stored status of a subscription.
+   */
+  protected function statusOf(SubscriptionInterface $subscription): string {
+    return $this->reload($subscription)->getStatus();
+  }
+
+  /**
+   * Loads the row of a user and topic, and marks it for cleanup.
+   */
+  protected function loadSubscription(UserInterface $user, TopicInterface $topic): ?SubscriptionInterface {
+    $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription')
+      ->resetCache();
+    $subscription = Subscription::loadByUserAndTopic((int) $user->id(), $topic->id());
+    if ($subscription !== NULL) {
+      $this->markEntityForCleanup($subscription);
+    }
+    return $subscription;
+  }
+
+  /**
+   * Gets the intercepted mails to a user.
+   *
+   * @return array<int, array<string, mixed>>
+   *   The mails.
+   */
+  protected function mailsTo(UserInterface $user): array {
+    $mails = array_filter($this->interceptedMails, static fn ($mail) => $mail['to'] === [$user->getEmail()]);
+    return array_values($mails);
+  }
+
+  /**
+   * Gets the token of the confirm link in a mail body.
+   */
+  protected function confirmToken(string $html): ?string {
+    if (!preg_match('#https?://[^"]+/lettermint/confirm/([0-9]+\.[0-9]+\.[0-9a-f]{64})"#', $html, $matches)) {
+      return NULL;
+    }
+    return $matches[1];
+  }
+
+  /**
+   * Opens the confirm page anonymously, with blocker mode off.
+   *
+   * A POST submits the confirm form, as its button does.
+   */
+  protected function confirmPage(?string $token, string $method = 'GET'): Response {
+
+    $this->assertNotNull($token);
+    $parameters = [];
+    if ($method === 'POST') {
+      $parameters = [
+        'form_id' => 'lettermint_campaign_confirm_subscription',
+        'op' => 'Confirm subscription',
+      ];
+    }
+    $request = Request::create('/lettermint/confirm/' . $token, $method, $parameters);
+
+    $state = $this->container->get('state');
+    $blocker_mode = $state->get('system.blocker_mode');
+    $state->set('system.blocker_mode', FALSE);
+    try {
+      return $this->doRequest($request);
+    }
+    finally {
+      $state->set('system.blocker_mode', $blocker_mode);
+    }
+  }
+
+  /**
+   * Counts the forms in the form cache.
+   */
+  protected function cachedFormCount(): int {
+    $count = $this->container
+      ->get('database')
+      ->select('key_value_expire')
+      ->condition('collection', 'form')
+      ->countQuery()
+      ->execute()
+      ->fetchField();
+    return (int) $count;
+  }
+
+  /**
+   * Builds the tokens service at a fixed time.
+   */
+  protected function tokensAt(int $now): ConsentTokens {
+    $time = $this->createMock(TimeInterface::class);
+    $time->method('getCurrentTime')->willReturn($now);
+    return new ConsentTokens(Settings::getHashSalt(), $time);
+  }
+
+  /**
+   * Creates a subscription through JSON:API with the status "subscribed".
+   */
+  protected function createThroughApi(UserInterface $user, TopicInterface $topic): Response {
+    $body = [
+      'data' => [
+        'type' => 'lettermint_subscription--lettermint_subscription',
+        'attributes' => ['status' => SubscriptionInterface::STATUS_SUBSCRIBED],
+        'relationships' => [
+          'topic' => [
+            'data' => [
+              'type' => 'lettermint_topic--lettermint_topic',
+              'id' => $topic->uuid(),
+            ],
+          ],
+        ],
+      ],
+    ];
+    return $this->request('POST', static::COLLECTION, $user, $body);
+  }
+
+  /**
+   * Changes the status of a row through JSON:API.
+   */
+  protected function patchStatus(SubscriptionInterface $subscription, AccountInterface $account, string $status): Response {
+    $body = [
+      'data' => [
+        'type' => 'lettermint_subscription--lettermint_subscription',
+        'id' => $subscription->uuid(),
+        'attributes' => ['status' => $status],
+      ],
+    ];
+    $path = static::COLLECTION . '/' . $subscription->uuid();
+    return $this->request('PATCH', $path, $account, $body);
+  }
+
+  /**
+   * Sends an authenticated JSON:API request.
+   *
+   * @param string $method
+   *   The HTTP method.
+   * @param string $path
+   *   The path with its query.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The account the request authenticates as.
+   * @param array<string, mixed>|null $body
+   *   The document to send.
+   */
+  protected function request(string $method, string $path, AccountInterface $account, ?array $body = NULL): Response {
+    $content = $body === NULL ? NULL : Json::encode($body);
+    $request = Request::create($path, $method, content: $content);
+    $request->headers->set('Accept', 'application/vnd.api+json');
+    $request->headers->set('Content-Type', 'application/vnd.api+json');
+    $this->authenticateRequest($request, $account);
+    return $this->doRequest($request);
+  }
+
+  /**
+   * Sets the team token, or removes it with NULL, and no sending token.
+   */
+  protected function useTeamToken(?string $team_token): void {
+    $this->settingsBefore ??= Settings::getAll();
+    $settings = $this->settingsBefore;
+    $lettermint = is_array($settings['lettermint'] ?? NULL) ? $settings['lettermint'] : [];
+    $lettermint['sending_token'] = NULL;
+    $lettermint['team_token'] = $team_token;
+    new Settings(['lettermint' => $lettermint] + $settings);
+  }
+
+  /**
+   * Lets the client factory answer with the given responses only.
+   *
+   * @param \GuzzleHttp\Psr7\Response[] $responses
+   *   The responses of the Lettermint API; any further request fails.
+   */
+  protected function useResponses(array $responses): void {
+    $handler_stack = HandlerStack::create(new MockHandler($responses));
+    $handler_stack->push(Middleware::history($this->history));
+    $this->container
+      ->get('lettermint.client_factory')
+      ->useHttpClient(new Client(['handler' => $handler_stack]));
+  }
+
+  /**
+   * Stores a suppression of the user's address in the mirror.
+   */
+  protected function storeSuppression(UserInterface $user, string $scope, ?string $route_id, string $reason): string {
+    $suppression_id = 'sup-test-' . strtolower($this->randomMachineName(12));
+    $this->suppressionIds[] = $suppression_id;
+    $this->container
+      ->get('lettermint.suppression_mirror')
+      ->upsert([
+        'id' => $suppression_id,
+        'type' => 'email',
+        'value' => $user->getEmail(),
+        'scope' => $scope,
+        'route_id' => $route_id,
+        'applies_to' => 'broadcast',
+        'reason' => $reason,
+        'created_at' => '2026-12-01T10:00:00Z',
+      ]);
+    return $suppression_id;
+  }
+
+  /**
+   * Checks whether the mirror holds a suppression.
+   */
+  protected function hasSuppression(string $suppression_id): bool {
+    $count = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_suppression')
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('suppression_id', $suppression_id)
+      ->count()
+      ->execute();
+    return $count > 0;
+  }
+
+  /**
+   * Records every entry logged to the lettermint channel.
+   */
+  protected function captureLogs(): void {
+
+    $record = function (array $record): void {
+      $this->logRecords[] = $record;
+    };
+
+    $this->container
+      ->get('logger.channel.lettermint')
+      ->addLogger(new class($record) implements LoggerInterface {
+
+        use RfcLoggerTrait;
+
+        public function __construct(
+          protected \Closure $record,
+        ) {}
+
+        /**
+         * Records the log entry.
+         */
+        public function log($level, string|\Stringable $message, array $context = []): void {
+          ($this->record)(['level' => $level, 'message' => (string) $message, 'context' => $context]);
+        }
+
+      });
+  }
+
+  /**
+   * Gets the logged messages of a level with their placeholders filled in.
+   *
+   * @return string[]
+   *   The messages.
+   */
+  protected function loggedMessages(int $level): array {
+    $messages = [];
+    foreach ($this->logRecords as $record) {
+      if ($record['level'] === $level) {
+        $placeholders = array_filter($record['context'], static fn ($key) => str_starts_with($key, '@'), ARRAY_FILTER_USE_KEY);
+        $messages[] = strtr($record['message'], $placeholders);
+      }
+    }
+    return $messages;
+  }
+
+}

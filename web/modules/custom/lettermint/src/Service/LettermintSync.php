@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint\Service;
 
+use Drupal\Core\State\StateInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Entity\LettermintRouteInterface;
 use Lettermint\Lettermint;
@@ -13,6 +14,10 @@ use Lettermint\Types\WebhookData;
  *
  * The plan lists the changes; apply() writes the ones it may apply. Route
  * type drift and remote routes without config are only reported.
+ *
+ * Both keep a map from route slug to Lettermint route ID in State, since
+ * suppressions and webhooks name routes by their ID. State, not config,
+ * because a deploy would overwrite config.
  */
 class LettermintSync {
 
@@ -41,13 +46,21 @@ class LettermintSync {
    */
   const string REMOTE_BROADCAST_SLUG = 'broadcast';
 
+  /**
+   * The state key of the map from route slug to Lettermint route ID.
+   */
+  const string ROUTE_IDS_STATE = 'lettermint.route_ids';
+
   public function __construct(
     protected LettermintClientFactory $clientFactory,
+    protected StateInterface $state,
     protected WebhookConfig $webhookConfig,
   ) {}
 
   /**
    * Applies the route and webhook changes of a plan.
+   *
+   * A created route is added to the map of route IDs.
    *
    * @param list<array{action: string, target: string, details: string, payload?: array<string, mixed>}> $changes
    *   The changes from plan(). Reported changes are skipped.
@@ -56,12 +69,20 @@ class LettermintSync {
    *   When the sync token, the project ID or the webhook ID is not set.
    */
   public function apply(array $changes): void {
+
     [$client, $project_id] = $this->requireSettings();
+
     foreach ($changes as $change) {
       $target = $change['target'];
       $payload = $change['payload'] ?? [];
+      if ($change['action'] === 'create_route') {
+        $created = $client->routes->create($project_id, $payload)->data;
+        $route_ids = $this->state->get(static::ROUTE_IDS_STATE, []);
+        $route_ids[$created->slug] = $created->id;
+        $this->state->set(static::ROUTE_IDS_STATE, $route_ids);
+        continue;
+      }
       match ($change['action']) {
-        'create_route' => $client->routes->create($project_id, $payload),
         'update_route' => $client->routes->update($target, $payload),
         'update_webhook' => $client->webhooks->update($target, $payload),
         default => NULL,
@@ -71,6 +92,10 @@ class LettermintSync {
 
   /**
    * Lists how Lettermint differs from the config routes and the webhook config.
+   *
+   * Also records the slug to Lettermint route ID map in State (see
+   * getRouteId()), also when the operator then declines to apply the
+   * changes.
    *
    * @return list<array{action: string, target: string, details: string, payload?: array<string, mixed>}>
    *   The changes, empty when Lettermint is in sync. The target is the slug,
@@ -85,8 +110,10 @@ class LettermintSync {
     [$client, $project_id, $webhook_id] = $this->requireSettings();
 
     $changes = [];
+    $route_ids = [];
     $routes = LettermintRoute::loadMultiple();
     foreach ($client->routes->iterate($project_id) as $remote_route) {
+      $route_ids[$remote_route->slug] = $remote_route->id;
       $route = $routes[$remote_route->slug] ?? NULL;
       unset($routes[$remote_route->slug]);
       if ($route !== NULL) {
@@ -103,6 +130,7 @@ class LettermintSync {
         ];
       }
     }
+    $this->state->set(static::ROUTE_IDS_STATE, $route_ids);
 
     foreach ($routes as $route) {
       $tracking = $this->tracking($route->tracksOpens(), $route->tracksClicks());
@@ -129,6 +157,16 @@ class LettermintSync {
     }
 
     return $changes;
+  }
+
+  /**
+   * Gets the Lettermint route ID of a route slug.
+   *
+   * @return string|null
+   *   The ID, or NULL when the last sync did not see the route.
+   */
+  public function getRouteId(string $slug): ?string {
+    return $this->state->get(static::ROUTE_IDS_STATE, [])[$slug] ?? NULL;
   }
 
   /**

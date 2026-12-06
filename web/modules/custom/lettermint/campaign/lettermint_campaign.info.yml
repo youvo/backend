@@ -1,0 +1,10 @@
+name: Lettermint Campaign
+type: module
+description: Topics, subscriptions and campaigns sent as Lettermint broadcasts.
+package: Lettermint
+core_version_requirement: ^11
+dependencies:
+  - lettermint:lettermint
+  - lettermint:lettermint_broadcast
+  - symfony_mailer:mailer_policy
+  - symfony_mailer:symfony_mailer

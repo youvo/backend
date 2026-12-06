@@ -1,0 +1,21 @@
+lettermint_campaign.confirm:
+  path: '/lettermint/confirm/{token}'
+  defaults:
+    _controller: '\Drupal\lettermint_campaign\Controller\ConfirmController::confirm'
+    _title: 'Subscription'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET, POST]
+  options:
+    no_cache: TRUE
+
+lettermint_campaign.preferences:
+  path: '/lettermint/preferences/{token}'
+  defaults:
+    _controller: '\Drupal\lettermint_campaign\Controller\PreferencesController::preferences'
+    _title: 'Email preferences'
+  requirements:
+    _access: 'TRUE'
+  methods: [GET, POST]
+  options:
+    no_cache: TRUE

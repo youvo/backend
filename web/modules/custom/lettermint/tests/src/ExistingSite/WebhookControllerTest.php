@@ -138,7 +138,7 @@ class WebhookControllerTest extends ExistingSiteBase {
   /**
    * Tests that events the site doesn't listen to are acknowledged only.
    *
-   * Needed events are always on, so the switched-off event is an optional
+   * Required events are always on, so the switched-off event is an optional
    * one.
    */
   public function testSwitchedOff(): void {

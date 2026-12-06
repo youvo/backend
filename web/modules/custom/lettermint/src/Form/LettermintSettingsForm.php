@@ -87,14 +87,14 @@ class LettermintSettingsForm extends ConfigFormBase {
   }
 
   /**
-   * Saves the settings, with the needed and checked events as a sorted list.
+   * Saves the settings, with the required and checked events as a sorted list.
    *
-   * Needed events are disabled checkboxes, so they are not submitted.
+   * Required events are disabled checkboxes, so they are not submitted.
    */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
 
     $values = $form_state->getValue('webhook');
-    $events = array_keys($this->webhookConfig->neededEvents());
+    $events = array_keys($this->webhookConfig->requiredEvents());
     foreach ($values['events'] as $checked) {
       $events = array_merge($events, array_keys(array_filter($checked)));
     }
@@ -132,12 +132,12 @@ class LettermintSettingsForm extends ConfigFormBase {
   /**
    * Builds the event checkboxes, grouped, with their purpose.
    *
-   * Each event says what it tells and whether a module needs it. Needed events
-   * are always on, so only optional events can be switched off.
+   * Each event says what it tells and whether a module requires it. Required
+   * events are always on, so only optional events can be switched off.
    */
   protected function buildEvents(): array {
 
-    $needed = $this->webhookConfig->neededEvents();
+    $required = $this->webhookConfig->requiredEvents();
     $selected = $this->webhookConfig->getEvents();
 
     $events = [
@@ -157,7 +157,7 @@ class LettermintSettingsForm extends ConfigFormBase {
 
     foreach (LettermintWebhook::cases() as $webhook) {
       $description = $webhook->description();
-      if (isset($needed[$webhook->value])) {
+      if (isset($required[$webhook->value])) {
         $description = $this->t('@description (required)', [
           '@description' => $description,
         ]);
@@ -165,7 +165,7 @@ class LettermintSettingsForm extends ConfigFormBase {
       $group = $webhook->group()->name;
       $events[$group]['#options'][$webhook->value] = $webhook->value;
       $events[$group][$webhook->value]['#description'] = $description;
-      $events[$group][$webhook->value]['#disabled'] = isset($needed[$webhook->value]);
+      $events[$group][$webhook->value]['#disabled'] = isset($required[$webhook->value]);
       if (in_array($webhook->value, $selected, TRUE)) {
         $events[$group]['#default_value'][] = $webhook->value;
       }
@@ -209,7 +209,7 @@ class LettermintSettingsForm extends ConfigFormBase {
       ],
       [
         '3',
-        $this->t('For the health check and the suppression sync, open Manage team, then API tokens, and click Create API token. Turn on Webhooks: Read, Suppressions: Read and Write, and leave everything else off. Copy the token into <code>@team_token</code>.', [
+        $this->t('For the health check, the suppression sync and lifting an unsubscribe once someone confirms a new subscription, open Manage team, then API tokens, and click Create API token. Turn on Webhooks: Read, Suppressions: Read and Write, and leave everything else off. Copy the token into <code>@team_token</code>.', [
           '@team_token' => "\$settings['lettermint']['team_token']",
         ]),
       ],

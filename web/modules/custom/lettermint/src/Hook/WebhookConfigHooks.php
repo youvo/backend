@@ -8,7 +8,7 @@ use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Service\WebhookConfig;
 
 /**
- * Hook implementations for the webhook events the site needs.
+ * Hook implementations for the webhook events the site requires.
  */
 class WebhookConfigHooks {
 
@@ -19,12 +19,12 @@ class WebhookConfigHooks {
   ) {}
 
   /**
-   * Implements hook_lettermint_needed_webhook_events().
+   * Implements hook_lettermint_required_webhook_events().
    *
    * The accumulator and the suppression mirror use all of these events.
    */
-  #[Hook('lettermint_needed_webhook_events')]
-  public function neededWebhookEvents(): array {
+  #[Hook('lettermint_required_webhook_events')]
+  public function requiredWebhookEvents(): array {
     return [
       'message.created',
       'message.delivered',
