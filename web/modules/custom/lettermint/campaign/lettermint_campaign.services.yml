@@ -47,6 +47,7 @@ services:
   plugin.manager.lettermint_campaign_promotion:
     class: Drupal\lettermint_campaign\CampaignPromotionManager
     parent: default_plugin_manager
+  Drupal\lettermint_campaign\CampaignPromotionManager: '@plugin.manager.lettermint_campaign_promotion'
 
   # Sending: starts a campaign, finishes its chunks, settles and cancels it.
   lettermint_campaign.sender:

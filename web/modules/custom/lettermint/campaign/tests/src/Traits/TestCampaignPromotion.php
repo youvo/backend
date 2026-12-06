@@ -12,7 +12,8 @@ use Drupal\lettermint_campaign\Plugin\CampaignPromotion\CampaignPromotionBase;
  * A promotion for tests, put in place through a stub promotion manager.
  *
  * Its one setting is a free text of editorial picks. It selects the items a
- * test gives it.
+ * test gives it, records whom it selected them for and resolves the URLs a
+ * test maps.
  */
 class TestCampaignPromotion extends CampaignPromotionBase {
 
@@ -22,6 +23,25 @@ class TestCampaignPromotion extends CampaignPromotionBase {
    * @var \Drupal\lettermint_campaign\PromotionItem[]
    */
   public array $items = [];
+
+  /**
+   * The IDs of the recipients select() was called for, NULL for none.
+   *
+   * @var array<int, int|null>
+   */
+  public array $recipientIds = [];
+
+  /**
+   * The entities that resolve() returns, keyed by URL.
+   *
+   * @var \Drupal\Core\Entity\EntityInterface[]
+   */
+  public array $resolvedEntities = [];
+
+  /**
+   * Whether select() throws instead of returning the items.
+   */
+  public bool $failsToSelect = FALSE;
 
   /**
    * Builds the form of the editorial picks.
@@ -54,9 +74,13 @@ class TestCampaignPromotion extends CampaignPromotionBase {
   }
 
   /**
-   * Returns the items the test gave.
+   * Records the recipient and returns the items the test gave.
    */
   public function select(CampaignInterface $campaign, ?AccountInterface $recipient, array $settings): array {
+    $this->recipientIds[] = $recipient === NULL ? NULL : (int) $recipient->id();
+    if ($this->failsToSelect) {
+      throw new \RuntimeException('The test promotion fails to select.');
+    }
     return $this->items;
   }
 
@@ -68,10 +92,10 @@ class TestCampaignPromotion extends CampaignPromotionBase {
   }
 
   /**
-   * Resolves no URL.
+   * Resolves the URLs the test mapped.
    */
   public function resolve(string $url): ?EntityInterface {
-    return NULL;
+    return $this->resolvedEntities[$url] ?? NULL;
   }
 
   /**
