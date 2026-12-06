@@ -1,0 +1,10 @@
+entity.lettermint_campaign.edit_form:
+  title: 'Edit'
+  route_name: entity.lettermint_campaign.edit_form
+  base_route: entity.lettermint_campaign.edit_form
+
+entity.lettermint_campaign.test_send_form:
+  title: 'Send a test'
+  route_name: entity.lettermint_campaign.test_send_form
+  base_route: entity.lettermint_campaign.edit_form
+  weight: 10

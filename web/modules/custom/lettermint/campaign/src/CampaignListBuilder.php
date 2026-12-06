@@ -66,7 +66,7 @@ class CampaignListBuilder extends EntityListBuilder {
   }
 
   /**
-   * Adds scheduling, unscheduling and canceling to the operations.
+   * Adds test sends, scheduling, unscheduling and canceling to the operations.
    *
    * @param \Drupal\Core\Entity\EntityInterface $entity
    *   The campaign.
@@ -80,6 +80,7 @@ class CampaignListBuilder extends EntityListBuilder {
     $cacheability ??= new CacheableMetadata();
     $operations = parent::getDefaultOperations($entity, $cacheability);
     $sending_operations = [
+      'test_send' => $this->t('Send a test'),
       'schedule' => $this->t('Schedule'),
       'unschedule' => $this->t('Unschedule'),
       'cancel' => $this->t('Cancel'),
@@ -89,7 +90,7 @@ class CampaignListBuilder extends EntityListBuilder {
       $access = $entity->access($operation, return_as_object: TRUE);
       $cacheability->addCacheableDependency($access);
       if ($access->isAllowed()) {
-        $url = $entity->toUrl($operation . '-form');
+        $url = $entity->toUrl(strtr($operation, '_', '-') . '-form');
         $operations[$operation] = [
           'title' => $title,
           'weight' => $weight,

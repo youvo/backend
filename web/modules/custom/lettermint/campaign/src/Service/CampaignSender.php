@@ -12,14 +12,21 @@ use Drupal\Core\Lock\LockAcquiringException;
 use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\Queue\DelayedRequeueException;
 use Drupal\Core\Queue\QueueFactory;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Entity\LettermintRouteInterface;
+use Drupal\lettermint\Service\LettermintClientFactory;
+use Drupal\lettermint\Service\TrackingPolicy;
 use Drupal\lettermint_broadcast\Service\BroadcastQueue;
 use Drupal\lettermint_campaign\CampaignAudienceManager;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
+use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Plugin\CampaignAudience\CampaignAudienceInterface;
 
 /**
  * Starts a campaign, finishes its chunks, settles it as sent and cancels it.
+ *
+ * It also sends tests of a campaign that is a draft or scheduled.
  *
  * Starting puts the audience's user IDs into the recipients queue in chunks
  * of CHUNK_SIZE; that is the snapshot. The recipients worker turns each chunk
@@ -73,12 +80,14 @@ class CampaignSender {
   public function __construct(
     protected CampaignAudienceManager $audienceManager,
     protected BroadcastQueue $broadcastQueue,
+    protected LettermintClientFactory $clientFactory,
     protected Connection $database,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected KeyValueFactoryInterface $keyValueFactory,
     protected LockBackendInterface $lock,
     protected QueueFactory $queueFactory,
     protected TimeInterface $time,
+    protected TrackingPolicy $trackingPolicy,
   ) {}
 
   /**
@@ -294,11 +303,111 @@ class CampaignSender {
   }
 
   /**
+   * Creates and enqueues test messages of a campaign that isn't sent yet.
+   *
+   * The allowed addresses are the sender's own and the check recipients;
+   * they are compared case-insensitively and stored as listed. Each chosen
+   * address gets one test message, linked to the sender only for their own
+   * address. The key holds the message's UUID, so it never collides with a
+   * recipient's real key. The recipient alter hook isn't invoked: it is for
+   * the campaign's real recipients. The campaign itself stays unchanged.
+   *
+   * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
+   *   The campaign.
+   * @param \Drupal\Core\Session\AccountInterface $sender
+   *   The staff member who sends the test.
+   * @param string[] $addresses
+   *   The chosen addresses.
+   *
+   * @return int[]
+   *   The IDs of the test messages.
+   *
+   * @throws \LogicException
+   *   When the campaign is gone, not a draft or scheduled, or without topic.
+   * @throws \InvalidArgumentException
+   *   When an address is not allowed; then nothing is created.
+   */
+  public function sendTest(CampaignInterface $campaign, AccountInterface $sender, array $addresses): array {
+
+    $stored_campaign = $this->loadFresh($campaign);
+    $status = $stored_campaign?->getStatus();
+    $testable = $status === CampaignInterface::STATUS_DRAFT
+      || $status === CampaignInterface::STATUS_SCHEDULED;
+    $topic = $stored_campaign?->getTopic();
+    if (!$testable || !$topic instanceof TopicInterface) {
+      throw new \LogicException(sprintf('The campaign %s can not be tested.', $campaign->id()));
+    }
+
+    $allowed_addresses = $this->testAddresses($sender);
+    $chosen_addresses = [];
+    foreach ($addresses as $address) {
+      $normalized = mb_strtolower($address);
+      if (!isset($allowed_addresses[$normalized])) {
+        throw new \InvalidArgumentException('A test address is not allowed.');
+      }
+      $chosen_addresses[$normalized] = $allowed_addresses[$normalized];
+    }
+
+    $message_storage = $this->entityTypeManager
+      ->getStorage('lettermint_message');
+    $sender_address = mb_strtolower((string) $sender->getEmail());
+    $message_ids = [];
+    foreach ($chosen_addresses as $normalized => $address) {
+      $message = $message_storage->create([
+        'message_type' => LettermintRouteInterface::ROUTE_TYPE_BROADCAST,
+        'route' => $topic->getRouteId(),
+        'user' => $normalized === $sender_address ? $sender->id() : NULL,
+        'email' => $address,
+        'status' => LettermintMessageInterface::STATUS_QUEUED,
+        'test' => TRUE,
+      ]);
+      if (!$message instanceof LettermintMessageInterface) {
+        continue;
+      }
+      $key = 'campaign-' . $stored_campaign->id() . '-test-' . $message->uuid();
+      $message->set('idempotency_key', $key)
+        ->setTracking($this->trackingPolicy->decide($message))
+        ->addTag('campaign', (string) $stored_campaign->id())
+        ->addTag('topic', (string) $topic->id())
+        ->save();
+      $message_ids[] = (int) $message->id();
+    }
+
+    $this->broadcastQueue->enqueue($message_ids, static::BUILDER);
+    return $message_ids;
+  }
+
+  /**
    * Checks whether a chunk of a sending campaign is done.
    */
   public function isChunkDone(int $campaign_id, int $chunk): bool {
     $entry = $this->sending()->get((string) $campaign_id);
     return is_array($entry) && in_array($chunk, $entry['done'], TRUE);
+  }
+
+  /**
+   * Gets the addresses a staff member may send a test to.
+   *
+   * @return array<string, string>
+   *   The sender's own address and the check recipients, as listed, keyed by
+   *   their lowercase form.
+   */
+  public function testAddresses(AccountInterface $sender): array {
+
+    $addresses = [];
+    foreach ($this->clientFactory->getCheckRecipients() as $address) {
+      if ($address !== '') {
+        $addresses[mb_strtolower($address)] = $address;
+      }
+    }
+
+    // The sender's own address comes first, and wins over a check
+    // recipient's spelling of it.
+    $sender_address = (string) $sender->getEmail();
+    if ($sender_address !== '') {
+      $addresses = [mb_strtolower($sender_address) => $sender_address] + $addresses;
+    }
+    return $addresses;
   }
 
   /* Recipients. */

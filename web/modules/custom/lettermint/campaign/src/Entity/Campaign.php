@@ -15,6 +15,7 @@ use Drupal\lettermint_campaign\CampaignListBuilder;
 use Drupal\lettermint_campaign\Form\CampaignCancelForm;
 use Drupal\lettermint_campaign\Form\CampaignForm;
 use Drupal\lettermint_campaign\Form\CampaignScheduleForm;
+use Drupal\lettermint_campaign\Form\CampaignTestSendForm;
 use Drupal\lettermint_campaign\Form\CampaignUnscheduleForm;
 use Drupal\user\EntityOwnerTrait;
 
@@ -45,6 +46,7 @@ use Drupal\user\EntityOwnerTrait;
       'schedule' => CampaignScheduleForm::class,
       'unschedule' => CampaignUnscheduleForm::class,
       'cancel' => CampaignCancelForm::class,
+      'test_send' => CampaignTestSendForm::class,
     ],
     'access' => CampaignAccessControlHandler::class,
     'route_provider' => [
@@ -59,6 +61,7 @@ use Drupal\user\EntityOwnerTrait;
     'schedule-form' => '/admin/content/lettermint/campaigns/{lettermint_campaign}/schedule',
     'unschedule-form' => '/admin/content/lettermint/campaigns/{lettermint_campaign}/unschedule',
     'cancel-form' => '/admin/content/lettermint/campaigns/{lettermint_campaign}/cancel',
+    'test-send-form' => '/admin/content/lettermint/campaigns/{lettermint_campaign}/test',
   ],
   base_table: 'lettermint_campaign',
   translatable: FALSE,

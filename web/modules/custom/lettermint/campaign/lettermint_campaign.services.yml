@@ -49,16 +49,19 @@ services:
     parent: default_plugin_manager
   Drupal\lettermint_campaign\CampaignPromotionManager: '@plugin.manager.lettermint_campaign_promotion'
 
-  # Sending: starts a campaign, finishes its chunks, settles and cancels it.
+  # Sending: starts a campaign, finishes its chunks, settles and cancels it,
+  # and sends its tests.
   lettermint_campaign.sender:
     class: Drupal\lettermint_campaign\Service\CampaignSender
     arguments:
       - '@plugin.manager.lettermint_campaign_audience'
       - '@lettermint_broadcast.queue'
+      - '@lettermint.client_factory'
       - '@database'
       - '@entity_type.manager'
       - '@keyvalue'
       - '@lock'
       - '@queue'
       - '@datetime.time'
+      - '@lettermint.tracking_policy'
   Drupal\lettermint_campaign\Service\CampaignSender: '@lettermint_campaign.sender'

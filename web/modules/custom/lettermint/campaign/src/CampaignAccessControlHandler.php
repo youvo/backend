@@ -15,7 +15,8 @@ use Drupal\lettermint_campaign\Entity\CampaignInterface;
  * Staff with any campaign permission see the campaigns. Editing is allowed
  * while the campaign is a draft or scheduled, deleting while it is a draft or
  * canceled before sending started. Scheduling, unscheduling and canceling
- * need the permission to send and a status the transition is allowed from.
+ * need the permission to send and a status the transition is allowed from;
+ * test sends need it and a draft or scheduled campaign.
  */
 class CampaignAccessControlHandler extends EntityAccessControlHandler {
 
@@ -59,6 +60,15 @@ class CampaignAccessControlHandler extends EntityAccessControlHandler {
     if ($operation === 'schedule' || $operation === 'unschedule' || $operation === 'cancel') {
       $allowed = $account->hasPermission('send lettermint campaigns')
         && $entity->canTransition($operation);
+      return AccessResult::allowedIf($allowed)
+        ->cachePerPermissions()
+        ->addCacheableDependency($entity);
+    }
+
+    if ($operation === 'test_send') {
+      $status = $entity->getStatus();
+      $allowed = $account->hasPermission('send lettermint campaigns')
+        && ($status === CampaignInterface::STATUS_DRAFT || $status === CampaignInterface::STATUS_SCHEDULED);
       return AccessResult::allowedIf($allowed)
         ->cachePerPermissions()
         ->addCacheableDependency($entity);
