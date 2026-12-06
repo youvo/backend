@@ -5,6 +5,7 @@ namespace Drupal\lettermint_campaign\Service;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Site\Settings;
+use Drupal\Core\Url;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 
 /**
@@ -56,6 +57,16 @@ class ConsentTokens {
   public function preferences(AccountInterface $account): string {
     $id = (int) $account->id();
     return $this->sign(static::PURPOSE_PREFERENCES, $id, static::PREFERENCES_LIFETIME);
+  }
+
+  /**
+   * Gets the absolute URL of a user's preference page, for mail footers.
+   */
+  public function preferencesUrl(AccountInterface $account): string {
+    $token = $this->preferences($account);
+    return Url::fromRoute('lettermint_campaign.preferences', ['token' => $token])
+      ->setAbsolute()
+      ->toString();
   }
 
   /**
