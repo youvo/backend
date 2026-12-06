@@ -19,3 +19,43 @@ lettermint_campaign.preferences:
   methods: [GET, POST]
   options:
     no_cache: TRUE
+
+# Campaigns: the list for all campaign staff and the confirm forms of the
+# workflow. The route provider builds the add, edit and delete forms.
+entity.lettermint_campaign.collection:
+  path: '/admin/content/lettermint/campaigns'
+  defaults:
+    _entity_list: 'lettermint_campaign'
+    _title: 'Campaigns'
+  requirements:
+    _permission: 'create lettermint campaigns+edit lettermint campaigns+delete lettermint campaigns+send lettermint campaigns'
+
+entity.lettermint_campaign.schedule_form:
+  path: '/admin/content/lettermint/campaigns/{lettermint_campaign}/schedule'
+  defaults:
+    _entity_form: 'lettermint_campaign.schedule'
+    _title: 'Schedule campaign'
+  requirements:
+    _entity_access: 'lettermint_campaign.schedule'
+  options:
+    _admin_route: TRUE
+
+entity.lettermint_campaign.unschedule_form:
+  path: '/admin/content/lettermint/campaigns/{lettermint_campaign}/unschedule'
+  defaults:
+    _entity_form: 'lettermint_campaign.unschedule'
+    _title: 'Unschedule campaign'
+  requirements:
+    _entity_access: 'lettermint_campaign.unschedule'
+  options:
+    _admin_route: TRUE
+
+entity.lettermint_campaign.cancel_form:
+  path: '/admin/content/lettermint/campaigns/{lettermint_campaign}/cancel'
+  defaults:
+    _entity_form: 'lettermint_campaign.cancel'
+    _title: 'Cancel campaign'
+  requirements:
+    _entity_access: 'lettermint_campaign.cancel'
+  options:
+    _admin_route: TRUE

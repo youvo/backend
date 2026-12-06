@@ -5,6 +5,7 @@ namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint_campaign\Entity\Campaign;
 use Drupal\lettermint_campaign\Entity\Subscription;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
@@ -65,20 +66,22 @@ class TopicTest extends ExistingSiteBase {
    */
   protected function tearDown(): void {
 
-    // A topic with subscriptions can't be deleted, so the rows go first.
+    // A topic with campaigns or subscriptions can't be deleted, so those go
+    // first.
     $topic_ids = [];
     foreach ($this->topics as $topic) {
       $topic_ids[] = $topic->id();
     }
     if ($topic_ids !== []) {
-      $storage = $this->container
-        ->get('entity_type.manager')
-        ->getStorage('lettermint_subscription');
-      $ids = $storage->getQuery()
-        ->accessCheck(FALSE)
-        ->condition('topic', $topic_ids, 'IN')
-        ->execute();
-      $storage->delete($storage->loadMultiple($ids));
+      $entity_type_manager = $this->container->get('entity_type.manager');
+      foreach (['lettermint_campaign', 'lettermint_subscription'] as $entity_type_id) {
+        $storage = $entity_type_manager->getStorage($entity_type_id);
+        $ids = $storage->getQuery()
+          ->accessCheck(FALSE)
+          ->condition('topic', $topic_ids, 'IN')
+          ->execute();
+        $storage->delete($storage->loadMultiple($ids));
+      }
     }
     foreach ($this->topics as $topic) {
       if (Topic::load($topic->id()) !== NULL) {
@@ -195,12 +198,47 @@ class TopicTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a topic with campaigns can't be deleted.
+   *
+   * A campaign is a record, and its route and sender come from the topic.
+   */
+  public function testTopicWithCampaignsNotDeleted(): void {
+
+    $topic = $this->createTopic();
+    $campaign = Campaign::create([
+      'label' => 'Test campaign',
+      'topic' => $topic->id(),
+    ]);
+    $campaign->cancel()->save();
+    $this->markEntityForCleanup($campaign);
+    $this->assertFalse($topic->hasSubscriptions());
+    $this->assertTrue($topic->hasCampaigns());
+
+    try {
+      $topic->delete();
+      $this->fail('The topic was deleted.');
+    }
+    catch (EntityStorageException) {
+      $this->addToAssertionCount(1);
+    }
+    $this->assertNotNull(Topic::load($topic->id()));
+
+    $form = $this->deleteForm($topic);
+    $this->assertNotSame('submit', $form['actions']['submit']['#type'] ?? NULL);
+    $html = (string) $this->container
+      ->get('renderer')
+      ->renderInIsolation($form);
+    $this->assertStringContainsString('has campaigns', $html);
+  }
+
+  /**
    * Tests that a topic without subscriptions can be deleted.
    */
   public function testTopicWithoutSubscriptionsDeleted(): void {
 
     $topic = $this->createTopic();
     $this->assertFalse($topic->hasSubscriptions());
+    $this->assertFalse($topic->hasCampaigns());
     $form = $this->deleteForm($topic);
     $this->assertSame('submit', $form['actions']['submit']['#type'] ?? NULL);
 
