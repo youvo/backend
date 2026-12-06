@@ -10,6 +10,7 @@ use Drupal\lettermint_campaign\Entity\Subscription;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
+use Drupal\Tests\youvo\Traits\MailInterceptTrait;
 use Drupal\Tests\youvo\Traits\RequestTrait;
 use Drupal\user\UserInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -23,6 +24,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 #[Group('lettermint_campaign')]
 class SubscriptionAccessTest extends ExistingSiteBase {
 
+  use MailInterceptTrait;
   use RequestTrait;
 
   /**
@@ -61,6 +63,7 @@ class SubscriptionAccessTest extends ExistingSiteBase {
   protected function setUp(): void {
 
     parent::setUp();
+    $this->interceptMails();
 
     $suffix = strtolower($this->randomMachineName(8));
     $this->broadcastRoute = LettermintRoute::create([
@@ -75,6 +78,7 @@ class SubscriptionAccessTest extends ExistingSiteBase {
       'route' => $this->broadcastRoute->id(),
       'from_name' => 'Test',
       'from_address' => 'test@example.org',
+      'double_opt_in' => FALSE,
     ]);
     $this->topic->save();
 
@@ -236,7 +240,7 @@ class SubscriptionAccessTest extends ExistingSiteBase {
     $response = $this->request('PATCH', $path, $this->staff, $body);
     $this->assertSame(403, $response->getStatusCode());
     $stored = Subscription::load($subscription->id());
-    $this->assertNull($stored->getConfirmedAt());
+    $this->assertSame($subscription->getConfirmedAt(), $stored->getConfirmedAt());
   }
 
   /**
@@ -363,17 +367,14 @@ class SubscriptionAccessTest extends ExistingSiteBase {
 
   /**
    * Creates a subscribed row of the user to the topic.
+   *
+   * Only the subscription manager writes the consent fields; a direct save
+   * would be routed through it with the source "api".
    */
   protected function createSubscription(UserInterface $user): SubscriptionInterface {
-    $subscription = Subscription::create([
-      'user' => $user->id(),
-      'topic' => $this->topic->id(),
-      'status' => SubscriptionInterface::STATUS_SUBSCRIBED,
-      'subscribed_at' => \Drupal::time()->getRequestTime(),
-      'consent_version' => 1,
-      'source' => SubscriptionInterface::SOURCE_PROFILE,
-    ]);
-    $subscription->save();
+    $subscription = $this->container
+      ->get('lettermint_campaign.subscription_manager')
+      ->subscribe($user, $this->topic, SubscriptionInterface::SOURCE_PROFILE);
     $this->markEntityForCleanup($subscription);
     return $subscription;
   }

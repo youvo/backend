@@ -37,9 +37,17 @@ use Drupal\lettermint_campaign\SubscriptionStorageSchema;
   admin_permission: 'administer lettermint subscriptions',
   constraints: [
     'LettermintUniqueSubscription' => [],
+    'LettermintSubscriptionStatus' => [],
   ],
 )]
 class Subscription extends ContentEntityBase implements SubscriptionInterface {
+
+  /**
+   * Whether the subscription manager saves the subscription.
+   *
+   * Not stored; removed after the save.
+   */
+  protected bool $savedByManager = FALSE;
 
   /**
    * Loads the subscription of a user to a topic.
@@ -66,6 +74,102 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
     if ($current_user->isAuthenticated()) {
       $values += ['user' => $current_user->id()];
     }
+  }
+
+  /**
+   * Sets the status.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setStatus(string $status): static {
+    $this->set('status', $status);
+    return $this;
+  }
+
+  /**
+   * Sets the time of the subscription.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setSubscribedAt(?int $timestamp): static {
+    $this->set('subscribed_at', $timestamp);
+    return $this;
+  }
+
+  /**
+   * Sets the time of the confirmation by mail.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setConfirmedAt(?int $timestamp): static {
+    $this->set('confirmed_at', $timestamp);
+    return $this;
+  }
+
+  /**
+   * Sets the time of the unsubscription.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setUnsubscribedAt(?int $timestamp): static {
+    $this->set('unsubscribed_at', $timestamp);
+    return $this;
+  }
+
+  /**
+   * Sets the time of the last reminder to confirm.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setRemindedAt(?int $timestamp): static {
+    $this->set('reminded_at', $timestamp);
+    return $this;
+  }
+
+  /**
+   * Sets the version of the consent text the user agreed to.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setConsentVersion(int $version): static {
+    $this->set('consent_version', $version);
+    return $this;
+  }
+
+  /**
+   * Sets the way of the last change.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setSource(string $source): static {
+    $this->set('source', $source);
+    return $this;
+  }
+
+  /**
+   * Marks the next save as one of the subscription manager.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function markSavedByManager(): static {
+    $this->savedByManager = TRUE;
+    return $this;
+  }
+
+  /**
+   * Removes the mark of the subscription manager after the save.
+   */
+  public function postSave(EntityStorageInterface $storage, $update = TRUE): void {
+    parent::postSave($storage, $update);
+    $this->savedByManager = FALSE;
   }
 
   /**
@@ -149,6 +253,13 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
    */
   public function getSource(): ?string {
     return $this->get('source')->value;
+  }
+
+  /**
+   * Checks whether the subscription manager saves the subscription.
+   */
+  public function isSavedByManager(): bool {
+    return $this->savedByManager;
   }
 
   /**

@@ -6,3 +6,5 @@ core_version_requirement: ^11
 dependencies:
   - lettermint:lettermint
   - lettermint:lettermint_broadcast
+  - symfony_mailer:mailer_policy
+  - symfony_mailer:symfony_mailer

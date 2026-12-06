@@ -1,0 +1,29 @@
+services:
+
+  # Subscriptions: consent changes, signed links and the confirmation mail.
+  lettermint_campaign.subscription_manager:
+    class: Drupal\lettermint_campaign\Service\SubscriptionManager
+    arguments:
+      - '@lettermint.client_factory'
+      - '@lettermint_campaign.confirmation_mailer'
+      - '@lettermint_campaign.consent_tokens'
+      - '@entity_type.manager'
+      - '@lettermint.sync'
+      - '@logger.channel.lettermint'
+      - '@lettermint.suppression_mirror'
+      - '@datetime.time'
+  Drupal\lettermint_campaign\Service\SubscriptionManager: '@lettermint_campaign.subscription_manager'
+
+  lettermint_campaign.consent_tokens:
+    class: Drupal\lettermint_campaign\Service\ConsentTokens
+    factory: ['Drupal\lettermint_campaign\Service\ConsentTokens', 'fromSettings']
+    arguments:
+      - '@datetime.time'
+  Drupal\lettermint_campaign\Service\ConsentTokens: '@lettermint_campaign.consent_tokens'
+
+  # Mail: the confirmation of a subscription. symfony_mailer's compiler pass
+  # sets the base tag from #[MailerInfo].
+  lettermint_campaign.confirmation_mailer:
+    class: Drupal\lettermint_campaign\Mailer\ConfirmationMailer
+    autowire: true
+  Drupal\lettermint_campaign\Mailer\ConfirmationMailer: '@lettermint_campaign.confirmation_mailer'

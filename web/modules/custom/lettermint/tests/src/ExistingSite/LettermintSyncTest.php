@@ -40,6 +40,35 @@ class LettermintSyncTest extends ExistingSiteBase {
   protected array $history = [];
 
   /**
+   * The map of route IDs before the test.
+   *
+   * @var array<string, string>|null
+   */
+  protected ?array $routeIdsBefore = NULL;
+
+  /**
+   * Saves the map of route IDs, which the sync replaces.
+   */
+  protected function setUp(): void {
+    parent::setUp();
+    $this->routeIdsBefore = \Drupal::state()->get(LettermintSync::ROUTE_IDS_STATE);
+  }
+
+  /**
+   * Restores the map of route IDs.
+   */
+  protected function tearDown(): void {
+    $state = \Drupal::state();
+    if ($this->routeIdsBefore === NULL) {
+      $state->delete(LettermintSync::ROUTE_IDS_STATE);
+    }
+    else {
+      $state->set(LettermintSync::ROUTE_IDS_STATE, $this->routeIdsBefore);
+    }
+    parent::tearDown();
+  }
+
+  /**
    * Tests the changes the plan lists for the test's routes and the webhook.
    */
   public function testPlan(): void {
@@ -91,6 +120,16 @@ class LettermintSyncTest extends ExistingSiteBase {
     $this->assertArrayNotHasKey('route-drift', $actions);
     $this->assertSame(['unmanaged_route'], $actions['test-sync-remote-only']);
     $this->assertSame(['update_webhook'], $actions[static::WEBHOOK_ID]);
+
+    // The plan replaces the map of route IDs with the listed routes.
+    $this->assertSame([
+      'test-sync-same' => 'route-same',
+      'test-sync-renamed' => 'route-renamed',
+      'test-sync-drift' => 'route-drift',
+      'test-sync-remote-only' => 'route-remote-only',
+    ], \Drupal::state()->get(LettermintSync::ROUTE_IDS_STATE));
+    $this->assertSame('route-drift', $sync->getRouteId('test-sync-drift'));
+    $this->assertNull($sync->getRouteId('test-sync-new'));
     $this->assertSame([
       'events' => $webhook_config->getEvents(),
       'enabled' => $webhook_config->isEnabled(),
@@ -128,9 +167,12 @@ class LettermintSyncTest extends ExistingSiteBase {
    */
   public function testApplySkipsReports(): void {
 
+    $state = \Drupal::state();
+    $state->set(LettermintSync::ROUTE_IDS_STATE, ['test-sync-old' => 'route-old']);
+    $created = $this->remoteRoute('route-new', 'test-sync-new', 'New');
     $route = $this->remoteRoute('route-renamed', 'test-sync-renamed', 'Renamed');
     $sync = $this->sync([
-      $this->json(['data' => $route, 'message' => 'Created.']),
+      $this->json(['data' => $created, 'message' => 'Created.']),
       $this->json(['data' => $route, 'message' => 'Updated.']),
       $this->json(['data' => $this->webhook(), 'message' => 'Updated.']),
     ]);
@@ -186,6 +228,12 @@ class LettermintSyncTest extends ExistingSiteBase {
       'PUT /v1/routes/route-renamed',
       'PUT /v1/webhooks/' . static::WEBHOOK_ID,
     ], $requests);
+
+    // The created route joins the map of route IDs.
+    $this->assertSame([
+      'test-sync-old' => 'route-old',
+      'test-sync-new' => 'route-new',
+    ], $state->get(LettermintSync::ROUTE_IDS_STATE));
   }
 
   /**
@@ -200,6 +248,7 @@ class LettermintSyncTest extends ExistingSiteBase {
     $factory->method('getWebhookId')->willReturn(static::WEBHOOK_ID);
     $sync = new LettermintSync(
       $factory,
+      \Drupal::state(),
       \Drupal::service('lettermint.webhook_config'),
     );
 
@@ -235,6 +284,7 @@ class LettermintSyncTest extends ExistingSiteBase {
 
     return new LettermintSync(
       $factory,
+      \Drupal::state(),
       \Drupal::service('lettermint.webhook_config'),
     );
   }

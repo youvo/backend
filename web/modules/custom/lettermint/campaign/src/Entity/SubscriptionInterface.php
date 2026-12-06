@@ -127,4 +127,76 @@ interface SubscriptionInterface extends ContentEntityInterface {
    */
   public function getSource(): ?string;
 
+  /**
+   * Sets the status.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setStatus(string $status): static;
+
+  /**
+   * Sets the time of the subscription.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setSubscribedAt(?int $timestamp): static;
+
+  /**
+   * Sets the time of the confirmation by mail.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setConfirmedAt(?int $timestamp): static;
+
+  /**
+   * Sets the time of the unsubscription.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setUnsubscribedAt(?int $timestamp): static;
+
+  /**
+   * Sets the time of the last reminder to confirm.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setRemindedAt(?int $timestamp): static;
+
+  /**
+   * Sets the version of the consent text the user agreed to.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setConsentVersion(int $version): static;
+
+  /**
+   * Sets the way of the last change.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setSource(string $source): static;
+
+  /**
+   * Marks the next save as one of the subscription manager.
+   *
+   * A save without the mark, such as a JSON:API write, is routed through the
+   * manager's logic. The mark is removed after the save.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function markSavedByManager(): static;
+
+  /**
+   * Checks whether the subscription manager saves the subscription.
+   */
+  public function isSavedByManager(): bool;
+
 }
