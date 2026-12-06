@@ -153,8 +153,8 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   /**
    * Marks the message as possibly, but not provably accepted by Lettermint.
    *
-   * The caller saves the message.
+   * Records the time it became unknown. The caller saves the message.
    */
-  public function markOutcomeUnknown(): static;
+  public function markOutcomeUnknown(int $time): static;
 
 }

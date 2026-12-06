@@ -179,6 +179,48 @@ class WebhookHealthTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a broadcast without progress for an hour is stalled.
+   *
+   * The check runs at a time long before the site's own messages, so only
+   * the test's messages fall into its windows.
+   */
+  public function testStalledBroadcast(): void {
+
+    $now = 1000000000;
+    $this->broadcastMessage(['created' => $now - 600]);
+    $this->broadcastMessage([
+      'message_type' => 'transactional',
+      'created' => $now - 7200,
+    ]);
+    $this->broadcastMessage(['test' => TRUE, 'created' => $now - 7200]);
+    $this->assertSame([], $this->stalledProblems($now));
+
+    $this->broadcastMessage(['created' => $now - 7200]);
+    $this->assertCount(1, $this->stalledProblems($now));
+    $this->assertSame([], $this->stalledProblems($now, FALSE));
+
+    $accepted = $this->broadcastMessage(['created' => $now - 7200]);
+    $accepted->markAccepted('lm-' . $this->randomMachineName(), $now - 600);
+    $accepted->save();
+    $this->assertSame([], $this->stalledProblems($now));
+  }
+
+  /**
+   * Tests that a broadcast outcome counts while it became unknown recently.
+   */
+  public function testUnknownBroadcastOutcome(): void {
+
+    $now = 1000000000;
+    $old_unknown = $this->broadcastMessage(['created' => $now - 8 * 86400]);
+    $old_unknown->markOutcomeUnknown($now - 8 * 86400)->save();
+    $this->assertSame([], $this->stalledProblems($now));
+
+    $recent_unknown = $this->broadcastMessage(['created' => $now - 86400]);
+    $recent_unknown->markOutcomeUnknown($now - 86400)->save();
+    $this->assertCount(1, $this->stalledProblems($now));
+  }
+
+  /**
    * Tests that an API error becomes a problem instead of an exception.
    */
   public function testApiError(): void {
@@ -255,8 +297,10 @@ class WebhookHealthTest extends ExistingSiteBase {
    *
    * @param \GuzzleHttp\Psr7\Response[] $responses
    *   The responses of the Lettermint API, in the order of the requests.
+   * @param bool $sending_token
+   *   Whether the site also has a sending token.
    */
-  protected function health(array $responses): WebhookHealth {
+  protected function health(array $responses, bool $sending_token = FALSE): WebhookHealth {
     $client = new Lettermint(
       teamToken: 'lm_team_test',
       httpClient: new Client(['handler' => HandlerStack::create(new MockHandler($responses))]),
@@ -264,6 +308,7 @@ class WebhookHealthTest extends ExistingSiteBase {
     $factory = $this->createMock(LettermintClientFactory::class);
     $factory->method('get')->willReturn($client);
     $factory->method('hasTeamToken')->willReturn(TRUE);
+    $factory->method('hasSendingToken')->willReturn($sending_token);
     $factory->method('getWebhookId')->willReturn('wh-test');
     return $this->build($factory);
   }
@@ -283,6 +328,44 @@ class WebhookHealthTest extends ExistingSiteBase {
       \Drupal::state(),
       \Drupal::service('lettermint.webhook_config'),
     );
+  }
+
+  /**
+   * Creates a queued broadcast message for the test.
+   *
+   * @param array<string, mixed> $values
+   *   The values that differ from a queued non-test broadcast message.
+   */
+  protected function broadcastMessage(array $values): LettermintMessage {
+    $message = LettermintMessage::create($values + [
+      'message_type' => 'broadcast',
+      'email' => 'Health.Test+' . $this->randomMachineName() . '@Example.org',
+      'test' => FALSE,
+    ]);
+    $message->save();
+    $this->markEntityForCleanup($message);
+    return $message;
+  }
+
+  /**
+   * Checks a healthy webhook and gets the broadcast problems.
+   *
+   * @param int $now
+   *   The time of the check.
+   * @param bool $sending_token
+   *   Whether the site has a sending token.
+   *
+   * @return string[]
+   *   The broadcast problems.
+   */
+  protected function stalledProblems(int $now, bool $sending_token = TRUE): array {
+    $health = $this->health([
+      $this->webhook(['last_called_at' => gmdate('Y-m-d\TH:i:s\Z', $now)]),
+      ...$this->noDeliveries(),
+    ], $sending_token);
+    $result = $health->check($now, $now - 3600);
+    $this->assertNotNull($result);
+    return $this->problems($result, 'Broadcast stalled:');
   }
 
   /**

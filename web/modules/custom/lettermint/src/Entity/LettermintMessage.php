@@ -221,10 +221,11 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
   /**
    * Marks the message as possibly, but not provably accepted by Lettermint.
    *
-   * The caller saves the message.
+   * Records the time it became unknown. The caller saves the message.
    */
-  public function markOutcomeUnknown(): static {
+  public function markOutcomeUnknown(int $time): static {
     $this->set('status', static::STATUS_OUTCOME_UNKNOWN);
+    $this->set('outcome_unknown_at', $time);
     return $this;
   }
 
@@ -290,6 +291,7 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
 
     $timestamps = [
       'accepted_at' => new TranslatableMarkup('Accepted'),
+      'outcome_unknown_at' => new TranslatableMarkup('Outcome unknown'),
       'delivered_at' => new TranslatableMarkup('Delivered'),
       'hard_bounced_at' => new TranslatableMarkup('Hard bounced'),
       'spam_complaint_at' => new TranslatableMarkup('Spam complaint'),

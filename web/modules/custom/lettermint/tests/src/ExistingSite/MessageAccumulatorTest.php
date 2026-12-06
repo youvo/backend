@@ -76,7 +76,7 @@ class MessageAccumulatorTest extends ExistingSiteBase {
       'email' => 'Unknown.Outcome+test@Example.com',
       'route' => $this->route->id(),
     ]);
-    $unknown->markOutcomeUnknown()->save();
+    $unknown->markOutcomeUnknown(time())->save();
     $this->markEntityForCleanup($unknown);
     $status = $this->reload($unknown)->getStatus();
     $this->assertSame(LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN, $status);

@@ -172,9 +172,10 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     $items = $this->payloads->getMultiple(array_keys($sendable_messages));
     $unbuilt_messages = array_diff_key($sendable_messages, $items);
     if ($unbuilt_messages !== [] && $attempted) {
+      $request_time = $this->time->getRequestTime();
       $unbuilt_ids = [];
       foreach ($unbuilt_messages as $message) {
-        $message->markOutcomeUnknown()->save();
+        $message->markOutcomeUnknown($request_time)->save();
         $unbuilt_ids[] = $message->id();
       }
       $this->logger
@@ -304,7 +305,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
         $counts['failed']++;
       }
       elseif ($given_up || in_array($index, $outcome->unknown, TRUE)) {
-        $message->markOutcomeUnknown();
+        $message->markOutcomeUnknown($request_time);
         $counts['unknown']++;
       }
       else {
