@@ -72,7 +72,8 @@ class TopicSubscribersByTypeTest extends ExistingSiteBase {
     $expected = [
       'all' => [$creative, $manager, $organization, $prospect, $staff],
       'creative' => [$creative, $manager],
-      'organization' => [$organization, $prospect],
+      'organization' => [$organization],
+      'prospect' => [$prospect],
     ];
     $campaign = $this->createCampaign(['topic' => $topic->id()]);
     foreach ($expected as $user_type => $users) {

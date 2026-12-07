@@ -16,7 +16,7 @@ use Drupal\lettermint_campaign\Plugin\CampaignAudience\TopicSubscribers;
  * Sends a campaign to the subscribers of its topic of one user type.
  *
  * The setting "user_type" is "all", "creative" (the role creative, managers
- * included) or "organization" (the roles organization and prospect). Only
+ * included), "organization" or "prospect" (the role of the same name). Only
  * "all" includes staff without one of these roles.
  */
 #[CampaignAudience(
@@ -32,7 +32,8 @@ class TopicSubscribersByType extends TopicSubscribers implements ConfigurableInt
    */
   const array USER_TYPE_ROLES = [
     'creative' => ['creative'],
-    'organization' => ['organization', 'prospect'],
+    'organization' => ['organization'],
+    'prospect' => ['prospect'],
   ];
 
   /**
@@ -128,7 +129,8 @@ class TopicSubscribersByType extends TopicSubscribers implements ConfigurableInt
       '#options' => [
         'all' => $this->t('All subscribers'),
         'creative' => $this->t('Creatives'),
-        'organization' => $this->t('Organizations, prospects included'),
+        'organization' => $this->t('Organizations'),
+        'prospect' => $this->t('Prospects'),
       ],
       '#required' => TRUE,
       '#default_value' => $this->getConfiguration()['user_type'],

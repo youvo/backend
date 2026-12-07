@@ -85,7 +85,7 @@ class CampaignHooksTest extends ExistingSiteBase {
   }
 
   /**
-   * Creatives and organizations get their segment, staff users none.
+   * Creatives, organizations and prospects get their segment, staff none.
    */
   public function testSegment(): void {
 
@@ -93,7 +93,7 @@ class CampaignHooksTest extends ExistingSiteBase {
     $this->assertSame('creative', $this->segment($creative));
 
     $prospect = $this->createOrganization('prospect');
-    $this->assertSame('organization', $this->segment($prospect));
+    $this->assertSame('prospect', $this->segment($prospect));
 
     $organization = $this->createOrganization('organization');
     $this->assertSame('organization', $this->segment($organization));

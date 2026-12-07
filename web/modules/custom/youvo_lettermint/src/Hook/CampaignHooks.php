@@ -49,14 +49,16 @@ class CampaignHooks {
    * Implements hook_lettermint_campaign_recipient_alter().
    *
    * Tags the message with the segment of the recipient, so the stats tell
-   * creatives and organizations apart. Staff users share the bundle class of
-   * creatives, so a creative also needs the role.
+   * creatives, organizations and prospects apart. Prospects share the bundle
+   * class of organizations and staff users that of creatives, so the role
+   * decides.
    */
   #[Hook('lettermint_campaign_recipient_alter')]
   public function lettermintCampaignRecipientAlter(LettermintMessageInterface $message, CampaignInterface $campaign, AccountInterface $recipient): void {
 
     if (Profile::isOrganization($recipient)) {
-      $message->addTag('segment', 'organization');
+      $segment = $recipient->hasRole('prospect') ? 'prospect' : 'organization';
+      $message->addTag('segment', $segment);
       return;
     }
 
