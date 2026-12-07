@@ -9,6 +9,7 @@ dependencies:
     - field.field.user.user.field_education
     - field.field.user.user.field_jobs
     - field.field.user.user.field_last_password_reset
+    - field.field.user.user.field_mail_tracking
     - field.field.user.user.field_name
     - field.field.user.user.field_newsletter
     - field.field.user.user.field_password_expiration
@@ -85,13 +86,6 @@ content:
       size: 60
       placeholder: ''
     third_party_settings: {  }
-  field_newsletter:
-    type: boolean_checkbox
-    weight: 12
-    region: content
-    settings:
-      display_label: true
-    third_party_settings: {  }
   field_phone:
     type: string_textfield
     weight: 9
@@ -152,12 +146,14 @@ content:
       placeholder: ''
     third_party_settings: {  }
   lettermint_subscriptions:
-    weight: 13
+    weight: 12
     region: content
     settings: {  }
     third_party_settings: {  }
 hidden:
   field_last_password_reset: true
+  field_mail_tracking: true
+  field_newsletter: true
   field_password_expiration: true
   field_pending_expire_sent: true
   langcode: true
