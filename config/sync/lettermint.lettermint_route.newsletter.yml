@@ -1,0 +1,10 @@
+uuid: 94f57c66-4e4c-4d05-b2e9-897ed6521594
+langcode: en
+status: true
+dependencies: {  }
+id: newsletter
+label: Newsletter
+route_type: broadcast
+track_opens: true
+track_clicks: true
+default: false

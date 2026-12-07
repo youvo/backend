@@ -80,6 +80,8 @@ class BlockerModeTest extends UnitTestCase {
       'login' => ['user.login', FALSE],
       'mail door' => ['mailer_door.go', FALSE],
       'lettermint webhook' => ['lettermint.webhook', FALSE],
+      'lettermint confirm' => ['lettermint_campaign.confirm', FALSE],
+      'lettermint preferences' => ['lettermint_campaign.preferences', FALSE],
       'logbook' => ['logbook.page', TRUE],
     ];
   }

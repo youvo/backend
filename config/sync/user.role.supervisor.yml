@@ -26,6 +26,8 @@ dependencies:
     - correspondence
     - courses
     - feedback
+    - lettermint
+    - lettermint_campaign
     - lifecycle
     - logbook
     - mailer
@@ -48,11 +50,17 @@ permissions:
   - 'access navigation'
   - 'access site'
   - 'administer feedback'
+  - 'administer lettermint'
+  - 'administer lettermint subscriptions'
+  - 'administer lettermint topics'
   - 'administer projects'
   - 'archive projects'
   - 'bypass organization field access'
   - 'bypass project_lifecycle transition access'
+  - 'create lettermint campaigns'
   - 'create project'
+  - 'delete lettermint campaigns'
+  - 'edit lettermint campaigns'
   - 'general manager access'
   - 'manage correspondence notes'
   - 'restful delete organization:manage'
@@ -81,6 +89,7 @@ permissions:
   - 'restful post project:show'
   - 'restful post project:submit'
   - 'restful post question:submission'
+  - 'send lettermint campaigns'
   - 'send project mails'
   - 'update any project'
   - 'upload project result files'
@@ -89,6 +98,8 @@ permissions:
   - 'view courses'
   - 'view detectable log'
   - 'view hidden projects'
+  - 'view lettermint messages'
+  - 'view lettermint stats'
   - 'view observable log'
   - 'view statistics'
   - 'view user email addresses'
