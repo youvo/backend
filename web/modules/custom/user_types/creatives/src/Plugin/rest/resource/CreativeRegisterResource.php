@@ -175,7 +175,12 @@ class CreativeRegisterResource extends ResourceBase {
           'language' => $this->languageManager->getLanguage($langcode),
         ]
       )->toString();
-      $this->eventDispatcher->dispatch(new CreativeRegisterEvent($creative, $link));
+      $event = new CreativeRegisterEvent(
+        $creative,
+        $link,
+        newsletter: $attributes['newsletter'] ?? FALSE,
+      );
+      $this->eventDispatcher->dispatch($event);
     }
     catch (FieldAwareHttpException $e) {
       return new ModifiedResourceResponse([
@@ -216,10 +221,11 @@ class CreativeRegisterResource extends ResourceBase {
     $attributes = $content['data']['attributes'] ?? [];
     $relationships = $content['data']['relationships'] ?? [];
 
-    // Validate email, name and skills.
+    // Validate email, name, city, newsletter and skills.
     $this->validateEmailFromAttributes($attributes);
     $this->validateNameFromAttributes($attributes);
     $this->validateCityFromAttributes($attributes);
+    $this->validateNewsletterFromAttributes($attributes);
     $skills_ids = $this->validateSkillsFromRelationships($relationships);
 
     return [$attributes, $skills_ids];
@@ -275,6 +281,18 @@ class CreativeRegisterResource extends ResourceBase {
       throw new FieldAwareHttpException(400,
         'Provided city is not in a valid format.',
         'city');
+    }
+  }
+
+  /**
+   * Validates the optional newsletter attribute.
+   */
+  protected function validateNewsletterFromAttributes(array $attributes): void {
+    if (array_key_exists('newsletter', $attributes) &&
+      !is_bool($attributes['newsletter'])) {
+      throw new FieldAwareHttpException(400,
+        'Provided newsletter is not a boolean.',
+        'newsletter');
     }
   }
 

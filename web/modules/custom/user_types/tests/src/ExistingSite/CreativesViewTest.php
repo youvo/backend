@@ -6,6 +6,8 @@ use Drupal\Core\File\FileExists;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\creatives\Entity\Creative;
 use Drupal\file\Entity\File;
+use Drupal\lettermint_campaign\Entity\Subscription;
+use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\projects\ProjectState;
 use Drupal\taxonomy\Entity\Term;
 use Drupal\taxonomy\TermInterface;
@@ -154,17 +156,16 @@ class CreativesViewTest extends CreativesTestBase {
       'access' => 0,
       'field_about' => ['value' => 'Hello', 'format' => 'plain_text'],
       'field_avatar' => $this->createImage(),
-      'field_newsletter' => 1,
     ]);
     $no_newsletter = $this->creative([
       'field_name' => $prefix . ' NoNewsletter',
       'created' => strtotime('2015-06-01'),
       'access' => strtotime('2023-06-01'),
-      'field_newsletter' => 0,
     ]);
-    // Never set: the field table holds no row.
-    $old->set('field_newsletter', NULL)->save();
-    $new->set('field_newsletter', NULL)->save();
+    // The newsletter is a subscribed or pending subscription. Old has none.
+    $this->subscribe($never, SubscriptionInterface::STATUS_SUBSCRIBED);
+    $this->subscribe($new, SubscriptionInterface::STATUS_PENDING);
+    $this->subscribe($no_newsletter, SubscriptionInterface::STATUS_UNSUBSCRIBED);
 
     $this->assertEqualsCanonicalizing([(int) $new->id(), (int) $never->id()], $this->uids([
       'name' => $prefix,
@@ -185,9 +186,12 @@ class CreativesViewTest extends CreativesTestBase {
     $this->assertSame([(int) $never->id()], $this->uids(['name' => $prefix, 'has_about' => 1]));
     $this->assertCount(3, $this->uids(['name' => $prefix, 'has_about' => 2]));
 
-    $this->assertSame([(int) $never->id()], $this->uids(['name' => $prefix, 'newsletter' => '1']));
     $this->assertEqualsCanonicalizing(
-      [(int) $old->id(), (int) $new->id(), (int) $no_newsletter->id()],
+      [(int) $never->id(), (int) $new->id()],
+      $this->uids(['name' => $prefix, 'newsletter' => '1']),
+    );
+    $this->assertEqualsCanonicalizing(
+      [(int) $old->id(), (int) $no_newsletter->id()],
       $this->uids(['name' => $prefix, 'newsletter' => '0']),
     );
   }
@@ -280,6 +284,23 @@ class CreativesViewTest extends CreativesTestBase {
     $creative->save();
     $this->creativeIds[] = (int) $creative->id();
     return $creative;
+  }
+
+  /**
+   * Gives a creative a subscription to the newsletter topic.
+   *
+   * Deleting the creative deletes it.
+   */
+  protected function subscribe(Creative $creative, string $status): void {
+    $subscription = Subscription::create([
+      'user' => $creative->id(),
+      'topic' => 'newsletter',
+    ]);
+    $subscription->setStatus($status)
+      ->setSubscribedAt(time())
+      ->setSource(SubscriptionInterface::SOURCE_STAFF)
+      ->markSavedByManager()
+      ->save();
   }
 
   /**

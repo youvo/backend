@@ -17,10 +17,14 @@ class MailerCreativeRegisterSubscriber implements EventSubscriberInterface {
   public function __construct(protected YouvoUserMailerInterface $mailer) {}
 
   /**
-   * Sends the registration mail with the link of the event.
+   * Sends the registration mail with the link and topics of the event.
    */
   public function mail(CreativeRegisterEvent $event): void {
-    $this->mailer->registerCreative($event->getCreative(), $event->getLink());
+    $this->mailer->registerCreative(
+      $event->getCreative(),
+      $event->getLink(),
+      $event->getTopicLabels(),
+    );
   }
 
   /**

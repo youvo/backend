@@ -26,7 +26,7 @@
 
     {% set preferences = [
       {label: 'Job offers'|t, value: content.field_jobs|field_value},
-      {label: 'Newsletter'|t, value: content.field_newsletter|field_value},
+      {label: 'Newsletter'|t, value: profile.newsletter},
       {label: 'Public profile'|t, value: content.field_public_profile|field_value},
     ]|filter(preference => preference.value) %}
     {% if preferences %}

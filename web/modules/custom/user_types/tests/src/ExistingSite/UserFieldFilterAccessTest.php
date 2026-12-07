@@ -56,8 +56,8 @@ class UserFieldFilterAccessTest extends ProjectResourceTestBase {
   public function testCreativePreferences(): void {
 
     $creative = $this->createCreative();
-    $creative->set('field_newsletter', TRUE)->save();
-    $path = '/api/users?filter[newsletter]=1&filter[id]=' . $creative->uuid();
+    $creative->set('field_jobs', TRUE)->save();
+    $path = '/api/users?filter[jobs]=1&filter[id]=' . $creative->uuid();
 
     $this->assertSame(401, $this->get($path, NULL)->getStatusCode());
     $this->assertSame(403, $this->get($path, $this->createCreative())->getStatusCode());

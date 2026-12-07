@@ -162,9 +162,21 @@ resourceFields:
     enhancer:
       id: ''
   field_newsletter:
-    disabled: false
+    disabled: true
     fieldName: field_newsletter
+    publicName: field_newsletter
+    enhancer:
+      id: ''
+  lettermint_newsletter:
+    disabled: false
+    fieldName: lettermint_newsletter
     publicName: newsletter
+    enhancer:
+      id: ''
+  field_mail_tracking:
+    disabled: false
+    fieldName: field_mail_tracking
+    publicName: mailTracking
     enhancer:
       id: ''
   field_phone:

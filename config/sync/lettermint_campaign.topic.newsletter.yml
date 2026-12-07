@@ -1,0 +1,16 @@
+uuid: dbe7b05a-f4b7-4d21-a3a3-7c91bf51bd1a
+langcode: en
+status: true
+dependencies:
+  config:
+    - lettermint.lettermint_route.newsletter
+id: newsletter
+label: Newsletter
+description: 'News, projects and stories from youvo.'
+route: newsletter
+from_name: youvo
+from_address: newsletter@news.youvo.org
+double_opt_in: true
+consent_text: 'Ja, ich möchte den youvo Newsletter per E-Mail erhalten. Ich kann mich jederzeit abmelden.'
+consent_version: 1
+weight: 0

@@ -1,0 +1,23 @@
+uuid: c59bd742-a7d5-4928-89d4-fdb20d86dcc8
+langcode: en
+status: true
+dependencies:
+  config:
+    - field.storage.user.field_mail_tracking
+    - user_bundle.user_type.user
+id: user.user.field_mail_tracking
+field_name: field_mail_tracking
+entity_type: user
+bundle: user
+label: 'Mail tracking'
+description: 'Lettermint may track opens and clicks of mails to this user.'
+required: false
+translatable: false
+default_value:
+  -
+    value: 1
+default_value_callback: ''
+settings:
+  on_label: 'On'
+  off_label: 'Off'
+field_type: boolean

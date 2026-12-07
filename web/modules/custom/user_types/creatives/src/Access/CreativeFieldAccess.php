@@ -35,6 +35,8 @@ class CreativeFieldAccess extends FieldAccess {
    */
   const PRIVATE_FIELDS = [
     'field_newsletter',
+    'lettermint_newsletter',
+    'field_mail_tracking',
     'field_jobs',
     'field_public_profile',
   ];

@@ -10,6 +10,7 @@ dependencies:
     - field.field.user.user.field_education
     - field.field.user.user.field_jobs
     - field.field.user.user.field_last_password_reset
+    - field.field.user.user.field_mail_tracking
     - field.field.user.user.field_name
     - field.field.user.user.field_newsletter
     - field.field.user.user.field_password_expiration
@@ -87,16 +88,6 @@ content:
     third_party_settings: {  }
     weight: 0
     region: content
-  field_newsletter:
-    type: boolean
-    label: hidden
-    settings:
-      format: yes-no
-      format_custom_false: ''
-      format_custom_true: ''
-    third_party_settings: {  }
-    weight: 21
-    region: content
   field_phone:
     type: string_telephone
     label: hidden
@@ -156,6 +147,8 @@ content:
     region: content
 hidden:
   field_last_password_reset: true
+  field_mail_tracking: true
+  field_newsletter: true
   field_password_expiration: true
   field_pending_expire_sent: true
   langcode: true
