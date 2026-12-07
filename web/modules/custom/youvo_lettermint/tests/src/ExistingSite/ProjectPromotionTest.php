@@ -4,6 +4,7 @@ namespace Drupal\Tests\youvo_lettermint\ExistingSite;
 
 use Drupal\creatives\Entity\Creative;
 use Drupal\lettermint\Entity\LettermintMessage;
+use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\logbook\Entity\Log;
 use Drupal\projects\ProjectInterface;
 use Drupal\projects\ProjectState;
@@ -306,6 +307,54 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
       $this->assertSame('project', $link->get('plugin')->value);
       $this->assertStringContainsString($project->uuid(), $content->html);
     }
+  }
+
+  /**
+   * The campaign form stores one pick per row, in order, without empty rows.
+   */
+  public function testPicksThroughForm(): void {
+
+    $created = time();
+    $first = $this->createOpenProject([], $created);
+    $second = $this->createOpenProject([], $created + 10);
+    $topic = $this->createCampaignTopic();
+    $this->drupalLogin($this->createAwkwardUser([
+      'create lettermint campaigns',
+    ]));
+    $label = "O'Neil's picks " . $this->randomMachineName();
+    $values = [
+      'label[0][value]' => $label,
+      'subject[0][value]' => 'Picks',
+      'topic' => $topic->id(),
+      'promotions[project][enabled]' => 1,
+      $this->pickField(0) => $second->label() . ' (' . $second->id() . ')',
+    ];
+    $this->drupalGet('admin/content/lettermint/campaigns/add');
+    $this->submitForm($values, 'Add another pick');
+    $this->submitForm([
+      $this->pickField(1) => $first->label() . ' (' . $first->id() . ')',
+    ], 'Add another pick');
+    $this->submitForm([], 'Save');
+
+    $campaigns = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_campaign')
+      ->loadByProperties(['label' => $label]);
+    $this->assertCount(1, $campaigns);
+    $campaign = reset($campaigns);
+    $this->assertInstanceOf(CampaignInterface::class, $campaign);
+    $this->markEntityForCleanup($campaign);
+    $promotions = $campaign->getPromotions();
+    $this->assertSame('project', $promotions[0]['plugin_id']);
+    $expected = [(int) $second->id(), (int) $first->id()];
+    $this->assertSame($expected, $promotions[0]['settings']['picks']);
+  }
+
+  /**
+   * Gets the name of a pick's field in the campaign form.
+   */
+  protected function pickField(int $delta): string {
+    return 'promotions[project][settings][picks][' . $delta . ']';
   }
 
   /**

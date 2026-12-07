@@ -3,6 +3,7 @@
 namespace Drupal\youvo_lettermint\Plugin\CampaignPromotion;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Utility\NestedArray;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Cache\Cache;
@@ -62,6 +63,11 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
    * The log type of an application.
    */
   const string LOG_APPLY = 'project_apply';
+
+  /**
+   * The form state key of the number of pick rows.
+   */
+  const string PICK_ROWS = 'youvo_lettermint_project_promotion_pick_rows';
 
   /**
    * The entity type manager.
@@ -133,14 +139,37 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
     $picks = $this->entityTypeManager
       ->getStorage('project')
       ->loadMultiple($this->configuration['picks']);
+    $picks = array_values($picks);
+    $rows = $form_state->get(static::PICK_ROWS) ?? max(count($picks), 1);
+    $form_state->set(static::PICK_ROWS, $rows);
 
     $form['picks'] = [
-      '#type' => 'entity_autocomplete',
+      '#type' => 'fieldset',
       '#title' => $this->t('Editorial picks'),
       '#description' => $this->t('Shown first, in this order. A pick that is no longer open, is archived or hidden is left out.'),
-      '#target_type' => 'project',
-      '#tags' => TRUE,
-      '#default_value' => array_values($picks),
+      '#tree' => TRUE,
+      '#prefix' => '<div id="project-promotion-picks">',
+      '#suffix' => '</div>',
+    ];
+    for ($delta = 0; $delta < $rows; $delta++) {
+      $form['picks'][$delta] = [
+        '#type' => 'entity_autocomplete',
+        '#title' => $this->t('Pick @number', ['@number' => $delta + 1]),
+        '#title_display' => 'invisible',
+        '#target_type' => 'project',
+        '#default_value' => $picks[$delta] ?? NULL,
+      ];
+    }
+    $form['picks']['add_pick'] = [
+      '#type' => 'submit',
+      '#value' => $this->t('Add another pick'),
+      '#name' => 'project_promotion_add_pick',
+      '#submit' => [[static::class, 'addPick']],
+      '#limit_validation_errors' => [],
+      '#ajax' => [
+        'callback' => [static::class, 'picksAjax'],
+        'wrapper' => 'project-promotion-picks',
+      ],
     ];
     $form['limit'] = [
       '#type' => 'number',
@@ -155,7 +184,40 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
   }
 
   /**
+   * Adds a row for another pick and rebuilds the form.
+   *
+   * @param array<string, mixed> $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   */
+  public static function addPick(array &$form, FormStateInterface $form_state): void {
+    $rows = $form_state->get(static::PICK_ROWS);
+    $form_state->set(static::PICK_ROWS, $rows + 1);
+    $form_state->setRebuild();
+  }
+
+  /**
+   * Returns the rebuilt picks.
+   *
+   * @param array<string, mixed> $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   *
+   * @return array<string, mixed>
+   *   The fieldset of the picks.
+   */
+  public static function picksAjax(array $form, FormStateInterface $form_state): array {
+    $button = $form_state->getTriggeringElement();
+    $parents = array_slice($button['#array_parents'], 0, -1);
+    return NestedArray::getValue($form, $parents);
+  }
+
+  /**
    * Stores the picks as a list of project IDs and the limit as a number.
+   *
+   * Empty rows are left out.
    *
    * @param array<string, mixed> $form
    *   The subform.
@@ -164,8 +226,10 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
    */
   public function submitConfigurationForm(array &$form, FormStateInterface $form_state): void {
     $picks = [];
-    foreach ($form_state->getValue('picks') ?: [] as $item) {
-      $picks[] = (int) $item['target_id'];
+    foreach ($form_state->getValue('picks') ?: [] as $delta => $project_id) {
+      if (is_int($delta) && $project_id) {
+        $picks[] = (int) $project_id;
+      }
     }
     $this->configuration['picks'] = $picks;
     $this->configuration['limit'] = (int) $form_state->getValue('limit');
