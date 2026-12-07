@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\mailer\Unit;
 
+use Drupal\Component\Uuid\UuidInterface;
 use Drupal\creatives\Entity\Creative;
 use Drupal\mailer\CorrespondenceRecorder;
 use Drupal\mailer\EventSubscriber\MailerOrganizationCreateSubscriber;
@@ -73,6 +74,7 @@ class YouvoUserMailerTest extends UnitTestCase {
         $recorder,
         $logger,
         $this->getConfigFactoryStub(['system.site' => ['mail' => '']]),
+        $this->createMock(UuidInterface::class),
       ])
       ->onlyMethods(['newEmail'])
       ->getMock();
