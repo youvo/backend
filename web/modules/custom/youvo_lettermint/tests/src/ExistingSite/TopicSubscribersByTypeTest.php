@@ -93,6 +93,39 @@ class TopicSubscribersByTypeTest extends ExistingSiteBase {
   }
 
   /**
+   * The campaign form stores the audience with its user type.
+   */
+  public function testAudienceThroughForm(): void {
+
+    $topic = $this->createCampaignTopic();
+    $this->drupalLogin($this->createAwkwardUser([
+      'create lettermint campaigns',
+    ]));
+    $label = "O'Neil's audience " . $this->randomMachineName();
+    $this->drupalGet('admin/content/lettermint/campaigns/add');
+    $this->submitForm([
+      'label[0][value]' => $label,
+      'subject[0][value]' => 'Creatives only',
+      'topic' => $topic->id(),
+      'audience[plugin_id]' => 'topic_subscribers_by_type',
+      'audience[settings][topic_subscribers_by_type][user_type]' => 'creative',
+    ], 'Save');
+
+    $campaigns = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_campaign')
+      ->loadByProperties(['label' => $label]);
+    $this->assertCount(1, $campaigns);
+    $campaign = reset($campaigns);
+    $this->assertInstanceOf(CampaignInterface::class, $campaign);
+    $this->markEntityForCleanup($campaign);
+    $audience_id = $campaign->getAudienceId();
+    $this->assertSame('topic_subscribers_by_type', $audience_id);
+    $audience_settings = $campaign->getAudienceSettings();
+    $this->assertSame(['user_type' => 'creative'], $audience_settings);
+  }
+
+  /**
    * Gets the recipients of the audience with settings.
    *
    * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign

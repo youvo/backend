@@ -148,6 +148,17 @@ class Campaign extends ContentEntityBase implements CampaignInterface {
   }
 
   /**
+   * Sets the audience plugin.
+   */
+  public function setAudience(string $plugin_id, array $settings): static {
+    $this->set('audience', [
+      'plugin_id' => $plugin_id,
+      'settings' => $settings,
+    ]);
+    return $this;
+  }
+
+  /**
    * Checks whether a transition is allowed from the current status.
    */
   public function canTransition(string $transition): bool {

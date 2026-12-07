@@ -3,24 +3,36 @@
 namespace Drupal\lettermint_campaign\Form;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Plugin\ConfigurableInterface;
 use Drupal\Core\Entity\ContentEntityForm;
 use Drupal\Core\Entity\EntityRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeBundleInfoInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Form\SubformState;
+use Drupal\Core\Plugin\PluginFormInterface;
+use Drupal\lettermint_campaign\CampaignAudienceManager;
 use Drupal\lettermint_campaign\CampaignPromotionManager;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
+use Drupal\lettermint_campaign\Plugin\CampaignAudience\CampaignAudienceInterface;
 use Drupal\lettermint_campaign\Plugin\CampaignPromotion\CampaignPromotionInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Provides the form to add and edit a campaign.
  *
- * The topic, subject and preheader are base field widgets. The promotions
- * are built by hand: a checkbox per promotion plugin with the plugin's
- * settings form below it.
+ * The topic, subject and preheader are base field widgets. The audience
+ * and the promotions are built by hand: a select of the audience plugins and
+ * a checkbox per promotion plugin, each with the plugin's settings form
+ * below it, shown by #states.
  */
 class CampaignForm extends ContentEntityForm {
+
+  /**
+   * The audience plugins of the form, keyed by plugin ID.
+   *
+   * @var \Drupal\lettermint_campaign\Plugin\CampaignAudience\CampaignAudienceInterface[]
+   */
+  protected array $audiencePlugins = [];
 
   /**
    * The promotion plugins of the form, keyed by plugin ID.
@@ -30,6 +42,7 @@ class CampaignForm extends ContentEntityForm {
   protected array $promotionPlugins = [];
 
   public function __construct(
+    protected CampaignAudienceManager $audienceManager,
     EntityRepositoryInterface $entity_repository,
     EntityTypeBundleInfoInterface $entity_type_bundle_info,
     protected CampaignPromotionManager $promotionManager,
@@ -43,6 +56,7 @@ class CampaignForm extends ContentEntityForm {
    */
   public static function create(ContainerInterface $container): static {
     return new static(
+      $container->get('plugin.manager.lettermint_campaign_audience'),
       $container->get('entity.repository'),
       $container->get('entity_type.bundle.info'),
       $container->get('plugin.manager.lettermint_campaign_promotion'),
@@ -51,7 +65,7 @@ class CampaignForm extends ContentEntityForm {
   }
 
   /**
-   * Builds the fields of the campaign and the promotion subforms.
+   * Builds the fields of the campaign, the audience and the promotions.
    *
    * @param array<string, mixed> $form
    *   The form.
@@ -68,6 +82,8 @@ class CampaignForm extends ContentEntityForm {
     if (!$campaign instanceof CampaignInterface) {
       return $form;
     }
+
+    $this->buildAudience($form, $form_state, $campaign);
 
     $form['promotions'] = [
       '#type' => 'details',
@@ -116,7 +132,7 @@ class CampaignForm extends ContentEntityForm {
   }
 
   /**
-   * Validates the campaign and the settings of the chosen promotions.
+   * Validates the campaign and the settings of its audience and promotions.
    *
    * Refuses a campaign that is no longer a draft or scheduled in storage:
    * cron may have started it since the form loaded it, and saving the form's
@@ -142,6 +158,15 @@ class CampaignForm extends ContentEntityForm {
       }
     }
 
+    $audience_id = $form_state->getValue(['audience', 'plugin_id']);
+    $audience = $this->audiencePlugins[$audience_id] ?? NULL;
+    if ($audience instanceof PluginFormInterface) {
+      $subform = &$form['audience']['settings'][$audience_id];
+      $subform_state = SubformState::createForSubform($subform, $form, $form_state);
+      $audience->validateConfigurationForm($subform, $subform_state);
+      unset($subform);
+    }
+
     foreach ($this->promotionPlugins as $plugin_id => $plugin) {
       if ($form_state->getValue(['promotions', $plugin_id, 'enabled'])) {
         $subform = &$form['promotions'][$plugin_id]['settings'];
@@ -154,7 +179,7 @@ class CampaignForm extends ContentEntityForm {
   }
 
   /**
-   * Builds the campaign and stores the chosen promotions with settings.
+   * Builds the campaign and stores its audience and promotions with settings.
    *
    * @param array<mixed> $form
    *   The form.
@@ -168,6 +193,20 @@ class CampaignForm extends ContentEntityForm {
     if (!$campaign instanceof CampaignInterface) {
       return;
     }
+
+    $audience_id = $form_state->getValue(['audience', 'plugin_id']);
+    $audience = $this->audiencePlugins[$audience_id];
+    if ($audience instanceof PluginFormInterface) {
+      $subform = &$form['audience']['settings'][$audience_id];
+      $subform_state = SubformState::createForSubform($subform, $form, $form_state);
+      $audience->submitConfigurationForm($subform, $subform_state);
+      unset($subform);
+    }
+    $audience_settings = [];
+    if ($audience instanceof ConfigurableInterface) {
+      $audience_settings = $audience->getConfiguration();
+    }
+    $campaign->setAudience($audience_id, $audience_settings);
 
     $promotions = [];
     foreach ($this->promotionPlugins as $plugin_id => $plugin) {
@@ -201,6 +240,67 @@ class CampaignForm extends ContentEntityForm {
     ]));
     $form_state->setRedirectUrl($this->entity->toUrl('collection'));
     return $status;
+  }
+
+  /* Audience. */
+
+  /**
+   * Builds the select of the audience plugins and their settings subforms.
+   *
+   * Each configurable plugin's subform is shown while it is selected.
+   *
+   * @param array<mixed> $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
+   *   The campaign.
+   */
+  protected function buildAudience(array &$form, FormStateInterface $form_state, CampaignInterface $campaign): void {
+
+    $current_id = $campaign->getAudienceId() ?: CampaignInterface::DEFAULT_AUDIENCE;
+    $form['audience'] = [
+      '#type' => 'details',
+      '#title' => $this->t('Audience'),
+      '#description' => $this->t('Who among the subscribers of the topic receives the campaign.'),
+      '#open' => TRUE,
+      '#tree' => TRUE,
+      '#weight' => 9,
+      'plugin_id' => [
+        '#type' => 'select',
+        '#title' => $this->t('Audience'),
+        '#title_display' => 'invisible',
+        '#options' => [],
+        '#default_value' => $current_id,
+        '#required' => TRUE,
+      ],
+    ];
+
+    $definitions = $this->audienceManager->getDefinitions();
+    foreach ($definitions as $plugin_id => $definition) {
+      $settings = $plugin_id === $current_id ? $campaign->getAudienceSettings() : [];
+      $plugin = $this->audienceManager->createInstance($plugin_id, $settings);
+      if (!$plugin instanceof CampaignAudienceInterface) {
+        continue;
+      }
+      $this->audiencePlugins[$plugin_id] = $plugin;
+      $form['audience']['plugin_id']['#options'][$plugin_id] = $definition['label'] ?? $plugin_id;
+      if (!$plugin instanceof PluginFormInterface) {
+        continue;
+      }
+      $form['audience']['settings'][$plugin_id] = [
+        '#type' => 'container',
+        '#states' => [
+          'visible' => [
+            ':input[name="audience[plugin_id]"]' => ['value' => $plugin_id],
+          ],
+        ],
+      ];
+      $subform = &$form['audience']['settings'][$plugin_id];
+      $subform_state = SubformState::createForSubform($subform, $form, $form_state);
+      $subform = $plugin->buildConfigurationForm($subform, $subform_state);
+      unset($subform);
+    }
   }
 
 }

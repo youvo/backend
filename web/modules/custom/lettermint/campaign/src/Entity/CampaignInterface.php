@@ -179,6 +179,17 @@ interface CampaignInterface extends ContentEntityInterface, EntityChangedInterfa
   public function getAudienceSettings(): array;
 
   /**
+   * Sets the audience plugin.
+   *
+   * @param string $plugin_id
+   *   The ID of the CampaignAudience plugin.
+   * @param array<string, mixed> $settings
+   *   The settings of the plugin. They hold only scalars, IDs and plain
+   *   strings, never objects.
+   */
+  public function setAudience(string $plugin_id, array $settings): static;
+
+  /**
    * Gets the promotion plugins in the order of the campaign.
    *
    * @return array<int, array{plugin_id: string, settings: array<string, mixed>}>

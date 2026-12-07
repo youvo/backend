@@ -76,11 +76,12 @@ class CampaignAdminTest extends ExistingSiteBase {
     ]);
     $this->drupalLogin($staff);
 
-    // Without promotion plugins the form says so and still saves.
+    // Without a chosen promotion the campaign saves with the default
+    // audience.
     $label = 'Test campaign ' . $this->randomMachineName();
     $this->drupalGet(static::COLLECTION . '/add');
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('No promotions are available');
+    $this->assertSession()->optionExists('audience[plugin_id]', 'topic_subscribers');
     $this->submitForm([
       'label[0][value]' => $label,
       'subject[0][value]' => "O'Neil's news",
@@ -94,6 +95,7 @@ class CampaignAdminTest extends ExistingSiteBase {
     $this->assertSame($this->topic->id(), $campaign->getTopicId());
     $this->assertSame((int) $staff->id(), (int) $campaign->getOwnerId());
     $this->assertSame('topic_subscribers', $campaign->getAudienceId());
+    $this->assertSame([], $campaign->getAudienceSettings());
     $this->assertSame([], $campaign->getPromotions());
     $this->assertSession()->addressEquals(static::COLLECTION);
     $this->assertSession()->pageTextContains($label);
