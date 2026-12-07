@@ -46,7 +46,7 @@ class CreativeFieldAccessTest extends ProjectResourceTestBase {
     $other = $this->createCreative();
     $manager = $this->createManager();
 
-    foreach (['field_newsletter', 'field_jobs', 'field_public_profile'] as $field_name) {
+    foreach (['field_newsletter', 'field_mail_tracking', 'field_jobs', 'field_public_profile'] as $field_name) {
       $this->assertTrue($this->viewAccess($creative, $field_name, $creative)->isAllowed(), "$field_name, own");
       $this->assertTrue($this->viewAccess($creative, $field_name, $manager)->isAllowed(), "$field_name, manager");
       $this->assertFalse($this->viewAccess($creative, $field_name, $other)->isAllowed(), "$field_name, other creative");

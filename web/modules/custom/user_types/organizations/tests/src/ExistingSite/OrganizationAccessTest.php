@@ -48,12 +48,15 @@ class OrganizationAccessTest extends ExistingSiteBase {
     foreach ([$this->organization, $this->manager] as $account) {
       $this->assertTrue($this->fieldAccess('field_phone', 'view', $account));
       $this->assertTrue($this->fieldAccess('field_phone', 'edit', $account));
+      $this->assertTrue($this->fieldAccess('field_mail_tracking', 'view', $account));
+      $this->assertTrue($this->fieldAccess('field_mail_tracking', 'edit', $account));
       $this->assertFalse($this->fieldAccess('field_referral', 'edit', $account));
     }
 
     // Other managers only view public fields.
     $this->assertTrue($this->fieldAccess('field_name', 'view', $other_manager));
     $this->assertFalse($this->fieldAccess('field_phone', 'view', $other_manager));
+    $this->assertFalse($this->fieldAccess('field_mail_tracking', 'view', $other_manager));
 
     // Supervisors bypass the field checks.
     $this->assertTrue($this->fieldAccess('field_phone', 'view', $supervisor));

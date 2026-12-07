@@ -167,6 +167,12 @@ resourceFields:
     publicName: newsletter
     enhancer:
       id: ''
+  field_mail_tracking:
+    disabled: false
+    fieldName: field_mail_tracking
+    publicName: mailTracking
+    enhancer:
+      id: ''
   field_phone:
     disabled: false
     fieldName: field_phone

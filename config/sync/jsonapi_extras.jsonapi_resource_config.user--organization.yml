@@ -185,6 +185,12 @@ resourceFields:
     publicName: count_volunteer
     enhancer:
       id: ''
+  field_mail_tracking:
+    disabled: false
+    fieldName: field_mail_tracking
+    publicName: mailTracking
+    enhancer:
+      id: ''
   field_manager:
     disabled: false
     fieldName: field_manager

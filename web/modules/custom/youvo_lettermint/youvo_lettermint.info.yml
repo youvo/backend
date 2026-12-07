@@ -11,4 +11,6 @@ dependencies:
   - lettermint_transactional:lettermint_transactional
   - logbook:logbook
   - mailer:mailer
+  - mailer_door:mailer_door
   - manager:manager
+  - user_types:user_types
