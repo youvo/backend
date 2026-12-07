@@ -81,7 +81,8 @@ class CampaignAdminTest extends ExistingSiteBase {
     $label = 'Test campaign ' . $this->randomMachineName();
     $this->drupalGet(static::COLLECTION . '/add');
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->optionExists('audience[plugin_id]', 'topic_subscribers');
+    $this->assertSession()
+      ->optionExists('audience[plugin_id]', 'topic_subscribers');
     $this->submitForm([
       'label[0][value]' => $label,
       'subject[0][value]' => "O'Neil's news",

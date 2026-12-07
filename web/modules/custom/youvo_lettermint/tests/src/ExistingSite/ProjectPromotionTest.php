@@ -46,17 +46,19 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
     $one_shared = $this->createOpenProject([$design], $created + 300);
     $two_shared = $this->createOpenProject([$design, $writing], $created + 100);
     $older_one_shared = $this->createOpenProject([$writing], $created + 200);
-    $this->createOpenProject([$photo], $created + 400);
+    $unrelated = $this->createOpenProject([$photo], $created + 400);
     $pick = $this->createOpenProject([], $created + 50);
     $creative = $this->createSkilledCreative([$design, $writing]);
 
-    // Ranked by shared skills, then newest first; unrelated projects never.
+    // Ranked by shared skills, then newest first; unrelated projects only
+    // come after them, as the newest.
     $items = $this->select($creative, ['limit' => 10]);
     $this->assertItems([
       [$two_shared, 'skill_match'],
       [$one_shared, 'skill_match'],
       [$older_one_shared, 'skill_match'],
-    ], $items);
+      [$unrelated, 'newest'],
+    ], array_slice($items, 0, 4));
 
     // Picks first, in their order and without duplicates, up to the limit.
     $settings = [
@@ -93,7 +95,12 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
       ],
       'limit' => 10,
     ];
-    $this->assertItems([[$open, 'skill_match']], $this->select($creative, $settings));
+    $items = $this->select($creative, $settings);
+    $this->assertItems([[$open, 'skill_match']], array_slice($items, 0, 1));
+    $excluded_ids = [$archived->id(), $hidden->id(), $ongoing->id()];
+    foreach ($items as $item) {
+      $this->assertNotContains($item->entity->id(), $excluded_ids);
+    }
   }
 
   /**
@@ -114,15 +121,12 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
   }
 
   /**
-   * Organizations, prospects and staff get nothing, not even the picks.
+   * Organizations and prospects get nothing, not even the picks.
    */
-  public function testOtherRecipientsGetNothing(): void {
+  public function testOrganizationsGetNothing(): void {
 
-    [$skill] = $this->createSkills(1);
-    $pick = $this->createOpenProject([$skill], time() + 100);
+    $pick = $this->createOpenProject([], time() + 100);
     $settings = ['picks' => [(int) $pick->id()], 'limit' => 3];
-    $supervisor = $this->createSupervisor();
-    $supervisor->set('field_skills', [$skill->id()])->save();
 
     $this->assertSame([], $this->select($this->createOrganization(), $settings));
     $prospect = $this->createOrganization();
@@ -130,7 +134,71 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
     $prospect->addRole('prospect');
     $prospect->save();
     $this->assertSame([], $this->select($prospect, $settings));
-    $this->assertSame([], $this->select($supervisor, $settings));
+  }
+
+  /**
+   * Staff get the picks, then the newest projects, whatever their skills.
+   */
+  public function testStaffSelection(): void {
+
+    [$skill] = $this->createSkills(1);
+    $pick = $this->createOpenProject([], time() - 100);
+    $skilled = $this->createOpenProject([$skill], time() + 1000);
+    $newest = $this->createOpenProject([], time() + 2000);
+    $supervisor = $this->createSupervisor();
+    $supervisor->set('field_skills', [$skill->id()])->save();
+
+    $settings = ['picks' => [(int) $pick->id()], 'limit' => 3];
+    $this->assertItems([
+      [$pick, 'editorial'],
+      [$newest, 'newest'],
+      [$skilled, 'newest'],
+    ], $this->select($supervisor, $settings));
+  }
+
+  /**
+   * A creative without skills gets the picks, then the newest projects.
+   */
+  public function testCreativeWithoutSkillsGetsNewest(): void {
+
+    $pick = $this->createOpenProject([], time() - 100);
+    $newest = $this->createOpenProject([], time() + 2000);
+    $second_newest = $this->createOpenProject([], time() + 1000);
+    $creative = $this->createSkilledCreative([]);
+
+    $settings = ['picks' => [(int) $pick->id()], 'limit' => 3];
+    $this->assertItems([
+      [$pick, 'editorial'],
+      [$newest, 'newest'],
+      [$second_newest, 'newest'],
+    ], $this->select($creative, $settings));
+  }
+
+  /**
+   * Skill matches come before the newest projects, which fill what remains.
+   */
+  public function testCreativeFillsWithNewest(): void {
+
+    [$design, $photo] = $this->createSkills(2);
+    $pick = $this->createOpenProject([], time() - 100);
+    $match = $this->createOpenProject([$design], time() - 50);
+    $newest = $this->createOpenProject([$photo], time() + 2000);
+    $creative = $this->createSkilledCreative([$design]);
+
+    $settings = ['picks' => [(int) $pick->id()], 'limit' => 3];
+    $this->assertItems([
+      [$pick, 'editorial'],
+      [$match, 'skill_match'],
+      [$newest, 'newest'],
+    ], $this->select($creative, $settings));
+
+    // Skills that match nothing: the picks, then the newest.
+    [$unmatched] = $this->createSkills(1);
+    $other = $this->createSkilledCreative([$unmatched]);
+    $this->assertItems([
+      [$pick, 'editorial'],
+      [$newest, 'newest'],
+    ], $this->select($other, ['picks' => [(int) $pick->id()], 'limit' => 2]));
   }
 
   /**

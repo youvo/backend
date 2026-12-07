@@ -5,6 +5,7 @@ namespace Drupal\youvo_lettermint\Plugin\CampaignPromotion;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Component\Uuid\Uuid;
+use Drupal\Core\Cache\Cache;
 use Drupal\Core\Cache\MemoryCache\MemoryCacheInterface;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -28,13 +29,16 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Promotes open projects to creatives, in the app.
  *
  * Creatives get the editorial picks first, then the open projects that share
- * the most skills with them. A test address gets the picks, then the newest
- * open projects. Organizations and other accounts get nothing.
+ * the most skills with them, then the newest open projects while slots remain.
+ * Staff and test addresses get the picks, then the newest open projects.
+ * Organizations and prospects get nothing.
  *
  * A project qualifies while it is open, active and not hidden. Selection runs
  * once per message, so the qualifying projects and their skills are kept in
  * the memory cache of the process, until a project changes or a few minutes
- * passed.
+ * passed. The memory cache checks expiry against the request time, which
+ * stands still in a long drush or cron process, so the entry carries the time
+ * it was built and goes stale by that.
  */
 #[CampaignPromotion(
   id: 'project',
@@ -50,7 +54,7 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
   const string CACHE_ID = 'youvo_lettermint.project_promotion.open_projects';
 
   /**
-   * The seconds the qualifying projects stay in the memory cache at most.
+   * The seconds the qualifying projects are used from the memory cache.
    */
   const int CACHE_LIFETIME = 300;
 
@@ -168,32 +172,31 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
   }
 
   /**
-   * Selects the picks, then the skill matches or the newest projects.
+   * Selects the picks, then the skill matches, then the newest projects.
+   *
+   * The skill matches are for creatives only. Organizations and prospects get
+   * nothing; staff and a NULL recipient (a test address) get the picks, then
+   * the newest projects.
    */
   public function select(CampaignInterface $campaign, ?AccountInterface $recipient, array $settings): array {
 
     $settings += $this->defaultConfiguration();
     $open_projects = $this->openProjects();
-    if ($recipient === NULL) {
-      $fill_ids = array_keys($open_projects);
-      $fill_reason = 'newest';
-    }
-    else {
+    $skill_ids = NULL;
+    if ($recipient !== NULL) {
       $user = $this->entityTypeManager
         ->getStorage('user')
         ->load($recipient->id());
-      // Staff are Creative objects too, but without the role creative.
-      if (!$user instanceof UserInterface
-        || !Profile::isCreative($user)
-        || !$user->hasRole('creative')) {
+      if (!$user instanceof UserInterface || Profile::isOrganization($user)) {
         return [];
       }
-      $skill_ids = [];
-      foreach ($user->get('field_skills')->getValue() as $value) {
-        $skill_ids[] = (int) $value['target_id'];
+      // Staff are Creative objects too, but without the role creative.
+      if (Profile::isCreative($user) && $user->hasRole('creative')) {
+        $skill_ids = [];
+        foreach ($user->get('field_skills')->getValue() as $value) {
+          $skill_ids[] = (int) $value['target_id'];
+        }
       }
-      $fill_ids = $this->rankBySkills($open_projects, $skill_ids);
-      $fill_reason = 'skill_match';
     }
 
     $reasons = [];
@@ -202,8 +205,13 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
         $reasons[(int) $pick_id] ??= 'editorial';
       }
     }
-    foreach ($fill_ids as $project_id) {
-      $reasons[$project_id] ??= $fill_reason;
+    if ($skill_ids !== NULL) {
+      foreach ($this->rankBySkills($open_projects, $skill_ids) as $project_id) {
+        $reasons[$project_id] ??= 'skill_match';
+      }
+    }
+    foreach (array_keys($open_projects) as $project_id) {
+      $reasons[$project_id] ??= 'newest';
     }
     $reasons = array_slice($reasons, 0, (int) $settings['limit'], TRUE);
 
@@ -276,14 +284,21 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
   /**
    * Gets the skill IDs of the qualifying projects, newest first.
    *
+   * The list is cached with its build time and rebuilt once it is older than
+   * the cache lifetime.
+   *
    * @return array<int, int[]>
    *   The skill IDs, keyed by project ID.
    */
   protected function openProjects(): array {
 
     $cached = $this->memoryCache->get(static::CACHE_ID);
+    $now = $this->time->getCurrentTime();
     if ($cached !== FALSE) {
-      return $cached->data;
+      $age = $now - $cached->data['built'];
+      if ($age < static::CACHE_LIFETIME) {
+        return $cached->data['projects'];
+      }
     }
 
     $storage = $this->entityTypeManager->getStorage('project');
@@ -305,9 +320,9 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
       }
     }
 
-    $expire = $this->time->getCurrentTime() + static::CACHE_LIFETIME;
+    $data = ['built' => $now, 'projects' => $open_projects];
     $this->memoryCache
-      ->set(static::CACHE_ID, $open_projects, $expire, ['project_list']);
+      ->set(static::CACHE_ID, $data, Cache::PERMANENT, ['project_list']);
     return $open_projects;
   }
 
