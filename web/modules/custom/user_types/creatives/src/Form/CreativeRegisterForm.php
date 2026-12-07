@@ -13,6 +13,7 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\Url;
 use Drupal\creatives\Entity\Creative;
+use Drupal\creatives\Event\CreativeRegisterCompleteEvent;
 use Drupal\password_policy\PasswordPolicyValidatorInterface;
 use Drupal\user\OneTimeAuthentication;
 use Drupal\user\UserInterface;
@@ -203,6 +204,8 @@ final class CreativeRegisterForm extends FormBase {
     ) {
       $creative->setPassword($password);
       $creative->save();
+      $event = new CreativeRegisterCompleteEvent($creative);
+      $this->eventDispatcher->dispatch($event);
       $this->loginUser($creative);
       $this->flood->clear('user.password_request_user', $creative->id());
 

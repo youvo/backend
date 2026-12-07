@@ -7,3 +7,11 @@ services:
       - '@entity_type.manager'
       - '@lettermint.suppression_mirror'
   Drupal\youvo_lettermint\Service\MailHealth: '@youvo_lettermint.mail_health'
+
+  # Registration: newsletter subscriptions of new creatives.
+  youvo_lettermint.registration_subscriber:
+    class: Drupal\youvo_lettermint\EventSubscriber\RegistrationSubscriber
+    arguments:
+      - '@lettermint_campaign.subscription_manager'
+    tags:
+      - { name: event_subscriber }

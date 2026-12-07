@@ -21,11 +21,14 @@ interface YouvoUserMailerInterface extends ComponentMailerInterface {
    *   The creative.
    * @param string $link
    *   The one-time registration link.
+   * @param string[] $topic_labels
+   *   The labels of the newsletter topics the creative subscribed to with the
+   *   registration; the link confirms them as well.
    *
    * @return bool
    *   TRUE if the mail was sent.
    */
-  public function registerCreative(Creative $creative, string $link): bool;
+  public function registerCreative(Creative $creative, string $link, array $topic_labels = []): bool;
 
   /**
    * Notifies the site mail address that an organization registered.

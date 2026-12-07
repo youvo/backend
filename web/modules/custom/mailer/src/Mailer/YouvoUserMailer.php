@@ -23,6 +23,7 @@ use Drupal\symfony_mailer\Attribute\MailerInfo;
   variables: [
     'name' => new TranslatableMarkup("Creative name"),
     'link' => new TranslatableMarkup("Link"),
+    'topics' => new TranslatableMarkup("Newsletter topics"),
     'organization_name' => new TranslatableMarkup("Organization name"),
     'organization_contact' => new TranslatableMarkup("Organization contact"),
     'organization_email' => new TranslatableMarkup("Organization email"),
@@ -35,10 +36,11 @@ class YouvoUserMailer extends YouvoMailerBase implements YouvoUserMailerInterfac
   /**
    * {@inheritdoc}
    */
-  public function registerCreative(Creative $creative, string $link): bool {
+  public function registerCreative(Creative $creative, string $link, array $topic_labels = []): bool {
     $email = $this->newEmail('register_creative')->setVariables([
       'name' => $creative->getName() ?: (string) $this->t('Kreative'),
       'link' => $link,
+      'topics' => $topic_labels,
     ]);
     // The one-time link is never stored. Without a project the mail is not
     // recorded anyway; the secret keeps that true if this ever changes.
