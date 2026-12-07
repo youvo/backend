@@ -11,6 +11,7 @@
  * Available variables:
  * - subject: The campaign's subject, without the test prefix.
  * - preheader: The preview text that mail clients show after the subject.
+ * - body: The campaign's body text, filtered by its text format, or NULL.
  * - items: The promoted entities in message order, each with:
  *   - label: The label of the entity, or its URL when the entity is gone.
  *   - url: The absolute URL that was stored for the link.
@@ -31,6 +32,7 @@
 <div style="display:none;max-height:0;overflow:hidden;">{{ preheader }}</div>
 {% endif %}
 <h1>{{ subject }}</h1>
+{{ body }}
 {% if items %}
 <ul>
 {% for item in items %}

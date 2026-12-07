@@ -156,6 +156,16 @@ interface CampaignInterface extends ContentEntityInterface, EntityChangedInterfa
   public function getPreheader(): string;
 
   /**
+   * Gets the body text.
+   */
+  public function getBody(): string;
+
+  /**
+   * Gets the text format of the body.
+   */
+  public function getBodyFormat(): ?string;
+
+  /**
    * Gets the ID of the topic.
    */
   public function getTopicId(): string;

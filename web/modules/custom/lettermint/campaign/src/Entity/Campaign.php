@@ -188,6 +188,20 @@ class Campaign extends ContentEntityBase implements CampaignInterface {
   }
 
   /**
+   * Gets the body text.
+   */
+  public function getBody(): string {
+    return (string) $this->get('body')->value;
+  }
+
+  /**
+   * Gets the text format of the body.
+   */
+  public function getBodyFormat(): ?string {
+    return $this->get('body')->format;
+  }
+
+  /**
    * Gets the ID of the topic.
    */
   public function getTopicId(): string {
@@ -312,6 +326,11 @@ class Campaign extends ContentEntityBase implements CampaignInterface {
       ->setDescription(new TranslatableMarkup('The preview text that mail clients show after the subject.'))
       ->setSetting('max_length', 255)
       ->setDisplayOptions('form', ['type' => 'string_textfield', 'weight' => 3]);
+
+    $fields['body'] = BaseFieldDefinition::create('text_long')
+      ->setLabel(new TranslatableMarkup('Body'))
+      ->setDescription(new TranslatableMarkup('The text above the promoted content. Use absolute URLs for links.'))
+      ->setDisplayOptions('form', ['type' => 'text_textarea', 'weight' => 4]);
 
     $fields['audience'] = BaseFieldDefinition::create('lettermint_campaign_plugin')
       ->setLabel(new TranslatableMarkup('Audience'))

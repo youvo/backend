@@ -24,6 +24,7 @@ class ThemeHooks {
         'variables' => [
           'subject' => '',
           'preheader' => '',
+          'body' => NULL,
           'items' => [],
           'preferences_url' => NULL,
         ],

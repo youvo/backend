@@ -87,12 +87,14 @@ class CampaignAdminTest extends ExistingSiteBase {
       'label[0][value]' => $label,
       'subject[0][value]' => "O'Neil's news",
       'preheader[0][value]' => 'What is new',
+      'body[0][value]' => "Hello O'Neil & friends",
       'topic' => $this->topic->id(),
     ], 'Save');
     $campaign = $this->loadCampaignByLabel($label);
     $this->assertSame(CampaignInterface::STATUS_DRAFT, $campaign->getStatus());
     $this->assertSame("O'Neil's news", $campaign->getSubject());
     $this->assertSame('What is new', $campaign->getPreheader());
+    $this->assertSame("Hello O'Neil & friends", $campaign->getBody());
     $this->assertSame($this->topic->id(), $campaign->getTopicId());
     $this->assertSame((int) $staff->id(), (int) $campaign->getOwnerId());
     $this->assertSame('topic_subscribers', $campaign->getAudienceId());

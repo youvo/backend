@@ -169,6 +169,8 @@ class CampaignBuilderTest extends ExistingSiteBase {
 
     $this->assertStringContainsString('<h1>Spring news</h1>', $content->html);
     $this->assertStringContainsString('A preheader &amp; more', $content->html);
+    $body = 'Hello O&#039;Neil &amp; &lt;b&gt;friends&lt;/b&gt;';
+    $this->assertStringContainsString($body, $content->html);
     $preferences_url = $this->consentTokens->preferencesUrl($recipient);
     $this->assertStringContainsString(Html::escape($preferences_url), $content->html);
     $this->assertStringContainsString('Manage preferences', $content->html);
@@ -410,6 +412,10 @@ class CampaignBuilderTest extends ExistingSiteBase {
       'topic' => $this->topic->id(),
       'subject' => 'Spring news',
       'preheader' => 'A preheader & more',
+      'body' => [
+        'value' => "Hello O'Neil & <b>friends</b>",
+        'format' => 'plain_text',
+      ],
     ]);
     $campaign->setPromotions($promotions)->save();
     return $campaign;

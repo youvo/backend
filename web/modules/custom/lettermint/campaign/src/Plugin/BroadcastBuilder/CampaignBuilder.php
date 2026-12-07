@@ -117,10 +117,19 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
     if ($recipient !== NULL && !$message->isTest()) {
       $preferences_url = $this->consentTokens->preferencesUrl($recipient);
     }
+    $body = NULL;
+    if ($campaign->getBody() !== '') {
+      $body = [
+        '#type' => 'processed_text',
+        '#text' => $campaign->getBody(),
+        '#format' => $campaign->getBodyFormat(),
+      ];
+    }
     $build = [
       '#theme' => 'lettermint_campaign_message',
       '#subject' => $campaign->getSubject(),
       '#preheader' => $campaign->getPreheader(),
+      '#body' => $body,
       '#items' => $this->renderItems($links),
       '#preferences_url' => $preferences_url,
     ];
