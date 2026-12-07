@@ -11,6 +11,7 @@ use Drupal\lettermint\Service\LettermintSync;
 use Drupal\lettermint\Service\SuppressionMirror;
 use Drupal\lettermint_campaign\Entity\Subscription;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
+use Drupal\lettermint_campaign\Entity\Topic;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Exception\SubscriptionRefusedException;
 use Drupal\lettermint_campaign\Mailer\ConfirmationMailer;
@@ -174,6 +175,49 @@ class SubscriptionManager {
       $this->prepareUnsubscribe($subscription, $source);
       $subscription->markSavedByManager()->save();
     }
+  }
+
+  /**
+   * Subscribes to the newly checked offered topics, unsubscribes the others.
+   *
+   * Only the differences go to subscribe() and unsubscribe(): a checked topic
+   * that is pending gets no second confirmation mail.
+   *
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The user whose subscriptions change.
+   * @param string[] $checked_ids
+   *   The IDs of the checked topics.
+   * @param string $source
+   *   The way of the change, one of the SOURCE_* constants.
+   *
+   * @return array{pending: \Drupal\lettermint_campaign\Entity\TopicInterface[], refused: \Drupal\lettermint_campaign\Entity\TopicInterface[]}
+   *   The newly subscribed topics that await a confirmation, and the topics
+   *   the user may not subscribe to.
+   */
+  public function saveChoices(AccountInterface $account, array $checked_ids, string $source): array {
+
+    $result = ['pending' => [], 'refused' => []];
+    foreach ($this->offeredTopics($account, $source) as $topic_id => $offered) {
+      $topic = $offered['topic'];
+      $is_checked = in_array((string) $topic_id, $checked_ids, TRUE);
+      $is_active = $offered['status'] !== '';
+      if ($is_checked && !$is_active) {
+        try {
+          $subscription = $this->subscribe($account, $topic, $source);
+        }
+        catch (SubscriptionRefusedException) {
+          $result['refused'][] = $topic;
+          continue;
+        }
+        if ($subscription->getStatus() === SubscriptionInterface::STATUS_PENDING) {
+          $result['pending'][] = $topic;
+        }
+      }
+      if (!$is_checked && $is_active) {
+        $this->unsubscribe($account, $topic, $source);
+      }
+    }
+    return $result;
   }
 
   /**
@@ -365,6 +409,46 @@ class SubscriptionManager {
     $uid = (int) $account->id();
     $subscription = Subscription::loadByUserAndTopic($uid, (string) $topic->id());
     return $subscription?->isSubscribed() ?? FALSE;
+  }
+
+  /**
+   * Gets the topics the user may subscribe to or is on, with the status.
+   *
+   * A topic the user may not subscribe to, such as after a spam complaint
+   * (see canSubscribe()), is offered only while the user is subscribed to it
+   * or pending, so that they can leave it.
+   *
+   * @return array<string, array{topic: \Drupal\lettermint_campaign\Entity\TopicInterface, status: string}>
+   *   The topics by ID, sorted by weight and label, each with the status of
+   *   the user's subscription: "subscribed", "pending", or an empty string.
+   */
+  public function offeredTopics(AccountInterface $account, string $source): array {
+
+    $topics = $this->entityTypeManager
+      ->getStorage('lettermint_topic')
+      ->loadMultiple();
+
+    $uid = (int) $account->id();
+    $offered = [];
+    foreach ($topics as $topic_id => $topic) {
+      if (!$topic instanceof TopicInterface) {
+        continue;
+      }
+      $subscription = Subscription::loadByUserAndTopic($uid, (string) $topic_id);
+      $status = $subscription?->getStatus() ?? '';
+      if ($status === SubscriptionInterface::STATUS_UNSUBSCRIBED) {
+        $status = '';
+      }
+      if ($status === '' && !$this->canSubscribe($account, $topic, $source)) {
+        continue;
+      }
+      $offered[$topic_id] = [
+        'topic' => $topic,
+        'status' => $status,
+      ];
+    }
+    uasort($offered, static fn (array $a, array $b) => Topic::sort($a['topic'], $b['topic']));
+    return $offered;
   }
 
   /* Consent changes. */
