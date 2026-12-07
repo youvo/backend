@@ -975,6 +975,165 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a subscribe from the registration waits without a mail.
+   *
+   * The site proves the address with its own mail, also on a topic without
+   * double opt-in.
+   */
+  public function testRegistrationIsPendingWithoutMail(): void {
+    $user = $this->createAwkwardUser();
+    $topics = [$this->doubleOptInTopic, $this->directTopic];
+    foreach ($topics as $topic) {
+      $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_REGISTRATION);
+      $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscription->getStatus(), (string) $topic->id());
+      $this->assertNull($subscription->getConfirmedAt());
+    }
+    $this->assertSame([], $this->mailsTo($user));
+  }
+
+  /**
+   * Tests that housekeeping reminds no registration but still ends it.
+   *
+   * Like testHousekeeping(), the jobs run at a time ten years ago.
+   */
+  public function testRegistrationHousekeeping(): void {
+
+    $manager = $this->manager;
+    $doi_topic = $this->doubleOptInTopic;
+    $request_time = $this->container
+      ->get('datetime.time')
+      ->getRequestTime();
+    $now = $request_time - 10 * 365 * 86400;
+
+    $registered_user = $this->createAwkwardUser();
+    $profile_user = $this->createAwkwardUser();
+    $registered = $this->subscribe($registered_user, $doi_topic, SubscriptionInterface::SOURCE_REGISTRATION);
+    $profile = $this->subscribe($profile_user, $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->backdate($registered, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->backdate($profile, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->interceptedMails = [];
+
+    $this->assertSame(1, $manager->remindPending($now));
+    $this->assertSame([], $this->mailsTo($registered_user));
+    $this->assertCount(1, $this->mailsTo($profile_user));
+    $this->assertNull($this->reload($registered)->getRemindedAt());
+
+    $this->backdate($registered, SubscriptionManager::DELETE_AFTER + 60, $now);
+    $this->assertSame(1, $manager->deletePending($now));
+    $this->assertNull(Subscription::load($registered->id()));
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($profile));
+  }
+
+  /**
+   * Tests that the site's address check confirms the registration.
+   */
+  public function testConfirmRegistration(): void {
+
+    $manager = $this->manager;
+    $route_id = $this->remoteRouteId;
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([
+      new HttpResponse(200, [], Json::encode(['success' => TRUE, 'status' => 'deleted', 'message' => 'Deleted'])),
+    ]);
+
+    $user = $this->createAwkwardUser();
+    $suppression_id = $this->storeSuppression($user, 'route', $route_id, 'unsubscribe');
+    $registered = $this->subscribe($user, $this->directTopic, SubscriptionInterface::SOURCE_REGISTRATION);
+    $profile = $this->subscribe($user, $this->doubleOptInTopic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertSame([], $this->history);
+
+    $this->assertSame(1, $manager->confirmRegistration($user));
+    $stored = $this->reload($registered);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $stored->getStatus());
+    $this->assertNotNull($stored->getConfirmedAt());
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($profile));
+    $this->assertCount(1, $this->history);
+    $path = $this->history[0]['request']->getUri()->getPath();
+    $this->assertSame('/v1/suppressions/' . $suppression_id, $path);
+    $this->assertFalse($this->hasSuppression($suppression_id));
+
+    // Nothing is left to confirm.
+    $this->assertSame(0, $manager->confirmRegistration($user));
+  }
+
+  /**
+   * Tests that an import records the consent once, without a mail.
+   */
+  public function testImport(): void {
+
+    $manager = $this->manager;
+    $doi_topic = $this->doubleOptInTopic;
+    $direct_topic = $this->directTopic;
+    $this->useTeamToken('lm_team_test');
+    $this->useResponses([]);
+
+    $user = $this->createAwkwardUser();
+    $suppression_id = $this->storeSuppression($user, 'route', $this->remoteRouteId, 'unsubscribe');
+    $subscribed_at = 1500000000;
+    $subscription = $manager->import($user, $doi_topic, SubscriptionInterface::SOURCE_MIGRATION, $subscribed_at, NULL);
+    $this->assertNotNull($subscription);
+    $this->markEntityForCleanup($subscription);
+    $stored = $this->reload($subscription);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $stored->getStatus());
+    $this->assertSame($subscribed_at, $stored->getSubscribedAt());
+    $this->assertNull($stored->getConfirmedAt());
+    $this->assertSame($doi_topic->getConsentVersion(), $stored->getConsentVersion());
+    $this->assertSame(SubscriptionInterface::SOURCE_MIGRATION, $stored->getSource());
+    $this->assertSame([], $this->mailsTo($user));
+    $this->assertSame([], $this->history);
+    $this->assertTrue($this->hasSuppression($suppression_id));
+
+    // A second import changes nothing.
+    $this->assertNull($manager->import($user, $doi_topic, SubscriptionInterface::SOURCE_MIGRATION, 1600000000, 1600000000));
+    $again = $this->reload($subscription);
+    $this->assertSame($subscribed_at, $again->getSubscribedAt());
+    $this->assertNull($again->getConfirmedAt());
+
+    // An unsubscribe stays.
+    $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_STAFF);
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->assertNull($manager->import($user, $direct_topic, SubscriptionInterface::SOURCE_MIGRATION, $subscribed_at, $subscribed_at));
+    $this->assertFalse($manager->isSubscribed($user, $direct_topic));
+  }
+
+  /**
+   * Tests subscribing to every offered topic.
+   *
+   * The site may hold topics of its own; the assertions keep to the test's.
+   */
+  public function testSubscribeAll(): void {
+
+    $manager = $this->manager;
+    $doi_topic = $this->doubleOptInTopic;
+    $direct_topic = $this->directTopic;
+    $doi_id = (string) $doi_topic->id();
+    $direct_id = (string) $direct_topic->id();
+
+    $user = $this->createAwkwardUser();
+    $subscriptions = $this->subscribeAll($user);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscriptions[$doi_id]->getStatus());
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscriptions[$direct_id]->getStatus());
+    $this->assertCount(1, $this->mailsAbout($user, $doi_topic));
+
+    // A pending topic gets no second mail; a refused one is left out.
+    $other_user = $this->createAwkwardUser();
+    $pending = $this->subscribe($other_user, $doi_topic, SubscriptionInterface::SOURCE_PREFERENCES);
+    $this->backdate($pending, 60);
+    $subscribed_at = $this->reload($pending)->getSubscribedAt();
+    $this->storeSuppression($other_user, 'route', $this->remoteRouteId, 'spam_complaint');
+    $this->interceptedMails = [];
+    $subscriptions = $this->subscribeAll($other_user);
+    $this->assertSame((int) $pending->id(), (int) $subscriptions[$doi_id]->id());
+    $stored = $this->reload($pending);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $stored->getStatus());
+    $this->assertSame($subscribed_at, $stored->getSubscribedAt());
+    $this->assertSame([], $this->mailsAbout($other_user, $doi_topic));
+    $this->assertArrayNotHasKey($direct_id, $subscriptions);
+    $this->assertFalse($manager->isSubscribed($other_user, $direct_topic));
+    $this->assertNull($this->loadSubscription($other_user, $direct_topic));
+  }
+
+  /**
    * Asserts that the manager refuses a self-subscribe of the user.
    */
   protected function assertRefused(UserInterface $user, TopicInterface $topic): void {
@@ -1026,6 +1185,23 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $subscription = $this->manager->subscribe($user, $topic, $source);
     $this->markEntityForCleanup($subscription);
     return $subscription;
+  }
+
+  /**
+   * Subscribes to all offered topics and marks the rows for cleanup.
+   *
+   * The rows on the site's own topics are marked too.
+   *
+   * @return array<string, \Drupal\lettermint_campaign\Entity\SubscriptionInterface>
+   *   The subscriptions by topic ID.
+   */
+  protected function subscribeAll(UserInterface $user): array {
+    $subscriptions = $this->manager
+      ->subscribeAll($user, SubscriptionInterface::SOURCE_PREFERENCES);
+    foreach ($subscriptions as $subscription) {
+      $this->markEntityForCleanup($subscription);
+    }
+    return $subscriptions;
   }
 
   /**
@@ -1082,6 +1258,18 @@ class SubscriptionManagerTest extends ExistingSiteBase {
    */
   protected function mailsTo(UserInterface $user): array {
     $mails = array_filter($this->interceptedMails, static fn ($mail) => $mail['to'] === [$user->getEmail()]);
+    return array_values($mails);
+  }
+
+  /**
+   * Gets the intercepted mails to a user about a topic.
+   *
+   * @return array<int, array<string, mixed>>
+   *   The mails whose subject names the topic.
+   */
+  protected function mailsAbout(UserInterface $user, TopicInterface $topic): array {
+    $label = (string) $topic->label();
+    $mails = array_filter($this->mailsTo($user), static fn ($mail) => str_contains($mail['subject'], $label));
     return array_values($mails);
   }
 

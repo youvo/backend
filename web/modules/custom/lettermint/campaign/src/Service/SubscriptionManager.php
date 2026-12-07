@@ -24,8 +24,9 @@ use Psr\Log\LoggerInterface;
  * Changes the consent of users to topics.
  *
  * Every way in goes through here: the block, the preference page, the confirm
- * link, JSON:API, the webhooks and staff edits. Only this service writes the
- * status and the consent fields of a subscription.
+ * link, JSON:API, the webhooks, staff edits, the site's registration and a
+ * one-time import of earlier consent. Only this service writes the status
+ * and the consent fields of a subscription.
  *
  * The confirmation mail follows a change after the save in settle(), for the
  * manager's own saves and the routed ones alike.
@@ -35,6 +36,10 @@ use Psr\Log\LoggerInterface;
  * route, a subscribe always goes through double opt-in, and only confirm()
  * lifts it. Otherwise anyone who put someone else's address on their account
  * could lift that person's unsubscribe.
+ *
+ * A subscribe with the source "registration" is confirmed by the site's own
+ * address check instead of the confirmation mail: it stays pending without
+ * a mail or a reminder until the site calls confirmRegistration().
  */
 class SubscriptionManager {
 
@@ -71,7 +76,9 @@ class SubscriptionManager {
    * it by mail; subscribing again while pending sends the mail again. An
    * unsubscribe suppression of the user's address on the topic's route
    * makes it pending also on a topic without double opt-in, whatever the
-   * source. An active subscription stays as it is.
+   * source. With the source "registration" it is always pending, without a
+   * confirmation mail, until confirmRegistration(). An active subscription
+   * stays as it is.
    *
    * @throws \Drupal\lettermint_campaign\Exception\SubscriptionRefusedException
    *   When the user may not subscribe; see canSubscribe().
@@ -93,6 +100,50 @@ class SubscriptionManager {
     ]);
     $this->prepareSubscribe($subscription, $topic, $account, $source);
     $subscription->markSavedByManager()->save();
+    return $subscription;
+  }
+
+  /**
+   * Records a consent the user gave elsewhere, such as on an earlier system.
+   *
+   * Creates an active subscription with the given times, the topic's current
+   * consent version and the source, without a mail. It neither checks
+   * canSubscribe() nor lifts a suppression at Lettermint: the caller is
+   * responsible for importing only consent that was really given. A user who
+   * already has a subscription to the topic, in any status, keeps it.
+   *
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The user who gave the consent.
+   * @param \Drupal\lettermint_campaign\Entity\TopicInterface $topic
+   *   The topic.
+   * @param string $source
+   *   The way of the consent, such as SubscriptionInterface::SOURCE_MIGRATION.
+   * @param int $subscribed_at
+   *   The time the user subscribed.
+   * @param int|null $confirmed_at
+   *   The time the user confirmed, or NULL when no confirmation is known.
+   *
+   * @return \Drupal\lettermint_campaign\Entity\SubscriptionInterface|null
+   *   The new subscription, or NULL when the user already had one.
+   */
+  public function import(AccountInterface $account, TopicInterface $topic, string $source, int $subscribed_at, ?int $confirmed_at): ?SubscriptionInterface {
+
+    $uid = (int) $account->id();
+    if (Subscription::loadByUserAndTopic($uid, (string) $topic->id()) !== NULL) {
+      return NULL;
+    }
+
+    $subscription = Subscription::create([
+      'user' => $uid,
+      'topic' => $topic->id(),
+    ]);
+    $subscription->setStatus(SubscriptionInterface::STATUS_SUBSCRIBED)
+      ->setSubscribedAt($subscribed_at)
+      ->setConfirmedAt($confirmed_at)
+      ->setConsentVersion($topic->getConsentVersion())
+      ->setSource($source)
+      ->markSavedByManager()
+      ->save();
     return $subscription;
   }
 
@@ -178,6 +229,60 @@ class SubscriptionManager {
   }
 
   /**
+   * Subscribes a user to every topic they may subscribe to.
+   *
+   * A topic the user is subscribed to or pending on stays as it is and sends
+   * no second confirmation mail. offeredTopics() already leaves out the
+   * topics the user may not subscribe to (see canSubscribe()), so none is
+   * refused.
+   *
+   * @return array<string, \Drupal\lettermint_campaign\Entity\SubscriptionInterface>
+   *   The user's subscriptions to the offered topics, by topic ID.
+   */
+  public function subscribeAll(AccountInterface $account, string $source): array {
+    $uid = (int) $account->id();
+    $subscriptions = [];
+    foreach ($this->offeredTopics($account, $source) as $topic_id => $offered) {
+      if ($offered['status'] !== '') {
+        $subscriptions[$topic_id] = Subscription::loadByUserAndTopic($uid, (string) $topic_id);
+        continue;
+      }
+      $subscriptions[$topic_id] = $this->subscribe($account, $offered['topic'], $source);
+    }
+    return array_filter($subscriptions);
+  }
+
+  /**
+   * Confirms the user's pending subscriptions from the registration.
+   *
+   * Call it once the site has proven the user's address, such as through the
+   * one-time link of its registration mail. Each goes through confirm(), so
+   * the unsubscribe suppression of the topic's route is lifted. Pending
+   * subscriptions of other sources stay pending.
+   *
+   * @return int
+   *   The number of confirmed subscriptions.
+   */
+  public function confirmRegistration(AccountInterface $account): int {
+
+    $storage = $this->entityTypeManager->getStorage('lettermint_subscription');
+    $ids = $storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('user', $account->id())
+      ->condition('status', SubscriptionInterface::STATUS_PENDING)
+      ->condition('source', SubscriptionInterface::SOURCE_REGISTRATION)
+      ->execute();
+
+    $confirmed = 0;
+    foreach ($storage->loadMultiple($ids) as $subscription) {
+      if ($subscription instanceof SubscriptionInterface && $this->confirm($subscription)) {
+        $confirmed++;
+      }
+    }
+    return $confirmed;
+  }
+
+  /**
    * Subscribes to the newly checked offered topics, unsubscribes the others.
    *
    * Only the differences go to subscribe() and unsubscribe(): a checked topic
@@ -223,7 +328,8 @@ class SubscriptionManager {
   /**
    * Reminds the pending subscriptions once to confirm, after 3 days.
    *
-   * Blocked users get no reminder.
+   * Blocked users get no reminder, and neither do subscriptions from the
+   * registration, which the site's own address check confirms.
    *
    * @return int
    *   The number of reminded subscriptions.
@@ -234,6 +340,7 @@ class SubscriptionManager {
     $ids = $storage->getQuery()
       ->accessCheck(FALSE)
       ->condition('status', SubscriptionInterface::STATUS_PENDING)
+      ->condition('source', SubscriptionInterface::SOURCE_REGISTRATION, '<>')
       ->notExists('reminded_at')
       ->condition('subscribed_at', $now - static::REMIND_AFTER, '<=')
       ->condition('user.entity:user.status', 1)
@@ -350,7 +457,8 @@ class SubscriptionManager {
    *
    * A subscription that became pending, or was subscribed again while
    * pending, gets the confirmation mail. Within the same second a second
-   * subscribe sends no second mail.
+   * subscribe sends no second mail. A subscription from the registration
+   * gets none: the site proves the address with its own mail.
    *
    * @internal
    *   Only the insert and update hooks call this, after every save.
@@ -366,7 +474,8 @@ class SubscriptionManager {
     $subscribed_again = $original instanceof SubscriptionInterface
       && $was_pending
       && $subscription->getSubscribedAt() > $original->getSubscribedAt();
-    if ($is_pending && (!$was_pending || $subscribed_again)) {
+    $is_registration = $subscription->getSource() === SubscriptionInterface::SOURCE_REGISTRATION;
+    if ($is_pending && !$is_registration && (!$was_pending || $subscribed_again)) {
       $this->sendConfirmation($subscription, FALSE);
     }
   }
@@ -458,7 +567,8 @@ class SubscriptionManager {
    *
    * The subscription is pending with double opt-in, and also when the user's
    * address has an unsubscribe suppression on the topic's route: only a
-   * confirmation lifts that.
+   * confirmation lifts that. A subscribe from the registration is always
+   * pending; confirmRegistration() confirms it.
    */
   protected function prepareSubscribe(SubscriptionInterface $subscription, TopicInterface $topic, AccountInterface $account, string $source): void {
 
@@ -468,6 +578,7 @@ class SubscriptionManager {
       ->setSource($source);
 
     $needs_confirmation = $topic->needsDoubleOptIn()
+      || $source === SubscriptionInterface::SOURCE_REGISTRATION
       || $this->routeSuppressions($topic, $account, 'unsubscribe') !== [];
     if ($needs_confirmation) {
       $subscription->setStatus(SubscriptionInterface::STATUS_PENDING)
