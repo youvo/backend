@@ -13,10 +13,10 @@ use Drupal\lettermint_campaign\Entity\CampaignInterface;
  * snapshot. Nothing may assume an audience size, so recipients() yields IDs
  * instead of loading users.
  *
- * An audience narrows the topic's subscribers; it can't widen them. Consent
- * is given per topic, so the recipients worker drops every user who isn't
- * subscribed to the campaign's topic when their message is created, and
- * also blocked users and users without an address.
+ * An audience narrows the topic's subscribers; it must never widen them.
+ * Consent is given per topic, and the recipients worker doesn't check it
+ * again: recipients() yields only users subscribed to the campaign's topic.
+ * The worker still drops blocked users and users without an address.
  */
 interface CampaignAudienceInterface extends PluginInspectionInterface {
 
