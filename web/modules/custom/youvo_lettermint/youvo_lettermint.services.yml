@@ -15,3 +15,12 @@ services:
       - '@lettermint_campaign.subscription_manager'
     tags:
       - { name: event_subscriber }
+
+  # Newsletter: the one-time import of the stored newsletter choice.
+  youvo_lettermint.newsletter_migration:
+    class: Drupal\youvo_lettermint\Service\NewsletterMigration
+    arguments:
+      - '@entity_type.manager'
+      - '@lettermint_campaign.subscription_manager'
+      - '@datetime.time'
+  Drupal\youvo_lettermint\Service\NewsletterMigration: '@youvo_lettermint.newsletter_migration'

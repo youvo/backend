@@ -289,6 +289,14 @@ function yv_preprocess_user(array &$variables): void {
   if ($user instanceof Creative) {
     $profile['projects'] = yv_creative_project_counts($user, $cache);
 
+    // The newsletter choice is computed from the subscriptions, which the
+    // field carries as its cacheability.
+    if (yv_field_shows($user, 'lettermint_newsletter', $cache)) {
+      $newsletter = $user->get('lettermint_newsletter');
+      $cache->addCacheableDependency($newsletter);
+      $profile['newsletter'] = $newsletter->value ? t('Yes') : t('No');
+    }
+
     $profile['courses'] = [];
     if ($staff->isAllowed()) {
       $cache->addCacheTags(['course_progress_list', 'lecture_progress_list']);

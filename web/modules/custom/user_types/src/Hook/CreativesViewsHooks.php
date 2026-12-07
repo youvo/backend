@@ -32,7 +32,7 @@ class CreativesViewsHooks {
    */
   #[Hook('views_data_alter')]
   public function viewsDataAlter(array &$data): void {
-    foreach (['field_jobs', 'field_newsletter', 'field_public_profile'] as $field) {
+    foreach (['field_jobs', 'field_public_profile'] as $field) {
       if (isset($data['user__' . $field][$field . '_value']['filter'])) {
         $data['user__' . $field][$field . '_value']['filter']['accept null'] = TRUE;
         $data['user__' . $field][$field . '_value']['filter']['type'] = 'yes-no';
