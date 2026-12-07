@@ -1,0 +1,10 @@
+lettermint_checks.settings_tab:
+  title: 'Settings'
+  route_name: lettermint.settings
+  base_route: lettermint.settings
+
+lettermint_checks.checks:
+  title: 'Checks'
+  route_name: lettermint_checks.checks
+  base_route: lettermint.settings
+  weight: 10
