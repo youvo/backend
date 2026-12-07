@@ -32,7 +32,7 @@ class StatsRates {
     $result = [];
     foreach ($rates as $name => [$numerator, $denominator]) {
       $result[$name] = $counts[$denominator] > 0
-        ? $counts[$numerator] / $counts[$denominator]
+        ? (float) $counts[$numerator] / $counts[$denominator]
         : NULL;
     }
     return $result;

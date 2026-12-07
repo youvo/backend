@@ -8,6 +8,8 @@
 use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Access\AccessResultInterface;
 use Drupal\Core\Session\AccountInterface;
+use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 
 /**
@@ -26,6 +28,11 @@ use Drupal\lettermint_campaign\Entity\TopicInterface;
  * The operation "subscribe" is added by this module. A site uses it to decide
  * who may subscribe to a topic, for example only members of a group.
  *
+ * Access is checked when a user subscribes, not when a campaign is sent. A
+ * user who loses access stays subscribed and keeps receiving the topic's
+ * campaigns: the site unsubscribes them through the SubscriptionManager
+ * service when they lose access, for example when they leave the group.
+ *
  * @param \Drupal\lettermint_campaign\Entity\TopicInterface $topic
  *   The topic.
  * @param string $operation
@@ -42,6 +49,31 @@ function hook_lettermint_topic_access(TopicInterface $topic, string $operation, 
       ->cachePerPermissions();
   }
   return AccessResult::neutral();
+}
+
+/**
+ * Alters a campaign message before it is saved.
+ *
+ * The recipients worker creates one queued broadcast message per recipient,
+ * with the topic's route, the recipient's current address, the key
+ * "campaign-{campaign}-{user}", the tracking settings and the tags "campaign"
+ * and "topic". The message is saved and enqueued right after this hook. A
+ * site uses it to add tags, for example a segment for the stats.
+ *
+ * Don't change the idempotency key, the recipient or the test flag, and don't
+ * save the message.
+ *
+ * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
+ *   The new message, not yet saved.
+ * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
+ *   The campaign that is sending.
+ * @param \Drupal\Core\Session\AccountInterface $recipient
+ *   The recipient.
+ */
+function hook_lettermint_campaign_recipient_alter(LettermintMessageInterface $message, CampaignInterface $campaign, AccountInterface $recipient): void {
+  if ($recipient->hasPermission('access members area')) {
+    $message->addTag('segment', 'members');
+  }
 }
 
 /**

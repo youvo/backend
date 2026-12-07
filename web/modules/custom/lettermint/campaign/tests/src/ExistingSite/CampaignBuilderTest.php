@@ -1,0 +1,485 @@
+<?php
+
+namespace Drupal\Tests\lettermint_campaign\ExistingSite;
+
+use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Plugin\Exception\PluginNotFoundException;
+use Drupal\Component\Utility\Html;
+use Drupal\Core\Site\Settings;
+use Drupal\lettermint\Entity\LettermintMessage;
+use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
+use Drupal\lettermint_campaign\CampaignPromotionManager;
+use Drupal\lettermint_campaign\Entity\CampaignInterface;
+use Drupal\lettermint_campaign\Entity\TopicInterface;
+use Drupal\lettermint_campaign\Hook\LinkResolveHooks;
+use Drupal\lettermint_campaign\Plugin\BroadcastBuilder\CampaignBuilder;
+use Drupal\lettermint_campaign\PromotionItem;
+use Drupal\lettermint_campaign\Service\ConsentTokens;
+use Drupal\Tests\lettermint_campaign\Traits\CampaignTestTrait;
+use Drupal\Tests\lettermint_campaign\Traits\TestCampaignPromotion;
+use Drupal\user\UserInterface;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
+use weitzman\DrupalTestTraits\ExistingSiteBase;
+
+/**
+ * Tests rendering campaign messages from their link rows and resolving clicks.
+ *
+ * The builder and the hook class are constructed with the site's services, a
+ * stub promotion manager and consent tokens on a frozen clock, so the
+ * preference link is the same in every build. No container service is
+ * replaced.
+ */
+#[Group('lettermint_campaign')]
+class CampaignBuilderTest extends ExistingSiteBase {
+
+  use CampaignTestTrait;
+
+  /**
+   * The topic of the campaigns.
+   */
+  protected TopicInterface $topic;
+
+  /**
+   * The first promotion of the campaigns.
+   */
+  protected TestCampaignPromotion $firstPromotion;
+
+  /**
+   * The second promotion of the campaigns.
+   */
+  protected TestCampaignPromotion $secondPromotion;
+
+  /**
+   * The stub promotion manager, which knows only the two test promotions.
+   */
+  protected CampaignPromotionManager $promotionManager;
+
+  /**
+   * The consent tokens on a frozen clock.
+   */
+  protected ConsentTokens $consentTokens;
+
+  /**
+   * The logger the builder gets.
+   */
+  protected LoggerInterface&MockObject $logger;
+
+  /**
+   * Creates the topic, the promotions and the stub promotion manager.
+   */
+  protected function setUp(): void {
+
+    parent::setUp();
+
+    $this->topic = $this->createCampaignTopic([
+      'from_name' => "O'Neil News",
+      'from_address' => 'News+Test@Example.org',
+    ]);
+    $this->firstPromotion = new TestCampaignPromotion([], 'test_first', []);
+    $this->secondPromotion = new TestCampaignPromotion([], 'test_second', []);
+
+    $promotions = [
+      'test_first' => $this->firstPromotion,
+      'test_second' => $this->secondPromotion,
+    ];
+    $create = static fn (string $plugin_id) => $promotions[$plugin_id]
+      ?? throw new PluginNotFoundException($plugin_id);
+    $promotion_manager = $this->createMock(CampaignPromotionManager::class);
+    $promotion_manager->method('createInstance')->willReturnCallback($create);
+    $this->promotionManager = $promotion_manager;
+
+    $time = $this->createMock(TimeInterface::class);
+    $time->method('getCurrentTime')->willReturn(time());
+    $this->consentTokens = new ConsentTokens(Settings::getHashSalt(), $time);
+    $this->logger = $this->createMock(LoggerInterface::class);
+  }
+
+  /**
+   * Deletes the topic after its campaigns.
+   */
+  protected function tearDown(): void {
+    $this->deleteCampaignTopics();
+    parent::tearDown();
+  }
+
+  /**
+   * Tests that the first build writes the link rows and renders them.
+   */
+  public function testFirstBuildWritesLinks(): void {
+
+    $builder_manager = $this->container
+      ->get('plugin.manager.lettermint_broadcast_builder');
+    $this->assertTrue($builder_manager->hasDefinition('lettermint_campaign'));
+
+    $targets = [
+      $this->createAwkwardUser(),
+      $this->createAwkwardUser(),
+      $this->createAwkwardUser(),
+    ];
+    $this->firstPromotion->items = [
+      new PromotionItem($targets[0], 'editorial'),
+      new PromotionItem($targets[1], 'skills'),
+    ];
+    $this->secondPromotion->items = [
+      new PromotionItem($targets[2], 'new'),
+    ];
+    $campaign = $this->createPromotingCampaign(TRUE);
+    $recipient = $this->createAwkwardUser();
+    $message = $this->createCampaignMessage($campaign, $recipient);
+
+    // The promotion whose plugin is gone is skipped and logged by ID.
+    $this->logger
+      ->expects($this->once())
+      ->method('warning')
+      ->with($this->anything(), $this->callback(
+        static fn (array $context) => $context['@plugin'] === 'test_gone'
+          && (string) $context['@campaign'] === (string) $campaign->id(),
+      ));
+
+    $content = $this->createBuilder()->build($message);
+
+    $this->assertSame($this->topic->getFrom(), $content->from);
+    $this->assertSame('Spring news', $content->subject);
+    $this->assertNull($content->text);
+    $this->assertSame([(int) $recipient->id()], $this->firstPromotion->recipientIds);
+    $this->assertSame([(int) $recipient->id()], $this->secondPromotion->recipientIds);
+
+    $expected = [
+      [$targets[0], 'editorial', 'test_first'],
+      [$targets[1], 'skills', 'test_first'],
+      [$targets[2], 'new', 'test_second'],
+    ];
+    $links = $this->messageLinks($message);
+    $this->assertCount(3, $links);
+    foreach (array_values($links) as $index => $link) {
+      [$target, $reason, $plugin_id] = $expected[$index];
+      $url = $target->toUrl()->setAbsolute()->toString();
+      $this->assertSame($url, $link->getDestinationUrl());
+      $this->assertSame('user', $link->getTargetType());
+      $this->assertSame((string) $target->id(), $link->getTargetId());
+      $this->assertSame($index + 1, (int) $link->get('position')->value);
+      $this->assertSame($reason, $link->get('reason')->value);
+      $this->assertSame($plugin_id, $link->get('plugin')->value);
+      $label = Html::escape((string) $target->label());
+      $this->assertStringContainsString('href="' . Html::escape($url) . '">' . $label . '</a>', $content->html);
+    }
+
+    $this->assertStringContainsString('<h1>Spring news</h1>', $content->html);
+    $this->assertStringContainsString('A preheader &amp; more', $content->html);
+    $preferences_url = $this->consentTokens->preferencesUrl($recipient);
+    $this->assertStringContainsString(Html::escape($preferences_url), $content->html);
+    $this->assertStringContainsString('Manage preferences', $content->html);
+    preg_match_all('/href="([^"]*)"/', $content->html, $matches);
+    $this->assertCount(4, $matches[1]);
+    foreach ($matches[1] as $href) {
+      $this->assertMatchesRegularExpression('#^https?://#', $href);
+    }
+  }
+
+  /**
+   * Tests that a second build renders the stored links, not a new selection.
+   */
+  public function testRebuildUsesStoredLinks(): void {
+
+    $first_target = $this->createAwkwardUser();
+    $second_target = $this->createAwkwardUser();
+    $this->firstPromotion->items = [
+      new PromotionItem($first_target, 'editorial'),
+    ];
+    $campaign = $this->createPromotingCampaign();
+    $message = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $builder = $this->createBuilder();
+
+    $first_content = $builder->build($message);
+    $this->firstPromotion->items = [
+      new PromotionItem($second_target, 'skills'),
+    ];
+    $second_content = $builder->build($message);
+
+    $this->assertSame($first_content->html, $second_content->html);
+    $this->assertSame($first_content->subject, $second_content->subject);
+    $this->assertCount(1, $this->firstPromotion->recipientIds);
+    $links = $this->messageLinks($message);
+    $this->assertCount(1, $links);
+    $this->assertSame((string) $first_target->id(), reset($links)->getTargetId());
+  }
+
+  /**
+   * Tests that test messages get the prefix and no preference link.
+   */
+  public function testTestMessages(): void {
+
+    $target = $this->createAwkwardUser();
+    $this->firstPromotion->items = [new PromotionItem($target, 'editorial')];
+    $campaign = $this->createPromotingCampaign();
+    $staff = $this->createAwkwardUser();
+    $builder = $this->createBuilder();
+
+    // A test address without a user.
+    $message = $this->createCampaignMessage($campaign, NULL, [
+      'email' => "Check+O'Neil@Example.org",
+      'test' => TRUE,
+    ]);
+    $content = $builder->build($message);
+    $this->assertSame('[Test] Spring news', $content->subject);
+    $this->assertStringNotContainsString('Manage preferences', $content->html);
+    $target_url = $target->toUrl()->setAbsolute()->toString();
+    $this->assertStringContainsString(Html::escape($target_url), $content->html);
+    $this->assertCount(1, $this->messageLinks($message));
+
+    // The staff member's own test message is still a test.
+    $staff_message = $this->createCampaignMessage($campaign, $staff, [
+      'test' => TRUE,
+    ]);
+    $staff_content = $builder->build($staff_message);
+    $this->assertSame('[Test] Spring news', $staff_content->subject);
+    $this->assertStringNotContainsString('Manage preferences', $staff_content->html);
+    $staff_preferences_url = $this->consentTokens->preferencesUrl($staff);
+    $this->assertStringNotContainsString(Html::escape($staff_preferences_url), $staff_content->html);
+
+    $this->assertSame([NULL, (int) $staff->id()], $this->firstPromotion->recipientIds);
+  }
+
+  /**
+   * Tests that building leaves the message unsaved.
+   */
+  public function testBuildDoesNotSaveMessage(): void {
+
+    $this->firstPromotion->items = [
+      new PromotionItem($this->createAwkwardUser(), 'editorial'),
+    ];
+    $campaign = $this->createPromotingCampaign();
+    $message = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $message->set('click_count', 7);
+
+    $this->createBuilder()->build($message);
+
+    $stored_message = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_message')
+      ->loadUnchanged($message->id());
+    $this->assertInstanceOf(LettermintMessageInterface::class, $stored_message);
+    $this->assertSame(0, (int) $stored_message->get('click_count')->value);
+  }
+
+  /**
+   * Tests that a promotion failing to select leaves no rows behind.
+   */
+  public function testFailingSelectionWritesNoLinks(): void {
+
+    $this->firstPromotion->items = [
+      new PromotionItem($this->createAwkwardUser(), 'editorial'),
+    ];
+    $this->secondPromotion->items = [
+      new PromotionItem($this->createAwkwardUser(), 'new'),
+    ];
+    $this->secondPromotion->failsToSelect = TRUE;
+    $campaign = $this->createPromotingCampaign();
+    $message = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $builder = $this->createBuilder();
+
+    try {
+      $builder->build($message);
+      $this->fail('The failing promotion did not stop the build.');
+    }
+    catch (\RuntimeException $e) {
+      $this->assertSame('The test promotion fails to select.', $e->getMessage());
+    }
+    $this->assertSame([], $this->messageLinks($message));
+
+    // A later build with a working promotion writes every row.
+    $this->secondPromotion->failsToSelect = FALSE;
+    $builder->build($message);
+    $this->assertCount(2, $this->messageLinks($message));
+  }
+
+  /**
+   * Tests that a target gone since selection renders with its stored URL.
+   */
+  public function testMissingTargetRendersUrl(): void {
+
+    $target = $this->createAwkwardUser();
+    $this->firstPromotion->items = [new PromotionItem($target, 'editorial')];
+    $campaign = $this->createPromotingCampaign();
+    $message = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $builder = $this->createBuilder();
+    $builder->build($message);
+
+    // The row points to a user that doesn't exist, as after a deletion.
+    $links = $this->messageLinks($message);
+    $link = reset($links);
+    $url = $link->getDestinationUrl();
+    $link->set('target_id', (string) random_int(900000000, 990000000))->save();
+
+    $content = $builder->build($message);
+    $escaped_url = Html::escape($url);
+    $this->assertStringContainsString('href="' . $escaped_url . '">' . $escaped_url . '</a>', $content->html);
+    $this->assertStringNotContainsString(Html::escape((string) $target->label()) . '</a>', $content->html);
+  }
+
+  /**
+   * Tests that a message without campaign or topic fails to build.
+   */
+  public function testMissingCampaignOrTopicThrows(): void {
+
+    $builder = $this->createBuilder();
+
+    $without_tag = $this->createCampaignMessage(NULL, $this->createAwkwardUser());
+    $this->assertBuildThrows($builder, $without_tag);
+
+    $deleted_campaign = $this->createCampaignMessage(NULL, $this->createAwkwardUser());
+    $deleted_campaign->addTag('campaign', (string) random_int(900000000, 990000000));
+    $this->assertBuildThrows($builder, $deleted_campaign);
+
+    $campaign = $this->createPromotingCampaign();
+    $campaign->set('topic', 'test_campaign_missing_topic')->save();
+    $without_topic = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $this->assertBuildThrows($builder, $without_topic);
+  }
+
+  /**
+   * Tests that a rewritten URL resolves through the promotions to its row.
+   */
+  public function testLinkResolve(): void {
+
+    $first_target = $this->createAwkwardUser();
+    $second_target = $this->createAwkwardUser();
+    $this->firstPromotion->items = [
+      new PromotionItem($first_target, 'editorial'),
+      new PromotionItem($second_target, 'skills'),
+    ];
+    $campaign = $this->createPromotingCampaign();
+    $message = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $this->createBuilder()->build($message);
+
+    $variant = 'https://example.org/Short/' . $this->randomMachineName();
+    // The second promotion resolves an entity that the first one picked.
+    $this->secondPromotion->resolvedEntities[$variant] = $second_target;
+    $hooks = new LinkResolveHooks(
+      $this->container->get('entity_type.manager'),
+      $this->promotionManager,
+    );
+
+    $link = $hooks->lettermintMessageLinkResolve($message, $variant);
+    $this->assertInstanceOf(LettermintMessageLinkInterface::class, $link);
+    $this->assertSame((int) $message->id(), $link->getMessageEntityId());
+    $this->assertSame((string) $second_target->id(), $link->getTargetId());
+    $this->assertSame('2', (string) $link->get('position')->value);
+    $this->assertNull($hooks->lettermintMessageLinkResolve($message, 'https://example.org/unknown'));
+
+    // A message of no campaign is left to other modules.
+    $other_message = $this->createCampaignMessage(NULL, $this->createAwkwardUser());
+    $this->assertNull($hooks->lettermintMessageLinkResolve($other_message, $variant));
+  }
+
+  /**
+   * Constructs the builder with the stub manager and the frozen tokens.
+   */
+  protected function createBuilder(): CampaignBuilder {
+    return new CampaignBuilder(
+      [],
+      'lettermint_campaign',
+      [],
+      $this->consentTokens,
+      $this->container->get('entity_type.manager'),
+      $this->container->get('lock'),
+      $this->logger,
+      $this->promotionManager,
+      $this->container->get('renderer'),
+    );
+  }
+
+  /**
+   * Creates a draft campaign with the test promotions.
+   *
+   * @param bool $with_gone_promotion
+   *   Whether a promotion whose plugin is gone sits between the two.
+   */
+  protected function createPromotingCampaign(bool $with_gone_promotion = FALSE): CampaignInterface {
+
+    $promotions = [['plugin_id' => 'test_first', 'settings' => ['picks' => '']]];
+    if ($with_gone_promotion) {
+      $promotions[] = ['plugin_id' => 'test_gone', 'settings' => []];
+    }
+    $promotions[] = ['plugin_id' => 'test_second', 'settings' => ['picks' => '']];
+
+    $campaign = $this->createCampaign([
+      'topic' => $this->topic->id(),
+      'subject' => 'Spring news',
+      'preheader' => 'A preheader & more',
+    ]);
+    $campaign->setPromotions($promotions)->save();
+    return $campaign;
+  }
+
+  /**
+   * Creates a queued campaign message, as the recipients worker would have.
+   *
+   * @param \Drupal\lettermint_campaign\Entity\CampaignInterface|null $campaign
+   *   The campaign of its tag, or NULL for a message without one.
+   * @param \Drupal\user\UserInterface|null $user
+   *   The recipient, or NULL for a test address.
+   * @param array<string, mixed> $values
+   *   Values that replace the defaults.
+   */
+  protected function createCampaignMessage(?CampaignInterface $campaign, ?UserInterface $user, array $values = []): LettermintMessageInterface {
+    $message = LettermintMessage::create($values + [
+      'message_type' => 'broadcast',
+      'route' => $this->topic->getRouteId(),
+      'user' => $user?->id(),
+      'email' => $user?->getEmail(),
+      'idempotency_key' => 'test-campaign-' . $this->randomMachineName(16),
+    ]);
+    if ($campaign !== NULL) {
+      $message->addTag('campaign', (string) $campaign->id());
+    }
+    $message->addTag('topic', (string) $this->topic->id());
+    $message->save();
+    $this->markEntityForCleanup($message);
+    return $message;
+  }
+
+  /**
+   * Loads the link rows of a message by position and marks them for cleanup.
+   *
+   * @return \Drupal\lettermint\Entity\LettermintMessageLinkInterface[]
+   *   The link rows, keyed by ID.
+   */
+  protected function messageLinks(LettermintMessageInterface $message): array {
+
+    $storage = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_message_link');
+    $ids = $storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('message', $message->id())
+      ->sort('position')
+      ->execute();
+
+    /** @var \Drupal\lettermint\Entity\LettermintMessageLinkInterface[] $links */
+    $links = $storage->loadMultiple($ids);
+    foreach ($links as $link) {
+      $this->markEntityForCleanup($link);
+    }
+    return $links;
+  }
+
+  /**
+   * Asserts that building a message throws and writes no link rows.
+   */
+  protected function assertBuildThrows(CampaignBuilder $builder, LettermintMessageInterface $message): void {
+
+    try {
+      $builder->build($message);
+      $this->fail('Building message ' . $message->id() . ' did not throw.');
+    }
+    catch (\RuntimeException) {
+    }
+
+    $this->assertSame([], $this->messageLinks($message));
+  }
+
+}

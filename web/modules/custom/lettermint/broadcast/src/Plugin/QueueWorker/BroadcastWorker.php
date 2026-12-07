@@ -3,6 +3,7 @@
 namespace Drupal\lettermint_broadcast\Plugin\QueueWorker;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Queue\Attribute\QueueWorker;
@@ -29,6 +30,11 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Each message is built once, and its batch item is stored before the first
  * send attempt. Every later attempt resends the stored item with the same
  * idempotency key, so Lettermint sends a message at most once.
+ *
+ * A cancel and an account deletion change a message with a database update
+ * at any time. So the worker checks the stored row again before it saves a
+ * loaded copy, marks first attempts with a conditional update, and settles
+ * fresh copies after the request.
  *
  * A failed send settles what its BroadcastBatchOutcome proves: accepted,
  * failed and unknown messages lose their payloads. Its queue action decides
@@ -68,6 +74,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     protected BroadcastQueue $broadcastQueue,
     protected BroadcastBuilderManager $builderManager,
     protected LettermintClientFactory $clientFactory,
+    protected Connection $database,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected LoggerInterface $logger,
     protected BroadcastPayloads $payloads,
@@ -87,6 +94,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $container->get('lettermint_broadcast.queue'),
       $container->get('plugin.manager.lettermint_broadcast_builder'),
       $container->get('lettermint.client_factory'),
+      $container->get('database'),
       $container->get('entity_type.manager'),
       $container->get('logger.channel.lettermint'),
       $container->get('lettermint_broadcast.payloads'),
@@ -119,6 +127,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       }
 
       $batch = $this->prepareBatch($data['messages'], $data['builder']);
+      $batch = $this->recordFirstAttempts($batch, $request_time);
       if ($batch !== []) {
         $outcome = $this->send($client, $batch);
         $this->settle($batch, $data, $outcome);
@@ -183,20 +192,15 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     }
 
     $items = $this->payloads->getMultiple(array_keys($sendable_messages));
+    $unbuilt_messages = array_diff_key($sendable_messages, $items);
     $request_time = $this->time->getRequestTime();
-    $builder = NULL;
     $lost_ids = [];
-    foreach (array_diff_key($sendable_messages, $items) as $uuid => $message) {
+    // Saved before any build, while the loaded copies are fresh.
+    foreach ($unbuilt_messages as $uuid => $message) {
       if ($message->getAttemptedAt() !== NULL) {
         $message->markOutcomeUnknown($request_time)->save();
         $lost_ids[] = $message->id();
-        continue;
-      }
-      /** @var \Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface $builder */
-      $builder ??= $this->builderManager->createInstance($builder_id);
-      $item = $this->build($message, $builder);
-      if ($item !== NULL) {
-        $items[$uuid] = $item;
+        unset($unbuilt_messages[$uuid]);
       }
     }
     if ($lost_ids !== []) {
@@ -204,6 +208,16 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
         ->error('The broadcast messages @ids have no stored payload after a send attempt; their outcome is unknown.', [
           '@ids' => implode(', ', $lost_ids),
         ]);
+    }
+
+    $builder = NULL;
+    foreach ($unbuilt_messages as $uuid => $message) {
+      /** @var \Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface $builder */
+      $builder ??= $this->builderManager->createInstance($builder_id);
+      $item = $this->build($message, $builder);
+      if ($item !== NULL) {
+        $items[$uuid] = $item;
+      }
     }
 
     $batch = [];
@@ -218,10 +232,12 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
   /**
    * Builds and stores the batch item of a message.
    *
-   * A builder that throws fails only this message.
+   * A builder that throws fails only this message. A message that was
+   * canceled or anonymized while it was built is dropped unsaved.
    *
    * @return array<string, mixed>|null
-   *   The batch item, or NULL when the builder failed.
+   *   The batch item, or NULL when the builder failed or the message was
+   *   dropped.
    */
   protected function build(LettermintMessageInterface $message, BroadcastBuilderInterface $builder): ?array {
 
@@ -233,13 +249,15 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $content = $builder->build($message);
     }
     catch (\Throwable $e) {
-      $message->markFailedToSend()->save();
       $this->logFailure($message, $e);
-      return NULL;
+      $content = NULL;
     }
 
     // Saves the key and the tags the builder added before the first attempt.
-    $message->save();
+    $saved = $this->saveIfSendable($message, $content === NULL);
+    if (!$saved || $content === NULL) {
+      return NULL;
+    }
     $item = [
       'idempotency_key' => $message->getIdempotencyKey(),
       'route' => $message->getRouteId(),
@@ -262,12 +280,155 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     return $item;
   }
 
+  /**
+   * Saves a built message unless its stored row changed meanwhile.
+   *
+   * A cancel or an account deletion while the message was built changed the
+   * row with a database update, and saving the loaded copy would undo it.
+   * The row stays locked from the check to the save, so such an update waits
+   * for the save. A message that lost its recipient is canceled, so it
+   * doesn't wait forever; one that another runner attempted is left to it.
+   *
+   * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
+   *   The message.
+   * @param bool $build_failed
+   *   Whether the builder failed; then the message is saved as failed.
+   *
+   * @return bool
+   *   TRUE when the message was saved.
+   */
+  protected function saveIfSendable(LettermintMessageInterface $message, bool $build_failed): bool {
+
+    $transaction = $this->database->startTransaction();
+    try {
+      $query = $this->database->select('lettermint_message', 'm');
+      $query->fields('m', ['status', 'email', 'attempted_at'])
+        ->condition('m.id', $message->id());
+      // Core types forUpdate() as returning a condition, so it ends no chain.
+      $query->forUpdate();
+      $stored_row = $query->execute()->fetchObject();
+      $unsent = $stored_row !== FALSE
+        && $stored_row->status === LettermintMessageInterface::STATUS_QUEUED
+        && $stored_row->attempted_at === NULL;
+      $sendable = $unsent && $stored_row->email !== NULL;
+      if ($sendable && $build_failed) {
+        $message->markFailedToSend()->save();
+      }
+      elseif ($sendable) {
+        $message->save();
+      }
+      elseif ($unsent) {
+        $this->cancelWithoutRecipient([(int) $message->id()]);
+      }
+      $transaction->commitOrRelease();
+    }
+    catch (\Throwable $e) {
+      $transaction->rollBack();
+      throw $e;
+    }
+
+    return $sendable;
+  }
+
+  /**
+   * Cancels messages that are still queued but lost their recipient.
+   *
+   * A conditional update, so a row that changed otherwise stays as it is.
+   *
+   * @param int[] $message_ids
+   *   The IDs of the messages.
+   */
+  protected function cancelWithoutRecipient(array $message_ids): void {
+    $this->database
+      ->update('lettermint_message')
+      ->fields(['status' => LettermintMessageInterface::STATUS_CANCELED])
+      ->condition('id', $message_ids, 'IN')
+      ->condition('status', LettermintMessageInterface::STATUS_QUEUED)
+      ->isNull('email')
+      ->execute();
+    $this->entityTypeManager
+      ->getStorage('lettermint_message')
+      ->resetCache($message_ids);
+  }
+
   /* Send and settle. */
+
+  /**
+   * Marks the first attempt of the messages that are still to be sent.
+   *
+   * One conditional update sets attempted_at on the messages that are still
+   * queued with a recipient and were never attempted. A message it misses was
+   * canceled or anonymized since it was built: it leaves the batch and loses
+   * its payload, and one without recipient is canceled. Messages attempted
+   * before are retries and stay. The loaded copies keep their old
+   * attempted_at; settle() reloads them.
+   *
+   * @param list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}> $batch
+   *   The messages with their batch items.
+   * @param int $request_time
+   *   The time of the attempt.
+   *
+   * @return list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}>
+   *   The messages to send, with their batch items.
+   */
+  protected function recordFirstAttempts(array $batch, int $request_time): array {
+
+    $first_attempt_ids = [];
+    foreach ($batch as $entry) {
+      if ($entry['message']->getAttemptedAt() === NULL) {
+        $first_attempt_ids[] = (int) $entry['message']->id();
+      }
+    }
+    if ($first_attempt_ids === []) {
+      return $batch;
+    }
+
+    $this->database
+      ->update('lettermint_message')
+      ->fields(['attempted_at' => $request_time])
+      ->condition('id', $first_attempt_ids, 'IN')
+      ->condition('status', LettermintMessageInterface::STATUS_QUEUED)
+      ->isNotNull('email')
+      ->isNull('attempted_at')
+      ->execute();
+    $attempted_ids = $this->database
+      ->select('lettermint_message', 'm')
+      ->fields('m', ['id'])
+      ->condition('m.id', $first_attempt_ids, 'IN')
+      ->condition('m.attempted_at', $request_time)
+      ->execute()
+      ->fetchCol();
+    $attempted_ids = array_map('intval', $attempted_ids);
+    $this->entityTypeManager
+      ->getStorage('lettermint_message')
+      ->resetCache($first_attempt_ids);
+
+    $sendable_batch = [];
+    $dropped_ids = [];
+    $dropped_uuids = [];
+    foreach ($batch as $entry) {
+      $message = $entry['message'];
+      $message_id = (int) $message->id();
+      $dropped = in_array($message_id, $first_attempt_ids, TRUE)
+        && !in_array($message_id, $attempted_ids, TRUE);
+      if ($dropped) {
+        $dropped_ids[] = $message_id;
+        $dropped_uuids[] = $message->uuid();
+        continue;
+      }
+      $sendable_batch[] = $entry;
+    }
+    if ($dropped_ids !== []) {
+      $this->cancelWithoutRecipient($dropped_ids);
+      $this->payloads->delete($dropped_uuids);
+    }
+    return $sendable_batch;
+  }
 
   /**
    * Sends a batch and tells what its result proves about each message.
    *
-   * Records the first attempt on every message right before the request.
+   * The first attempts are marked already, by recordFirstAttempts().
    *
    * @param \Lettermint\Lettermint $client
    *   The client with the sending token.
@@ -275,11 +436,6 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    *   The messages with their batch items.
    */
   protected function send(Lettermint $client, array $batch): BroadcastBatchOutcome {
-
-    $request_time = $this->time->getRequestTime();
-    foreach ($batch as $entry) {
-      $entry['message']->markAttempted($request_time)->save();
-    }
 
     $items = array_column($batch, 'item');
     try {
@@ -299,6 +455,10 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    * QUEUE_DELAY and QUEUE_SUSPEND throw after that and leave the open ones in
    * the item.
    *
+   * The messages are loaded again: an account deletion during the request
+   * removed the recipient in the database, and saving the copies from before
+   * would store it again. A cancel no longer applies to attempted messages.
+   *
    * @param list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}> $batch
    *   The messages with their batch items.
    * @param array{messages: int[], builder: string, attempt: int, not_before: int} $data
@@ -310,12 +470,22 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
 
     $request_time = $this->time->getRequestTime();
     $backoff = $outcome->queueAction === BroadcastBatchOutcome::QUEUE_BACKOFF;
+    $storage = $this->entityTypeManager->getStorage('lettermint_message');
+    $message_ids = [];
+    foreach ($batch as $entry) {
+      $message_ids[] = (int) $entry['message']->id();
+    }
+    $storage->resetCache($message_ids);
+    $stored_messages = $storage->loadMultiple($message_ids);
 
     $counts = ['accepted' => 0, 'failed' => 0, 'unknown' => 0];
     $settled_uuids = [];
     $open_ids = [];
     foreach ($batch as $index => $entry) {
-      $message = $entry['message'];
+      $message = $stored_messages[$entry['message']->id()] ?? NULL;
+      if (!$message instanceof LettermintMessageInterface) {
+        continue;
+      }
       if (array_key_exists($index, $outcome->accepted)) {
         $message->markAccepted($outcome->accepted[$index], $request_time);
         $counts['accepted']++;

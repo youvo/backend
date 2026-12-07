@@ -20,6 +20,12 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  * A broadcast message unsubscribes its user from every topic on its route.
  * After day 30 the message no longer names its user; then the user is the
  * one whose current address is the event's recipient.
+ *
+ * Test messages are ignored. They go to the sender or a check recipient,
+ * whose address can belong to any user, and a click on their unsubscribe
+ * link is part of checking the mail. Lettermint still suppresses the
+ * address on the route, so the route's later mails to it are suppressed
+ * until that suppression is removed at Lettermint.
  */
 class SubscriptionWebhookSubscriber implements EventSubscriberInterface {
 
@@ -70,7 +76,7 @@ class SubscriptionWebhookSubscriber implements EventSubscriberInterface {
     if (!$message instanceof LettermintMessageInterface) {
       return;
     }
-    if ($message->getMessageType() !== LettermintRouteInterface::ROUTE_TYPE_BROADCAST) {
+    if ($message->getMessageType() !== LettermintRouteInterface::ROUTE_TYPE_BROADCAST || $message->isTest()) {
       return;
     }
     $account = $this->loadUser($message, $recipient);

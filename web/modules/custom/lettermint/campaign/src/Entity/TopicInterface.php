@@ -68,4 +68,11 @@ interface TopicInterface extends ConfigEntityInterface {
    */
   public function hasSubscriptions(): bool;
 
+  /**
+   * Checks whether any campaign references the topic.
+   *
+   * Campaigns of every status count: they are records.
+   */
+  public function hasCampaigns(): bool;
+
 }

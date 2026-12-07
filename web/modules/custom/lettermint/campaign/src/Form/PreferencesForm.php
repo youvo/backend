@@ -6,11 +6,7 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Session\AccountInterface;
-use Drupal\lettermint_campaign\Entity\Subscription;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
-use Drupal\lettermint_campaign\Entity\Topic;
-use Drupal\lettermint_campaign\Entity\TopicInterface;
-use Drupal\lettermint_campaign\Exception\SubscriptionRefusedException;
 use Drupal\lettermint_campaign\Service\SubscriptionManager;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -95,7 +91,9 @@ class PreferencesForm extends FormBase {
       '#type' => 'container',
       '#tree' => TRUE,
     ];
-    foreach ($this->offeredTopics($account, $source) as $topic_id => $offered) {
+    $offered_topics = $this->subscriptionManager
+      ->offeredTopics($account, $source);
+    foreach ($offered_topics as $topic_id => $offered) {
       $topic = $offered['topic'];
       $description = $topic->getDescription();
       if ($offered['status'] === SubscriptionInterface::STATUS_PENDING) {
@@ -126,8 +124,7 @@ class PreferencesForm extends FormBase {
   /**
    * Subscribes to the newly checked topics and unsubscribes from the others.
    *
-   * Only the differences go to the manager: a checked topic that is pending
-   * gets no second confirmation mail.
+   * See SubscriptionManager::saveChoices().
    *
    * @param array<string, mixed> $form
    *   The form.
@@ -141,29 +138,16 @@ class PreferencesForm extends FormBase {
       return;
     }
 
-    $checked = $form_state->getValue('topics') ?? [];
+    $checked = array_keys(array_filter($form_state->getValue('topics') ?? []));
+    $choices = $this->subscriptionManager
+      ->saveChoices($account, array_map('strval', $checked), $source);
     $pending = [];
+    foreach ($choices['pending'] as $topic) {
+      $pending[] = $topic->label();
+    }
     $refused = [];
-    foreach ($this->offeredTopics($account, $source) as $topic_id => $offered) {
-      $topic = $offered['topic'];
-      $is_checked = !empty($checked[$topic_id]);
-      $is_active = $offered['status'] !== '';
-      if ($is_checked && !$is_active) {
-        try {
-          $subscription = $this->subscriptionManager
-            ->subscribe($account, $topic, $source);
-        }
-        catch (SubscriptionRefusedException) {
-          $refused[] = $topic->label();
-          continue;
-        }
-        if ($subscription->getStatus() === SubscriptionInterface::STATUS_PENDING) {
-          $pending[] = $topic->label();
-        }
-      }
-      if (!$is_checked && $is_active) {
-        $this->subscriptionManager->unsubscribe($account, $topic, $source);
-      }
+    foreach ($choices['refused'] as $topic) {
+      $refused[] = $topic->label();
     }
 
     $results = [$this->t('Your preferences are saved.')];
@@ -199,50 +183,6 @@ class PreferencesForm extends FormBase {
     $this->showResults($form_state, [
       $this->t('You are unsubscribed from all topics.'),
     ]);
-  }
-
-  /* Topics. */
-
-  /**
-   * Gets the topics the user may subscribe to or is on, with the status.
-   *
-   * A topic the user may not subscribe to, such as after a spam complaint
-   * (see SubscriptionManager::canSubscribe()), is offered only while the
-   * user is subscribed to it or pending, so that they can leave it.
-   *
-   * @return array<string, array{topic: \Drupal\lettermint_campaign\Entity\TopicInterface, status: string}>
-   *   The topics by ID, sorted by weight and label, each with the status of
-   *   the user's subscription: "subscribed", "pending", or an empty string.
-   */
-  protected function offeredTopics(AccountInterface $account, string $source): array {
-
-    $topics = $this->entityTypeManager
-      ->getStorage('lettermint_topic')
-      ->loadMultiple();
-
-    $uid = (int) $account->id();
-    $offered = [];
-    foreach ($topics as $topic_id => $topic) {
-      if (!$topic instanceof TopicInterface) {
-        continue;
-      }
-      $subscription = Subscription::loadByUserAndTopic($uid, (string) $topic_id);
-      $status = $subscription?->getStatus() ?? '';
-      if ($status === SubscriptionInterface::STATUS_UNSUBSCRIBED) {
-        $status = '';
-      }
-      $can_subscribe = $this->subscriptionManager
-        ->canSubscribe($account, $topic, $source);
-      if ($status === '' && !$can_subscribe) {
-        continue;
-      }
-      $offered[$topic_id] = [
-        'topic' => $topic,
-        'status' => $status,
-      ];
-    }
-    uasort($offered, static fn (array $a, array $b) => Topic::sort($a['topic'], $b['topic']));
-    return $offered;
   }
 
   /* Results. */

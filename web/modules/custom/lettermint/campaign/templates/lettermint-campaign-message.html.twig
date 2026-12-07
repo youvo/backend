@@ -1,0 +1,45 @@
+{#
+/**
+ * @file
+ * Default theme implementation of a campaign message.
+ *
+ * The message's link rows fix the items and their order. The broadcast
+ * worker stores the payload before the first send attempt and reuses it on
+ * retries, so live labels and the expiry of the preference link don't change
+ * what Lettermint sees. Every URL is absolute.
+ *
+ * Available variables:
+ * - subject: The campaign's subject, without the test prefix.
+ * - preheader: The preview text that mail clients show after the subject.
+ * - items: The promoted entities in message order, each with:
+ *   - label: The label of the entity, or its URL when the entity is gone.
+ *   - url: The absolute URL that was stored for the link.
+ * - preferences_url: The absolute URL of the recipient's preference page, or
+ *   NULL for a test message.
+ *
+ * @ingroup themeable
+ */
+#}
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{ subject }}</title>
+</head>
+<body>
+{% if preheader %}
+<div style="display:none;max-height:0;overflow:hidden;">{{ preheader }}</div>
+{% endif %}
+<h1>{{ subject }}</h1>
+{% if items %}
+<ul>
+{% for item in items %}
+<li><a href="{{ item.url }}">{{ item.label }}</a></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if preferences_url %}
+<p><a href="{{ preferences_url }}">{{ 'Manage preferences'|t }}</a></p>
+{% endif %}
+</body>
+</html>

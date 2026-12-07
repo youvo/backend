@@ -198,6 +198,21 @@ class Topic extends ConfigEntityBase implements TopicInterface {
   }
 
   /**
+   * Checks whether any campaign references the topic.
+   */
+  public function hasCampaigns(): bool {
+    $count = \Drupal::entityTypeManager()
+      ->getStorage('lettermint_campaign')
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('topic', $this->id())
+      ->range(0, 1)
+      ->count()
+      ->execute();
+    return $count > 0;
+  }
+
+  /**
    * Checks the ID and the route, and versions the consent text.
    */
   public function preSave(EntityStorageInterface $storage): void {
@@ -216,18 +231,25 @@ class Topic extends ConfigEntityBase implements TopicInterface {
   }
 
   /**
-   * Refuses to delete a topic that still has subscriptions.
+   * Refuses to delete a topic that still has subscriptions or campaigns.
    *
-   * The rows stay as proof of consent. Deleting the topic's route deletes
-   * the topic as a dependent, so that is refused as well.
+   * The rows stay as proof of consent. A campaign is a record whose route
+   * and sender come from the topic. Deleting the topic's route deletes the
+   * topic as a dependent, so that is refused as well.
    *
    * @throws \Drupal\Core\Entity\EntityStorageException
-   *   When a topic has subscriptions.
+   *   When a topic has subscriptions or campaigns.
    */
   public static function preDelete(EntityStorageInterface $storage, array $entities): void {
     foreach ($entities as $topic) {
-      if ($topic instanceof TopicInterface && $topic->hasSubscriptions()) {
+      if (!$topic instanceof TopicInterface) {
+        continue;
+      }
+      if ($topic->hasSubscriptions()) {
         throw new EntityStorageException(sprintf('The topic "%s" has subscriptions and can\'t be deleted.', $topic->id()));
+      }
+      if ($topic->hasCampaigns()) {
+        throw new EntityStorageException(sprintf('The topic "%s" has campaigns and can\'t be deleted.', $topic->id()));
       }
     }
     parent::preDelete($storage, $entities);

@@ -1,0 +1,11 @@
+uuid: 2939a2e7-0327-466a-93b5-08c06e3ae647
+langcode: en
+status: true
+dependencies:
+  module:
+    - lettermint_campaign
+id: lettermint_campaign--lettermint_campaign
+disabled: true
+path: lettermint_campaign/lettermint_campaign
+resourceType: lettermint_campaign--lettermint_campaign
+resourceFields: {  }

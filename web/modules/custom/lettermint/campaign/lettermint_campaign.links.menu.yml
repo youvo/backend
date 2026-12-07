@@ -3,3 +3,9 @@ entity.lettermint_topic.collection:
   description: 'Manage the topics that people can subscribe to.'
   route_name: entity.lettermint_topic.collection
   parent: lettermint.settings
+
+entity.lettermint_campaign.collection:
+  title: 'Campaigns'
+  description: 'Compose, schedule and cancel Lettermint campaigns.'
+  route_name: entity.lettermint_campaign.collection
+  parent: system.admin_content

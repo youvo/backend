@@ -72,6 +72,10 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $entity_type_manager = \Drupal::entityTypeManager();
     $this->assertNotNull($entity_type_manager->getDefinition('lettermint_topic'));
     $this->assertNotNull($entity_type_manager->getDefinition('lettermint_subscription'));
+    $this->assertNotNull($entity_type_manager->getDefinition('lettermint_campaign'));
+    $audience_manager = $container->get('plugin.manager.lettermint_campaign_audience');
+    $this->assertTrue($audience_manager->hasDefinition('topic_subscribers'));
+    $this->assertTrue($container->has('plugin.manager.lettermint_campaign_promotion'));
     $policy = $this->config('mailer_policy.mailer_policy.lettermint_campaign.subscription');
     $this->assertFalse($policy->isNew());
 
