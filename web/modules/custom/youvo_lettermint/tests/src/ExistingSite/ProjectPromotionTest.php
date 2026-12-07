@@ -1,0 +1,358 @@
+<?php
+
+namespace Drupal\Tests\youvo_lettermint\ExistingSite;
+
+use Drupal\creatives\Entity\Creative;
+use Drupal\lettermint\Entity\LettermintMessage;
+use Drupal\logbook\Entity\Log;
+use Drupal\projects\ProjectInterface;
+use Drupal\projects\ProjectState;
+use Drupal\taxonomy\Entity\Term;
+use Drupal\taxonomy\TermInterface;
+use Drupal\Tests\lettermint_campaign\Traits\CampaignTestTrait;
+use Drupal\Tests\projects\ExistingSite\Resource\ProjectResourceTestBase;
+use Drupal\user\UserInterface;
+use Drupal\youvo_lettermint\Plugin\CampaignPromotion\ProjectPromotion;
+use PHPUnit\Framework\Attributes\Group;
+
+/**
+ * Tests the promotion of open projects to creatives.
+ *
+ * The base class removes the mailer, logbook and organizations listeners of
+ * project events, so creating open projects sends no mail and writes no log.
+ * The site holds open dummy projects: the tests use their own skills, and
+ * their projects are the newest, so only the own projects can match.
+ */
+#[Group('youvo_lettermint')]
+class ProjectPromotionTest extends ProjectResourceTestBase {
+
+  use CampaignTestTrait;
+
+  /**
+   * Deletes the topics after their campaigns.
+   */
+  protected function tearDown(): void {
+    $this->deleteCampaignTopics();
+    parent::tearDown();
+  }
+
+  /**
+   * Creatives get the picks first, then their skill matches by rank.
+   */
+  public function testCreativeSelection(): void {
+
+    [$design, $writing, $photo] = $this->createSkills(3);
+    $created = time();
+    $one_shared = $this->createOpenProject([$design], $created + 300);
+    $two_shared = $this->createOpenProject([$design, $writing], $created + 100);
+    $older_one_shared = $this->createOpenProject([$writing], $created + 200);
+    $this->createOpenProject([$photo], $created + 400);
+    $pick = $this->createOpenProject([], $created + 50);
+    $creative = $this->createSkilledCreative([$design, $writing]);
+
+    // Ranked by shared skills, then newest first; unrelated projects never.
+    $items = $this->select($creative, ['limit' => 10]);
+    $this->assertItems([
+      [$two_shared, 'skill_match'],
+      [$one_shared, 'skill_match'],
+      [$older_one_shared, 'skill_match'],
+    ], $items);
+
+    // Picks first, in their order and without duplicates, up to the limit.
+    $settings = [
+      'picks' => [(int) $pick->id(), (int) $one_shared->id()],
+      'limit' => 3,
+    ];
+    $this->assertItems([
+      [$pick, 'editorial'],
+      [$one_shared, 'editorial'],
+      [$two_shared, 'skill_match'],
+    ], $this->select($creative, $settings));
+  }
+
+  /**
+   * Archived, hidden and not open projects are left out, also as picks.
+   */
+  public function testQualification(): void {
+
+    [$skill] = $this->createSkills(1);
+    $open = $this->createOpenProject([$skill], time() + 100);
+    $archived = $this->createOpenProject([$skill], time() + 200);
+    $archived->setArchived()->save();
+    $hidden = $this->createOpenProject([$skill], time() + 300);
+    $hidden->setHidden()->save();
+    $ongoing = $this->createProject(ProjectState::Ongoing);
+    $ongoing->set('field_skills', [$skill->id()])->save();
+    $creative = $this->createSkilledCreative([$skill]);
+
+    $settings = [
+      'picks' => [
+        (int) $archived->id(),
+        (int) $hidden->id(),
+        (int) $ongoing->id(),
+      ],
+      'limit' => 10,
+    ];
+    $this->assertItems([[$open, 'skill_match']], $this->select($creative, $settings));
+  }
+
+  /**
+   * A test address gets the picks, then the newest open projects.
+   */
+  public function testTestAddressSelection(): void {
+
+    $pick = $this->createOpenProject([], time() - 100);
+    $newest = $this->createOpenProject([], time() + 2000);
+    $second_newest = $this->createOpenProject([], time() + 1000);
+
+    $settings = ['picks' => [(int) $pick->id()], 'limit' => 3];
+    $this->assertItems([
+      [$pick, 'editorial'],
+      [$newest, 'newest'],
+      [$second_newest, 'newest'],
+    ], $this->select(NULL, $settings));
+  }
+
+  /**
+   * Organizations, prospects and staff get nothing, not even the picks.
+   */
+  public function testOtherRecipientsGetNothing(): void {
+
+    [$skill] = $this->createSkills(1);
+    $pick = $this->createOpenProject([$skill], time() + 100);
+    $settings = ['picks' => [(int) $pick->id()], 'limit' => 3];
+    $supervisor = $this->createSupervisor();
+    $supervisor->set('field_skills', [$skill->id()])->save();
+
+    $this->assertSame([], $this->select($this->createOrganization(), $settings));
+    $prospect = $this->createOrganization();
+    $prospect->removeRole('organization');
+    $prospect->addRole('prospect');
+    $prospect->save();
+    $this->assertSame([], $this->select($prospect, $settings));
+    $this->assertSame([], $this->select($supervisor, $settings));
+  }
+
+  /**
+   * The URL leads into the app, and only such URLs resolve.
+   */
+  public function testUrlAndResolve(): void {
+
+    $project = $this->createOpenProject([], time());
+    $promotion = $this->promotion();
+    $app_base = $this->container->get('mailer_door.hub_urls')->appBase();
+
+    $url = $promotion->url($project);
+    $this->assertSame($app_base . '/projects/' . $project->uuid(), $url);
+    $this->assertSame($project->id(), $promotion->resolve($url)?->id());
+    $query_url = $url . '?utm_source=mail';
+    $this->assertSame($project->id(), $promotion->resolve($query_url)?->id());
+
+    $foreign_url = 'https://foreign.example.org/projects/' . $project->uuid();
+    $this->assertNull($promotion->resolve($foreign_url));
+    $this->assertNull($promotion->resolve($app_base . '/draft/' . $project->uuid()));
+    $this->assertNull($promotion->resolve($url . '/apply'));
+    $this->assertNull($promotion->resolve($app_base . '/projects/not-a-uuid'));
+    $unknown_uuid = $this->container->get('uuid')->generate();
+    $this->assertNull($promotion->resolve($app_base . '/projects/' . $unknown_uuid));
+  }
+
+  /**
+   * Only the project's active applications in the period count.
+   */
+  public function testOutcomes(): void {
+
+    $project = $this->createOpenProject([], time());
+    $other_project = $this->createOpenProject([], time());
+    $from = time() - 1000;
+    $to = time();
+
+    $this->createLog($project, 'project_apply', $from);
+    $this->createLog($project, 'project_apply', $to - 1);
+    $this->createLog($project, 'project_apply', $from - 1);
+    $this->createLog($project, 'project_apply', $to);
+    $this->createLog($project, 'project_apply', $from + 10, FALSE);
+    $this->createLog($project, 'project_mediate', $from + 10);
+    $this->createLog($other_project, 'project_apply', $from + 10);
+
+    $this->assertSame(2, $this->promotion()->outcomes($project, $from, $to));
+  }
+
+  /**
+   * Building a creative's message writes link rows to the project URLs.
+   */
+  public function testBuildWritesProjectLinks(): void {
+
+    [$skill] = $this->createSkills(1);
+    $pick = $this->createOpenProject([], time() + 100);
+    $match = $this->createOpenProject([$skill], time() + 200);
+    $creative = $this->createSkilledCreative([$skill]);
+
+    $topic = $this->createCampaignTopic();
+    $campaign = $this->createCampaign(['topic' => $topic->id()]);
+    $campaign->setPromotions([[
+      'plugin_id' => 'project',
+      'settings' => ['picks' => [(int) $pick->id()], 'limit' => 2],
+    ],
+    ])->save();
+    $message = LettermintMessage::create([
+      'message_type' => 'broadcast',
+      'route' => $topic->getRouteId(),
+      'user' => $creative->id(),
+      'email' => $creative->getEmail(),
+      'idempotency_key' => 'test-campaign-' . $this->randomMachineName(16),
+    ]);
+    $message->addTag('campaign', (string) $campaign->id());
+    $message->addTag('topic', (string) $topic->id());
+    $message->save();
+    $this->markEntityForCleanup($message);
+
+    $content = $this->container
+      ->get('plugin.manager.lettermint_broadcast_builder')
+      ->createInstance('lettermint_campaign')
+      ->build($message);
+
+    $storage = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_message_link');
+    $ids = $storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('message', $message->id())
+      ->sort('position')
+      ->execute();
+    /** @var \Drupal\lettermint\Entity\LettermintMessageLinkInterface[] $links */
+    $links = array_values($storage->loadMultiple($ids));
+    foreach ($links as $link) {
+      $this->markEntityForCleanup($link);
+    }
+
+    $expected = [[$pick, 'editorial'], [$match, 'skill_match']];
+    $this->assertCount(2, $links);
+    $promotion = $this->promotion();
+    foreach ($links as $index => $link) {
+      [$project, $reason] = $expected[$index];
+      $this->assertSame($promotion->url($project), $link->getDestinationUrl());
+      $this->assertSame('project', $link->getTargetType());
+      $this->assertSame((string) $project->id(), $link->getTargetId());
+      $this->assertSame($reason, $link->get('reason')->value);
+      $this->assertSame('project', $link->get('plugin')->value);
+      $this->assertStringContainsString($project->uuid(), $content->html);
+    }
+  }
+
+  /**
+   * Creates an open project with skills and a created time.
+   *
+   * @param \Drupal\taxonomy\TermInterface[] $skills
+   *   The skills of the project.
+   * @param int $created
+   *   The created time.
+   */
+  protected function createOpenProject(array $skills, int $created): ProjectInterface {
+    $project = $this->createProject(ProjectState::Open);
+    $skill_ids = array_map(static fn (TermInterface $skill) => $skill->id(), $skills);
+    $project->set('field_skills', $skill_ids);
+    $project->setCreatedTime($created)->save();
+    return $project;
+  }
+
+  /**
+   * Creates skills that no other project or user has.
+   *
+   * @return \Drupal\taxonomy\TermInterface[]
+   *   The skills.
+   */
+  protected function createSkills(int $count): array {
+    $skills = [];
+    for ($i = 0; $i < $count; $i++) {
+      $skill = Term::create([
+        'vid' => 'skills',
+        'name' => 'Test skill ' . $this->randomMachineName(),
+      ]);
+      $skill->save();
+      $this->markEntityForCleanup($skill);
+      $skills[] = $skill;
+    }
+    return $skills;
+  }
+
+  /**
+   * Creates a creative with skills and an awkward address.
+   *
+   * @param \Drupal\taxonomy\TermInterface[] $skills
+   *   The skills of the creative.
+   */
+  protected function createSkilledCreative(array $skills): Creative {
+    $creative = $this->createCreative();
+    $skill_ids = array_map(static fn (TermInterface $skill) => $skill->id(), $skills);
+    $mail = "O'Neil+Test" . $this->randomMachineName(8) . '@Example.com';
+    $creative->set('field_skills', $skill_ids)
+      ->setEmail($mail)
+      ->save();
+    return $creative;
+  }
+
+  /**
+   * Creates a log of a project at a time.
+   */
+  protected function createLog(ProjectInterface $project, string $type, int $created, bool $active = TRUE): void {
+    $log = Log::create([
+      'type' => $type,
+      'author' => $this->createCreative()->id(),
+      'project' => $project->id(),
+      'created' => $created,
+    ]);
+    $log->setArchived(!$active)->save();
+    $this->markEntityForCleanup($log);
+  }
+
+  /**
+   * Gets the promotion plugin.
+   */
+  protected function promotion(): ProjectPromotion {
+    $promotion = $this->container
+      ->get('plugin.manager.lettermint_campaign_promotion')
+      ->createInstance('project');
+    $this->assertInstanceOf(ProjectPromotion::class, $promotion);
+    return $promotion;
+  }
+
+  /**
+   * Selects for a recipient with settings, on a campaign of a new topic.
+   *
+   * @param \Drupal\user\UserInterface|null $recipient
+   *   The recipient, or NULL for a test address.
+   * @param array<string, mixed> $settings
+   *   The settings of the promotion.
+   *
+   * @return \Drupal\lettermint_campaign\PromotionItem[]
+   *   The selected items.
+   */
+  protected function select(?UserInterface $recipient, array $settings): array {
+    $campaign = $this->createCampaign([
+      'topic' => $this->createCampaignTopic()->id(),
+    ]);
+    return $this->promotion()->select($campaign, $recipient, $settings);
+  }
+
+  /**
+   * Asserts the projects and reasons of items, in order.
+   *
+   * @param array<int, array{\Drupal\projects\ProjectInterface, string}> $expected
+   *   The projects and reasons.
+   * @param \Drupal\lettermint_campaign\PromotionItem[] $items
+   *   The items.
+   */
+  protected function assertItems(array $expected, array $items): void {
+    $expected_pairs = [];
+    foreach ($expected as [$project, $reason]) {
+      $expected_pairs[] = [(int) $project->id(), $reason];
+    }
+    $pairs = [];
+    foreach ($items as $item) {
+      $pairs[] = [(int) $item->entity->id(), $item->reason];
+    }
+    $this->assertSame($expected_pairs, $pairs);
+  }
+
+}
