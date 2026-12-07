@@ -20,7 +20,6 @@ use Drupal\lettermint\Service\TrackingPolicy;
 use Drupal\lettermint_broadcast\Service\BroadcastQueue;
 use Drupal\lettermint_campaign\CampaignAudienceManager;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
-use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Plugin\CampaignAudience\CampaignAudienceInterface;
 
@@ -218,9 +217,7 @@ class CampaignSender {
    *
    * The recipients worker calls it after it saved the chunk's messages. When
    * the campaign was canceled meanwhile, the messages are canceled instead:
-   * the cancel didn't see the ones created after it. So are the messages of
-   * users who left the topic since the worker checked their consent: the
-   * unsubscribe didn't see them either.
+   * the cancel didn't see the ones created after it.
    *
    * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
    *   The campaign.
@@ -246,10 +243,7 @@ class CampaignSender {
         return;
       }
 
-      $topic_id = $stored_campaign->getTopicId();
-      $subscribed_ids = $this->subscribedMessageIds($message_ids, $topic_id);
-      $this->cancelMessages(array_values(array_diff($message_ids, $subscribed_ids)));
-      $this->broadcastQueue->enqueue($subscribed_ids, static::BUILDER);
+      $this->broadcastQueue->enqueue($message_ids, static::BUILDER);
       $key = (string) $stored_campaign->id();
       $entry = $this->sending()->get($key);
       if (is_array($entry) && !in_array($chunk, $entry['done'], TRUE)) {
@@ -373,31 +367,6 @@ class CampaignSender {
     finally {
       $this->lock->release($lock_name);
     }
-  }
-
-  /**
-   * Cancels a user's unsent messages of a topic's campaigns.
-   *
-   * Called when the user leaves the topic, so a message created before the
-   * unsubscribe isn't sent after it. Attempted messages stay, as in cancel().
-   */
-  public function cancelForUnsubscribe(int $uid, string $topic_id): void {
-
-    $tag = $this->database->select('lettermint_message__tags', 't');
-    $tag->addExpression('1');
-    $tag->where('[t].[entity_id] = [m].[id]');
-    $tag->condition('t.tags_name', 'topic')
-      ->condition('t.tags_value', $topic_id);
-
-    $query = $this->database->select('lettermint_message', 'm');
-    $query->addField('m', 'id');
-    $query->condition('m.user', $uid)
-      ->condition('m.status', LettermintMessageInterface::STATUS_QUEUED)
-      ->isNull('m.attempted_at')
-      ->condition('m.test', 0)
-      ->exists($tag);
-    $message_ids = array_map('intval', $query->execute()->fetchCol());
-    $this->cancelMessages($message_ids);
   }
 
   /**
@@ -545,32 +514,6 @@ class CampaignSender {
   }
 
   /* Messages. */
-
-  /**
-   * Filters messages to those whose user is subscribed to a topic now.
-   *
-   * @param int[] $message_ids
-   *   The IDs of the messages.
-   * @param string $topic_id
-   *   The ID of the topic.
-   *
-   * @return int[]
-   *   The IDs of the messages whose user is subscribed.
-   */
-  protected function subscribedMessageIds(array $message_ids, string $topic_id): array {
-
-    if ($message_ids === []) {
-      return [];
-    }
-
-    $query = $this->database->select('lettermint_message', 'm');
-    $query->join('lettermint_subscription', 's', '[s].[user] = [m].[user]');
-    $query->addField('m', 'id');
-    $query->condition('m.id', $message_ids, 'IN')
-      ->condition('s.topic', $topic_id)
-      ->condition('s.status', SubscriptionInterface::STATUS_SUBSCRIBED);
-    return array_map('intval', $query->execute()->fetchCol());
-  }
 
   /**
    * Builds the query for the IDs of a campaign's queued non-test messages.

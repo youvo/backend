@@ -53,7 +53,6 @@ class SubscriptionManager {
   const int HOUSEKEEPING_LIMIT = 500;
 
   public function __construct(
-    protected CampaignSender $campaignSender,
     protected LettermintClientFactory $clientFactory,
     protected ConfirmationMailer $confirmationMailer,
     protected ConsentTokens $consentTokens,
@@ -307,8 +306,7 @@ class SubscriptionManager {
    *
    * A subscription that became pending, or was subscribed again while
    * pending, gets the confirmation mail. Within the same second a second
-   * subscribe sends no second mail. A subscription that left subscribed
-   * cancels the user's unsent campaign messages of the topic.
+   * subscribe sends no second mail.
    *
    * @internal
    *   Only the insert and update hooks call this, after every save.
@@ -326,12 +324,6 @@ class SubscriptionManager {
       && $subscription->getSubscribedAt() > $original->getSubscribedAt();
     if ($is_pending && (!$was_pending || $subscribed_again)) {
       $this->sendConfirmation($subscription, FALSE);
-    }
-
-    $was_subscribed = $original_status === SubscriptionInterface::STATUS_SUBSCRIBED;
-    if ($was_subscribed && $status !== SubscriptionInterface::STATUS_SUBSCRIBED) {
-      $this->campaignSender
-        ->cancelForUnsubscribe($subscription->getUserId(), $subscription->getTopicId());
     }
   }
 

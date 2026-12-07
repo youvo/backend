@@ -4,7 +4,6 @@ services:
   lettermint_campaign.subscription_manager:
     class: Drupal\lettermint_campaign\Service\SubscriptionManager
     arguments:
-      - '@lettermint_campaign.sender'
       - '@lettermint.client_factory'
       - '@lettermint_campaign.confirmation_mailer'
       - '@lettermint_campaign.consent_tokens'
