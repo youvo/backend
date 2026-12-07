@@ -5,6 +5,7 @@ dependencies:
   config:
     - system.menu.dashboard-configuration
     - system.menu.dashboard-moderation
+    - system.menu.dashboard-newsletter
     - system.menu.dashboard-monitoring
   module:
     - manager
@@ -77,6 +78,20 @@ layout:
           depth: null
           expand_all_items: false
         weight: 0
+        additional: {  }
+      919bf01c-204b-4899-bdd8-baa7e4a6fd1b:
+        uuid: 919bf01c-204b-4899-bdd8-baa7e4a6fd1b
+        region: second
+        configuration:
+          id: 'system_menu_block:dashboard-newsletter'
+          label: Newsletter
+          label_display: visible
+          provider: system
+          context_mapping: {  }
+          level: 1
+          depth: null
+          expand_all_items: false
+        weight: 1
         additional: {  }
       974cf20a-0ff9-4505-b3d7-5b893e9603c0:
         uuid: 974cf20a-0ff9-4505-b3d7-5b893e9603c0

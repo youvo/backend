@@ -1,0 +1,8 @@
+uuid: 986a7b07-0b42-41f0-a7a7-3164dd839e5f
+langcode: en
+status: true
+dependencies: {  }
+id: dashboard-newsletter
+label: 'Dashboard Newsletter'
+description: 'Links shown in the Newsletter block of the dashboard.'
+locked: false

@@ -1,0 +1,11 @@
+youvo_lettermint.dashboard.campaigns:
+  title: Campaigns
+  route_name: entity.lettermint_campaign.collection
+  menu_name: dashboard-newsletter
+  weight: 0
+
+youvo_lettermint.dashboard.topics:
+  title: Topics
+  route_name: entity.lettermint_topic.collection
+  menu_name: dashboard-newsletter
+  weight: 1
