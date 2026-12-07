@@ -1,0 +1,299 @@
+<?php
+
+namespace Drupal\lettermint_checks\Service;
+
+use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Uuid\UuidInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\KeyValueStore\KeyValueExpirableFactoryInterface;
+use Drupal\Core\KeyValueStore\KeyValueStoreExpirableInterface;
+use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Event\LettermintWebhook;
+use Drupal\lettermint\Service\LettermintClientFactory;
+use Drupal\lettermint_checks\CheckExpectation;
+use Drupal\lettermint_checks\CheckResult;
+use Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioInterface;
+
+/**
+ * Starts check runs, records their webhook events and evaluates them.
+ *
+ * A run is a record in the expirable key-value store. It holds the
+ * expectation of each message and the webhooks recorded for it as
+ * objects, so evaluating it needs no plugin and no event query.
+ */
+class CheckRuns {
+
+  /**
+   * The key-value collection of the runs.
+   */
+  const string COLLECTION = 'lettermint_checks.runs';
+
+  /**
+   * The seconds a run is kept, like the messages.
+   */
+  const int EXPIRE = 30 * 86400;
+
+  /**
+   * The seconds a run waits for its events before it fails.
+   *
+   * Sending and processing the webhook events each wait for a cron run.
+   */
+  const int TIMEOUT = 15 * 60;
+
+  public function __construct(
+    protected LettermintClientFactory $clientFactory,
+    protected AccountProxyInterface $currentUser,
+    protected EntityTypeManagerInterface $entityTypeManager,
+    protected KeyValueExpirableFactoryInterface $keyValueExpirable,
+    protected TimeInterface $time,
+    protected UuidInterface $uuid,
+  ) {}
+
+  /**
+   * Starts a run of a scenario.
+   *
+   * Refuses the run before anything is sent when the scenario misses
+   * requirements or would send to an address outside the test addresses and
+   * staff inboxes.
+   *
+   * @param \Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioInterface $scenario
+   *   The scenario.
+   * @param array<string, mixed> $options
+   *   The options of the run, such as a route or a staff recipient.
+   *
+   * @return string
+   *   The run ID.
+   *
+   * @throws \LogicException
+   *   When the scenario misses requirements.
+   * @throws \InvalidArgumentException
+   *   When a recipient isn't allowed.
+   */
+  public function start(LettermintCheckScenarioInterface $scenario, array $options): string {
+
+    if ($scenario->requirements()) {
+      throw new \LogicException('The check scenario misses requirements.');
+    }
+    $recipients = $scenario->recipients($options);
+    $allowed = $this->allowedRecipients();
+    foreach ($recipients as $email) {
+      if (!in_array(mb_strtolower($email), $allowed, TRUE)) {
+        throw new \InvalidArgumentException('A check may send only to Lettermint test addresses and staff inboxes.');
+      }
+    }
+
+    $run_id = $this->uuid->generate();
+    $started_at = $this->time->getCurrentTime();
+    $message_ids = $scenario->send($run_id, $options);
+
+    $messages = [];
+    $storage = $this->entityTypeManager->getStorage('lettermint_message');
+    /** @var \Drupal\lettermint\Entity\LettermintMessageInterface $message */
+    foreach ($storage->loadMultiple($message_ids) as $message_id => $message) {
+      $messages[$message_id] = [
+        'expectation' => $scenario->expectation($message),
+        'received' => [],
+      ];
+    }
+
+    $this->store()->setWithExpire($run_id, [
+      'id' => $run_id,
+      'scenario' => $scenario->getPluginId(),
+      'label' => $scenario->label(),
+      'manual' => $scenario->isManual(),
+      'started_at' => $started_at,
+      'uid' => (int) $this->currentUser->id(),
+      'messages' => $messages,
+    ], static::EXPIRE);
+
+    return $run_id;
+  }
+
+  /**
+   * Records a processed webhook event on the run of its message.
+   *
+   * Only test messages tagged "check" with a known run count; other messages
+   * are ignored.
+   *
+   * @param int $message_id
+   *   The ID of the message the event belongs to.
+   * @param \Drupal\lettermint\Event\LettermintWebhook $webhook
+   *   The webhook of the event.
+   * @param int $time
+   *   The time the event occurred.
+   */
+  public function record(int $message_id, LettermintWebhook $webhook, int $time): void {
+
+    $storage = $this->entityTypeManager->getStorage('lettermint_message');
+    $message = $storage->load($message_id);
+    if (!$message instanceof LettermintMessageInterface) {
+      return;
+    }
+    $run_id = $message->isTest() ? $message->getTag('check') : NULL;
+    $run = $run_id === NULL ? NULL : $this->load($run_id);
+    if ($run === NULL || !isset($run['messages'][$message_id])) {
+      return;
+    }
+
+    $run['messages'][$message_id]['received'][] = [
+      'webhook' => $webhook,
+      'time' => $time,
+    ];
+    $this->store()->setWithExpire($run_id, $run, static::EXPIRE);
+  }
+
+  /**
+   * Loads a run.
+   *
+   * @return array<string, mixed>|null
+   *   The run, or NULL when it is unknown or expired.
+   */
+  public function load(string $run_id): ?array {
+    return $this->store()->get($run_id);
+  }
+
+  /**
+   * Evaluates a run against the webhook events recorded on it.
+   *
+   * @throws \InvalidArgumentException
+   *   When the run is unknown or expired.
+   */
+  public function evaluate(string $run_id): CheckResult {
+
+    $run = $this->load($run_id);
+    if ($run === NULL) {
+      throw new \InvalidArgumentException('The check run is unknown or expired.');
+    }
+
+    $storage = $this->entityTypeManager->getStorage('lettermint_message');
+    /** @var \Drupal\lettermint\Entity\LettermintMessageInterface[] $messages */
+    $messages = $storage->loadMultiple(array_keys($run['messages']));
+
+    $evaluated_messages = [];
+    foreach ($run['messages'] as $message_id => $stored) {
+      $expectation = $stored['expectation'];
+      $webhooks = array_column($stored['received'], 'webhook');
+      $message = $messages[$message_id] ?? NULL;
+      $state = $this->messageState($message, $expectation);
+      $evaluated_messages[$message_id] = [
+        'received' => $stored['received'],
+        'met' => $expectation->isMet($webhooks, $state),
+      ];
+    }
+
+    $now = $this->time->getCurrentTime();
+    $timed_out = $now >= $run['started_at'] + static::TIMEOUT;
+    return CheckResult::fromMessages(
+      $evaluated_messages,
+      $run['manual'],
+      $timed_out,
+    );
+  }
+
+  /**
+   * Gets the newest runs.
+   *
+   * @return list<array<string, mixed>>
+   *   The runs, newest first.
+   */
+  public function recent(int $limit = 20): array {
+    $runs = array_values($this->store()->getAll());
+    usort(
+      $runs,
+      static fn (array $a, array $b) => $b['started_at'] <=> $a['started_at'],
+    );
+    return array_slice($runs, 0, $limit);
+  }
+
+  /**
+   * Gets the check messages of an address created within the timeout.
+   *
+   * @return int[]
+   *   The IDs of the test messages tagged "check" to the address.
+   */
+  public function openMessageIds(string $email): array {
+
+    $now = $this->time->getCurrentTime();
+    $ids = $this->entityTypeManager
+      ->getStorage('lettermint_message')
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('email', $email)
+      ->condition('test', TRUE)
+      ->condition('tags.name', 'check')
+      ->condition('created', $now - static::TIMEOUT, '>=')
+      ->execute();
+    return array_values(array_map(static fn ($id) => (int) $id, $ids));
+  }
+
+  /**
+   * Gets the addresses a check may send to.
+   *
+   * @return string[]
+   *   The Lettermint test addresses and the staff inboxes, in lower case.
+   */
+  public function allowedRecipients(): array {
+    return [
+      ...LettermintCheckScenarioInterface::TEST_ADDRESSES,
+      ...$this->staffInboxes(),
+    ];
+  }
+
+  /**
+   * Gets the staff inboxes a check may send to.
+   *
+   * These are the current user's own address and the check recipients of the
+   * settings that aren't Lettermint test addresses.
+   *
+   * @return string[]
+   *   The addresses in lower case, without duplicates.
+   */
+  public function staffInboxes(): array {
+    $inboxes = [
+      (string) $this->currentUser->getEmail(),
+      ...$this->clientFactory->getCheckRecipients(),
+    ];
+    $inboxes = array_map('mb_strtolower', array_filter($inboxes));
+    $test_addresses = LettermintCheckScenarioInterface::TEST_ADDRESSES;
+    return array_values(array_unique(array_diff($inboxes, $test_addresses)));
+  }
+
+  /* Evaluation. */
+
+  /**
+   * Gets the state of a message that an expectation tests.
+   *
+   * @param \Drupal\lettermint\Entity\LettermintMessageInterface|null $message
+   *   The message, or NULL when it was deleted.
+   * @param \Drupal\lettermint_checks\CheckExpectation $expectation
+   *   The expectation of the message.
+   *
+   * @return array<string, mixed>
+   *   The state, keyed like the conditions.
+   */
+  protected function messageState(?LettermintMessageInterface $message, CheckExpectation $expectation): array {
+
+    if ($message === NULL) {
+      return [];
+    }
+
+    $state = [];
+    foreach ($expectation->stateKeys() as $key) {
+      if ($message->hasField($key)) {
+        $state[$key] = $message->get($key)->value;
+      }
+    }
+    return $state;
+  }
+
+  /* Storage. */
+
+  /**
+   * Gets the key-value store of the runs.
+   */
+  protected function store(): KeyValueStoreExpirableInterface {
+    return $this->keyValueExpirable->get(static::COLLECTION);
+  }
+
+}
