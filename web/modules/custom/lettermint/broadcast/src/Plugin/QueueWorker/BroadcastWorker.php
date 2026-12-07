@@ -10,6 +10,7 @@ use Drupal\Core\Queue\Attribute\QueueWorker;
 use Drupal\Core\Queue\DelayedRequeueException;
 use Drupal\Core\Queue\QueueWorkerBase;
 use Drupal\Core\Queue\SuspendQueueException;
+use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Service\LettermintClientFactory;
@@ -23,6 +24,8 @@ use Lettermint\Lettermint;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\Mailer\MailerInterface;
+use Symfony\Component\Mime\Email;
 
 /**
  * Sends a batch of queued broadcast messages through Lettermint.
@@ -42,6 +45,10 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * minutes, queued again at once, left in the suspended queue or delayed.
  * A message whose first attempt was UNKNOWN_AFTER seconds ago becomes
  * outcome_unknown instead of backing off again.
+ *
+ * A site without a sending token sends nothing. A development site may set
+ * $settings['lettermint']['deliver_tests_locally'] = TRUE: test messages then
+ * go through the site's mailer, e.g. to Mailpit, and other items wait.
  *
  * @see \Drupal\lettermint_broadcast\Service\BroadcastQueue
  */
@@ -67,6 +74,11 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    */
   const int UNKNOWN_AFTER = 82800;
 
+  /**
+   * The seconds an item of real messages waits on a site that delivers tests.
+   */
+  const int LOCAL_DELAY = 3600;
+
   public function __construct(
     array $configuration,
     $plugin_id,
@@ -77,6 +89,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     protected Connection $database,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected LoggerInterface $logger,
+    protected MailerInterface $mailer,
     protected BroadcastPayloads $payloads,
     protected TimeInterface $time,
   ) {
@@ -97,6 +110,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $container->get('database'),
       $container->get('entity_type.manager'),
       $container->get('logger.channel.lettermint'),
+      $container->get(MailerInterface::class),
       $container->get('lettermint_broadcast.payloads'),
       $container->get('datetime.time'),
     );
@@ -118,6 +132,11 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       // Only a site with a sending token sends. Elsewhere the items wait.
       $client = $this->clientFactory->get();
       if ($client === NULL || !$this->clientFactory->hasSendingToken()) {
+        $settings = Settings::get('lettermint', []);
+        if (!empty($settings['deliver_tests_locally'])) {
+          $this->deliverLocally($data);
+          return;
+        }
         throw new SuspendQueueException('Lettermint broadcasts need a sending token.');
       }
 
@@ -538,6 +557,52 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    */
   protected function isGivenUp(LettermintMessageInterface $message, int $request_time): bool {
     return $request_time - (int) $message->getAttemptedAt() > static::UNKNOWN_AFTER;
+  }
+
+  /* Local delivery. */
+
+  /**
+   * Delivers the test messages of an item through the site's mailer.
+   *
+   * The messages are built and settled as for Lettermint, so the mail shows
+   * what a real send would. An item with other messages waits.
+   *
+   * @param array{messages: int[], builder: string, attempt: int, not_before: int} $data
+   *   The item data.
+   */
+  protected function deliverLocally(array $data): void {
+
+    $real_count = $this->database
+      ->select('lettermint_message', 'm')
+      ->condition('m.id', $data['messages'], 'IN')
+      ->condition('m.test', 0)
+      ->countQuery()
+      ->execute()
+      ->fetchField();
+    if ((int) $real_count > 0) {
+      throw new DelayedRequeueException(static::LOCAL_DELAY);
+    }
+
+    $request_time = $this->time->getRequestTime();
+    $batch = $this->prepareBatch($data['messages'], $data['builder']);
+    $batch = $this->recordFirstAttempts($batch, $request_time);
+    $accepted = [];
+    foreach ($batch as $index => $entry) {
+      $item = $entry['item'];
+      $email = (new Email())
+        ->from($item['from'])
+        ->to(...$item['to'])
+        ->subject($item['subject'])
+        ->html($item['html']);
+      if (isset($item['text'])) {
+        $email->text($item['text']);
+      }
+      $this->mailer->send($email);
+      $accepted[$index] = NULL;
+    }
+    if ($batch !== []) {
+      $this->settle($batch, $data, new BroadcastBatchOutcome(accepted: $accepted));
+    }
   }
 
   /* Logging. */

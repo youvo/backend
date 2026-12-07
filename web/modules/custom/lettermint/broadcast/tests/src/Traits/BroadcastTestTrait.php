@@ -82,6 +82,16 @@ trait BroadcastTestTrait {
   }
 
   /**
+   * Removes the tokens and delivers test messages through the site's mailer.
+   */
+  protected function useLocalTestDelivery(): void {
+    $this->useTokens(NULL);
+    $settings = Settings::getAll();
+    $settings['lettermint']['deliver_tests_locally'] = TRUE;
+    new Settings($settings);
+  }
+
+  /**
    * Restores the settings from before useTokens().
    *
    * Runs after every test, also when the test's cleanup fails.

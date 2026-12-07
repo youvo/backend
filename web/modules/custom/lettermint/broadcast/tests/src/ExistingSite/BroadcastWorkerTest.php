@@ -9,6 +9,10 @@ use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
 use Drupal\Tests\lettermint_broadcast\Traits\BroadcastTestTrait;
 use Lettermint\Exceptions\ValidationException;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Component\Mailer\Envelope;
+use Symfony\Component\Mailer\MailerInterface;
+use Symfony\Component\Mime\Email;
+use Symfony\Component\Mime\RawMessage;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
 /**
@@ -28,6 +32,31 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $this->useTestBuilder();
     $this->useRecordingQueue();
     $this->captureLogs();
+  }
+
+  /**
+   * Replaces the site's mailer with one that records the emails.
+   */
+  protected function useRecordingMailer(): object {
+    $mailer = new class() implements MailerInterface {
+
+      /**
+       * The sent emails.
+       *
+       * @var \Symfony\Component\Mime\RawMessage[]
+       */
+      public array $emails = [];
+
+      /**
+       * Records the email.
+       */
+      public function send(RawMessage $message, ?Envelope $envelope = NULL): void {
+        $this->emails[] = $message;
+      }
+
+    };
+    $this->container->set(MailerInterface::class, $mailer);
+    return $mailer;
   }
 
   /**
@@ -120,6 +149,66 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_message->getStatus());
     $this->assertSame($message->getIdempotencyKey(), $stored_message->getIdempotencyKey());
     $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that a site that delivers tests locally sends them to its mailer.
+   *
+   * The messages are built and accepted as for Lettermint, without an ID.
+   */
+  public function testLocalTestDelivery(): void {
+
+    $this->useLocalTestDelivery();
+    $this->useResponses([]);
+    $mailer = $this->useRecordingMailer();
+    $messages = [
+      $this->createMessage(['test' => TRUE]),
+      $this->createMessage(['test' => TRUE]),
+    ];
+    $message_ids = array_map(static fn ($message) => (int) $message->id(), $messages);
+
+    $this->processItem($message_ids);
+
+    $this->assertSame([], $this->history);
+    $this->assertCount(2, $mailer->emails);
+    foreach ($messages as $index => $message) {
+      $email = $mailer->emails[$index];
+      $this->assertInstanceOf(Email::class, $email);
+      $this->assertSame($message->getEmail(), $email->getTo()[0]->getAddress());
+      $this->assertSame('broadcast@example.org', $email->getFrom()[0]->getAddress());
+      $this->assertSame('Broadcast ' . $message->id(), $email->getSubject());
+      $this->assertSame('<p>Broadcast ' . $message->id() . '</p>', $email->getHtmlBody());
+      $stored_message = $this->reloadMessage($message);
+      $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_message->getStatus());
+      $this->assertNull($stored_message->getMessageId());
+    }
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that real messages wait on a site that delivers tests locally.
+   */
+  public function testLocalTestDeliveryDelaysRealMessages(): void {
+
+    $this->useLocalTestDelivery();
+    $this->useResponses([]);
+    $mailer = $this->useRecordingMailer();
+    $test_message = $this->createMessage(['test' => TRUE]);
+    $real_message = $this->createMessage();
+
+    try {
+      $this->processItem([(int) $test_message->id(), (int) $real_message->id()]);
+      $this->fail('The worker did not delay the item.');
+    }
+    catch (DelayedRequeueException) {
+    }
+
+    $this->assertSame([], $mailer->emails);
+    $this->assertSame([], $this->builder->builtIds);
+    foreach ([$test_message, $real_message] as $message) {
+      $stored_message = $this->reloadMessage($message);
+      $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_message->getStatus());
+    }
   }
 
   /**
