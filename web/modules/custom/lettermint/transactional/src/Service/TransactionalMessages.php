@@ -108,11 +108,12 @@ class TransactionalMessages {
         'user' => $this->recipientId($email, $address),
         'status' => LettermintMessageInterface::STATUS_QUEUED,
       ]);
-    $message->setTracking($this->trackingPolicy->decide($message));
     $message->addTag('mail', $this->tagValue($email->getTag()));
 
     $this->moduleHandler
       ->alter('lettermint_transactional_message', $message, $email);
+    // Tracking is decided on the finished message, tags included.
+    $message->setTracking($this->trackingPolicy->decide($message));
     $this->pendingMessages[$message->uuid()] = $message;
     return $message;
   }

@@ -16,8 +16,10 @@ use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
 /**
  * Alters whether opens and clicks of a message are tracked.
  *
- * Runs at send time and again when engagement events arrive, so switching
- * tracking off here also drops engagement on messages already sent.
+ * Runs at send time, on the finished message with its tags and after the
+ * sending module's own message alter hooks, and again when engagement events
+ * arrive, so switching tracking off here also drops engagement on messages
+ * already sent.
  *
  * @param array{opens: bool, clicks: bool} $tracking
  *   Whether opens and clicks are tracked.
@@ -79,6 +81,6 @@ function hook_lettermint_required_webhook_events(): array {
  *   including when they were resolved. getProblems() returns sentences that
  *   start with a fixed prefix ("Webhook disabled", "Webhook events differ:",
  *   "No webhook call since:", "Failed deliveries:", "Stuck events:",
- *   "Lettermint API error:"), and getFailedDeliveries() the failed deliveries
- *   since the check before.
+ *   "Broadcast stalled:", "Lettermint API error:"), and getFailedDeliveries()
+ *   the failed deliveries since the check before.
  */

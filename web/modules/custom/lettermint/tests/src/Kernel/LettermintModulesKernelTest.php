@@ -60,6 +60,7 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $module_installer->install([
       'lettermint_broadcast',
       'lettermint_campaign',
+      'lettermint_checks',
       'lettermint_transactional',
     ]);
     $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());

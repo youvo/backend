@@ -8,9 +8,11 @@ use Drupal\lettermint_broadcast\BroadcastContent;
 /**
  * Renders a broadcast message just before it is sent.
  *
- * The worker calls build() once per message, just before sending. A builder
- * may add tags to the message but must not save it. It may throw, which fails
- * only that message.
+ * The worker calls build() just before sending, usually once per message. A
+ * worker that ran past its lease may build a message again, so the content
+ * must be the same every time for a message: Lettermint rejects different
+ * content under the same idempotency key. A builder may add tags to the
+ * message but must not save it. It may throw, which fails only that message.
  */
 interface BroadcastBuilderInterface {
 

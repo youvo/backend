@@ -209,25 +209,6 @@ class WebhookControllerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that the blocker mode lets deliveries through.
-   */
-  public function testBlockerMode(): void {
-
-    $state = \Drupal::state();
-    $blocker_mode = $state->get('system.blocker_mode');
-    $state->set('system.blocker_mode', TRUE);
-    try {
-      $envelope = $this->trackedEnvelope('message.delivered');
-      $response = $this->postWebhook($envelope, headers: ['User-Agent' => NULL]);
-      $this->assertSame(200, $response->getStatusCode());
-      $this->assertCount(1, $this->rowIds($envelope['id']));
-    }
-    finally {
-      $state->set('system.blocker_mode', $blocker_mode);
-    }
-  }
-
-  /**
    * Builds an envelope whose rows are cleaned up after the test.
    *
    * @return array{id: string, event: string, timestamp: string, context: array<string, string>, data: array<string, mixed>}

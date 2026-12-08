@@ -77,5 +77,40 @@ function hook_lettermint_campaign_recipient_alter(LettermintMessageInterface $me
 }
 
 /**
+ * Alters the definitions of the campaign audience plugins.
+ *
+ * Campaign audiences are CampaignAudience plugins in
+ * src/Plugin/CampaignAudience of a module, with the
+ * \Drupal\lettermint_campaign\Attribute\CampaignAudience attribute. They
+ * implement
+ * \Drupal\lettermint_campaign\Plugin\CampaignAudience\CampaignAudienceInterface
+ * and list the recipients of a campaign.
+ *
+ * @param array<string, array<string, mixed>> $definitions
+ *   The plugin definitions, keyed by plugin ID.
+ */
+function hook_lettermint_campaign_audience_info_alter(array &$definitions): void {
+  unset($definitions['unwanted_audience']);
+}
+
+/**
+ * Alters the definitions of the campaign promotion plugins.
+ *
+ * Campaign promotions are CampaignPromotion plugins in
+ * src/Plugin/CampaignPromotion of a module, with the
+ * \Drupal\lettermint_campaign\Attribute\CampaignPromotion attribute. They
+ * implement
+ * \Drupal\lettermint_campaign\Plugin\CampaignPromotion\CampaignPromotionInterface,
+ * usually by extending CampaignPromotionBase, and pick the items a campaign
+ * promotes.
+ *
+ * @param array<string, array<string, mixed>> $definitions
+ *   The plugin definitions, keyed by plugin ID.
+ */
+function hook_lettermint_campaign_promotion_info_alter(array &$definitions): void {
+  unset($definitions['unwanted_promotion']);
+}
+
+/**
  * @} End of "addtogroup hooks".
  */

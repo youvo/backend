@@ -290,8 +290,10 @@ function yv_preprocess_user(array &$variables): void {
     $profile['projects'] = yv_creative_project_counts($user, $cache);
 
     // The newsletter choice is computed from the subscriptions, which the
-    // field carries as its cacheability.
-    if (yv_field_shows($user, 'lettermint_newsletter', $cache)) {
+    // field carries as its cacheability. The field comes from
+    // youvo_lettermint, which may not be installed yet during a deploy.
+    $has_newsletter = $user->hasField('lettermint_newsletter');
+    if ($has_newsletter && yv_field_shows($user, 'lettermint_newsletter', $cache)) {
       $newsletter = $user->get('lettermint_newsletter');
       $cache->addCacheableDependency($newsletter);
       $profile['newsletter'] = $newsletter->value ? t('Yes') : t('No');

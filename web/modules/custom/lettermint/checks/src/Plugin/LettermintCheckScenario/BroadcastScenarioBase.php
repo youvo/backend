@@ -136,9 +136,9 @@ abstract class BroadcastScenarioBase extends LettermintCheckScenarioBase {
       ]);
       $key = 'check-' . $run_id . '-' . $message->uuid();
       $message->set('idempotency_key', $key)
-        ->setTracking($this->trackingPolicy->decide($message))
         ->addTag('check', $run_id)
-        ->addTag('check_scenario', $this->getPluginId())
+        ->addTag('check_scenario', $this->getPluginId());
+      $message->setTracking($this->trackingPolicy->decide($message))
         ->save();
       $message_ids[] = (int) $message->id();
     }

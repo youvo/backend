@@ -6,6 +6,7 @@ administer lettermint:
 view lettermint messages:
   title: 'View Lettermint messages'
   description: 'View messages and events tracked by Lettermint.'
+  restrict access: true
 
 view lettermint stats:
   title: 'View Lettermint stats'

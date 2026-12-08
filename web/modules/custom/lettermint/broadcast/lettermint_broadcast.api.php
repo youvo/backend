@@ -1,0 +1,32 @@
+<?php
+
+/**
+ * @file
+ * Hooks provided by the Lettermint Broadcast module.
+ */
+
+/**
+ * @addtogroup hooks
+ * @{
+ */
+
+/**
+ * Alters the definitions of the broadcast builder plugins.
+ *
+ * Broadcast builders are BroadcastBuilder plugins in
+ * src/Plugin/BroadcastBuilder of a module, with the
+ * \Drupal\lettermint_broadcast\Attribute\BroadcastBuilder attribute. They
+ * implement
+ * \Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface
+ * and render a queued broadcast message just before it is sent.
+ *
+ * @param array<string, array<string, mixed>> $definitions
+ *   The plugin definitions, keyed by plugin ID.
+ */
+function hook_lettermint_broadcast_builder_info_alter(array &$definitions): void {
+  unset($definitions['unwanted_builder']);
+}
+
+/**
+ * @} End of "addtogroup hooks".
+ */

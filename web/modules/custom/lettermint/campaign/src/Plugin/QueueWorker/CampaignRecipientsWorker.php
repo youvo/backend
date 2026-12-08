@@ -207,12 +207,13 @@ class CampaignRecipientsWorker extends QueueWorkerBase implements ContainerFacto
       if (!$message instanceof LettermintMessageInterface) {
         continue;
       }
-      $message->setTracking($this->trackingPolicy->decide($message))
-        ->addTag('campaign', (string) $campaign->id())
+      $message->addTag('campaign', (string) $campaign->id())
         ->addTag('topic', (string) $topic->id());
       $this->moduleHandler
         ->alter('lettermint_campaign_recipient', $message, $campaign, $user);
-      $message->save();
+      // Tracking is decided on the finished message, tags included.
+      $message->setTracking($this->trackingPolicy->decide($message))
+        ->save();
       $message_ids[] = (int) $message->id();
     }
 

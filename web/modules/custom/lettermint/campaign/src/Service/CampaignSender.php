@@ -433,9 +433,9 @@ class CampaignSender {
       }
       $key = 'campaign-' . $stored_campaign->id() . '-test-' . $message->uuid();
       $message->set('idempotency_key', $key)
-        ->setTracking($this->trackingPolicy->decide($message))
         ->addTag('campaign', (string) $stored_campaign->id())
-        ->addTag('topic', (string) $topic->id())
+        ->addTag('topic', (string) $topic->id());
+      $message->setTracking($this->trackingPolicy->decide($message))
         ->save();
       $message_ids[] = (int) $message->id();
     }

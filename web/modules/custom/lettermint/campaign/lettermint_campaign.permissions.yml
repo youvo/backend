@@ -18,6 +18,7 @@ delete lettermint campaigns:
 send lettermint campaigns:
   title: 'Send Lettermint campaigns'
   description: 'Start, cancel and test-send campaigns.'
+  restrict access: true
 
 administer lettermint subscriptions:
   title: 'Administer Lettermint subscriptions'

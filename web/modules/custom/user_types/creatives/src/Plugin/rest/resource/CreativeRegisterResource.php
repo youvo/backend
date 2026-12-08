@@ -188,8 +188,15 @@ class CreativeRegisterResource extends ResourceBase {
         'field' => $e->getField(),
       ], $e->getStatusCode());
     }
-    catch (HttpException | EntityStorageException $e) {
+    catch (HttpException $e) {
       return new ModifiedResourceResponse($e->getMessage(), $e->getStatusCode());
+    }
+    catch (EntityStorageException $e) {
+      // The message may hold the query values, such as the address.
+      $this->logger->error('Saving the registration failed: @class.', [
+        '@class' => $e::class,
+      ]);
+      return new ModifiedResourceResponse('Registration failed.', 500);
     }
 
     return new ModifiedResourceResponse();

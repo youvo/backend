@@ -229,7 +229,7 @@ class CampaignSenderTest extends ExistingSiteBase {
       'user' => $accepted->id(),
       'idempotency_key' => $key_prefix . $accepted->id(),
     ]);
-    $accepted_message->markAttempted(time())
+    $accepted_message->set('attempted_at', time())
       ->markAccepted('lm-test-accepted', time())
       ->save();
     $this->createCampaignMessage($campaign, [
@@ -344,7 +344,7 @@ class CampaignSenderTest extends ExistingSiteBase {
     $campaign = $this->createSendingCampaign(2);
     $queued = $this->createCampaignMessage($campaign);
     $retried = $this->createCampaignMessage($campaign);
-    $retried->markAttempted(time())->save();
+    $retried->set('attempted_at', time())->save();
     $test_message = $this->createCampaignMessage($campaign, ['test' => TRUE]);
     $sender = $this->container->get(CampaignSender::class);
 
@@ -359,7 +359,7 @@ class CampaignSenderTest extends ExistingSiteBase {
     $this->assertSame(CampaignInterface::STATUS_SENDING, $stored_status);
 
     // A queued message that was attempted is still pending: it is retried.
-    $queued->markAttempted(time())
+    $queued->set('attempted_at', time())
       ->markAccepted('lm-test-settle', time())
       ->save();
     $this->assertFalse($sender->settle($campaign));
@@ -396,9 +396,9 @@ class CampaignSenderTest extends ExistingSiteBase {
 
     $never_attempted = $this->createCampaignMessage($stale_campaign, ['user' => $user->id()]);
     $attempted = $this->createCampaignMessage($stale_campaign);
-    $attempted->markAttempted(time())->save();
+    $attempted->set('attempted_at', time())->save();
     $accepted = $this->createCampaignMessage($stale_campaign);
-    $accepted->markAttempted(time())
+    $accepted->set('attempted_at', time())
       ->markAccepted('lm-test-cancel', time())
       ->save();
     $test_message = $this->createCampaignMessage($stale_campaign, ['test' => TRUE]);
@@ -430,6 +430,9 @@ class CampaignSenderTest extends ExistingSiteBase {
   /**
    * Tests that hook_lettermint_campaign_recipient_alter() can add a tag.
    *
+   * The tracking alter runs after it and sees the tag: here it tracks opens
+   * only when the segment tag is set.
+   *
    * A hook implementation can't be registered at runtime without a module, so
    * the worker is constructed here with a module handler double that
    * implements this one alter hook and passes every other call on. No
@@ -447,21 +450,27 @@ class CampaignSenderTest extends ExistingSiteBase {
         $data->addTag('segment', 'uid-' . $context2->id());
         return;
       }
+      if ($type === 'lettermint_message_tracking') {
+        $data = ['opens' => $context1->getTag('segment') !== NULL, 'clicks' => FALSE];
+        return;
+      }
       $module_handler->alter($type, $data, $context1, $context2);
     };
     $module_handler_double = $this->createMock(ModuleHandlerInterface::class);
     $module_handler_double->method('alter')->willReturnCallback($alter);
+    $entity_type_manager = $this->container->get('entity_type.manager');
+    $tracking_policy = new TrackingPolicy($module_handler_double, $entity_type_manager);
 
     $worker = new CampaignRecipientsWorker(
       [],
       CampaignSender::QUEUE,
       ['id' => CampaignSender::QUEUE],
       $this->container->get(CampaignSender::class),
-      $this->container->get('entity_type.manager'),
+      $entity_type_manager,
       $this->container->get('lock'),
       $this->container->get('logger.channel.lettermint'),
       $module_handler_double,
-      $this->container->get(TrackingPolicy::class),
+      $tracking_policy,
     );
     $worker->processItem([
       'campaign' => (int) $campaign->id(),
@@ -474,6 +483,7 @@ class CampaignSenderTest extends ExistingSiteBase {
     $message = reset($messages);
     $this->assertSame('uid-' . $user->id(), $message->getTag('segment'));
     $this->assertSame((string) $campaign->id(), $message->getTag('campaign'));
+    $this->assertTrue($message->tracksOpens());
   }
 
   /**
