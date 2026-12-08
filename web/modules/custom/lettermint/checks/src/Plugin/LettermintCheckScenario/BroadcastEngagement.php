@@ -12,12 +12,14 @@ use Drupal\lettermint_checks\CheckExpectation;
  * Sends a broadcast to a staff inbox, where staff open it and click.
  *
  * Opens and clicks are reported only when the tracking policy tracks them
- * on the chosen route.
+ * on the chosen route. Staff don't use the unsubscribe link: Lettermint's
+ * link would add a real route suppression for the staff inbox, which checks
+ * must not cause and can't undo.
  */
 #[LettermintCheckScenario(
   id: 'broadcast_engagement',
   label: new TranslatableMarkup('Broadcast: engagement'),
-  description: new TranslatableMarkup('Sends a broadcast through the chosen route to the chosen staff inbox. Open the mail, click its link, and use the unsubscribe link of Lettermint if the mail shows one. The run lists the events as they arrive.'),
+  description: new TranslatableMarkup('Sends a broadcast through the chosen route to the chosen staff inbox. Open the mail and click its link. The run lists the events as they arrive.'),
   weight: 12,
   manual: TRUE,
 )]

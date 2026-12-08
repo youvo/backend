@@ -7,6 +7,7 @@ use Drupal\Core\Url;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint_checks\CheckStatus;
+use Drupal\lettermint_checks\Exception\CheckRefusedException;
 use Drupal\lettermint_checks\Plugin\BroadcastBuilder\CheckBuilder;
 use Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioInterface;
 use Drupal\Tests\lettermint_broadcast\Traits\BroadcastTestTrait;
@@ -180,7 +181,7 @@ class BroadcastScenariosTest extends ExistingSiteBase {
       ]);
       $this->fail('A recipient outside the staff inboxes was accepted.');
     }
-    catch (\InvalidArgumentException) {
+    catch (CheckRefusedException) {
     }
     $count = \Drupal::entityQuery('lettermint_message')
       ->accessCheck(FALSE)

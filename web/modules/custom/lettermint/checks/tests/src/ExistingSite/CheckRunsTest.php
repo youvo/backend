@@ -9,6 +9,7 @@ use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint_checks\CheckExpectation;
 use Drupal\lettermint_checks\CheckStatus;
+use Drupal\lettermint_checks\Exception\CheckRefusedException;
 use Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioBase;
 use Drupal\lettermint_checks\Service\CheckRuns;
 use Drupal\Tests\lettermint_checks\Traits\CheckRunTestTrait;
@@ -175,6 +176,101 @@ class CheckRunsTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that opens and clicks are recorded on the run of their message.
+   */
+  public function testRecordsOpensAndClicks(): void {
+
+    $run_id = $this->start([
+      LettermintCheckScenarioBase::OK => CheckExpectation::events([
+        LettermintWebhook::MessageOpened,
+        LettermintWebhook::MessageClicked,
+      ]),
+    ]);
+    $message = $this->runMessages($run_id)[0];
+
+    $this->deliver(LettermintWebhook::MessageOpened, $message);
+    $this->assertStatus(CheckStatus::Waiting, $run_id);
+    $this->deliver(LettermintWebhook::MessageClicked, $message);
+
+    $recorded = $this->recorded($run_id, (int) $message->id());
+    $webhooks = array_column($recorded, 'webhook');
+    $opened = LettermintWebhook::MessageOpened;
+    $clicked = LettermintWebhook::MessageClicked;
+    $this->assertSame([$opened, $clicked], $webhooks);
+    $this->assertStatus(CheckStatus::Passed, $run_id);
+  }
+
+  /**
+   * Tests which suppressions count, however late they are processed.
+   *
+   * A suppression follows its bounce within the hour, so it counts when it
+   * occurred in the hour after the message was created, and it may carry the
+   * address as "value".
+   */
+  public function testRecordsLateSuppressions(): void {
+
+    $expectation = CheckExpectation::events([
+      LettermintWebhook::SuppressionAdded,
+    ]);
+    $now = \Drupal::time()->getCurrentTime();
+
+    // The run started long ago and the message was created 20 minutes
+    // before the suppression occurred.
+    $run_id = $this->start([
+      LettermintCheckScenarioBase::HARD_BOUNCE => $expectation,
+    ]);
+    $message = $this->runMessages($run_id)[0];
+    $message->set('created', $now - 3600)->save();
+    $store = \Drupal::keyValueExpirable(CheckRuns::COLLECTION);
+    $run = $store->get($run_id);
+    $run['started_at'] = $now - 3600;
+    $store->setWithExpire($run_id, $run, CheckRuns::EXPIRE);
+    $this->deliverSuppression(LettermintCheckScenarioBase::HARD_BOUNCE, [], $now - 2400);
+    $this->assertCount(1, $this->recorded($run_id, (int) $message->id()));
+
+    // A suppression that occurred before the message doesn't belong to it.
+    $before_id = $this->start([
+      LettermintCheckScenarioBase::HARD_BOUNCE => $expectation,
+    ]);
+    $before = $this->runMessages($before_id)[0];
+    $this->deliverSuppression(LettermintCheckScenarioBase::HARD_BOUNCE, [], $now - 600);
+    $this->assertSame([], $this->recorded($before_id, (int) $before->id()));
+
+    // The address may come as "value", in any case.
+    $value_run_id = $this->start([
+      LettermintCheckScenarioBase::HARD_BOUNCE => $expectation,
+    ]);
+    $value_message = $this->runMessages($value_run_id)[0];
+    $data = [
+      'email' => NULL,
+      'value' => mb_strtoupper(LettermintCheckScenarioBase::HARD_BOUNCE),
+    ];
+    $this->deliverSuppression('', $data);
+    $recorded = $this->recorded($value_run_id, (int) $value_message->id());
+    $this->assertCount(1, $recorded);
+  }
+
+  /**
+   * Tests that an event is recorded once per message.
+   */
+  public function testRecordsEventOnce(): void {
+
+    $delivered = LettermintWebhook::MessageDelivered;
+    $run_id = $this->start([
+      LettermintCheckScenarioBase::OK => CheckExpectation::events([$delivered]),
+    ]);
+    $message_id = (int) $this->runMessages($run_id)[0]->id();
+    $time = \Drupal::time()->getCurrentTime();
+
+    $this->checkRuns()->record($message_id, 'evt-same', $delivered, $time);
+    $this->checkRuns()->record($message_id, 'evt-same', $delivered, $time);
+    $this->assertCount(1, $this->recorded($run_id, $message_id));
+
+    $this->checkRuns()->record($message_id, 'evt-other', $delivered, $time);
+    $this->assertCount(2, $this->recorded($run_id, $message_id));
+  }
+
+  /**
    * Tests that a run without all events fails after the timeout.
    */
   public function testTimeoutFails(): void {
@@ -228,7 +324,7 @@ class CheckRunsTest extends ExistingSiteBase {
       $this->checkRuns()->start($scenario, []);
       $this->fail('A recipient outside the test addresses was accepted.');
     }
-    catch (\InvalidArgumentException) {
+    catch (CheckRefusedException) {
     }
 
     $scenario = $this->scenario([
@@ -239,7 +335,7 @@ class CheckRunsTest extends ExistingSiteBase {
       $this->checkRuns()->start($scenario, []);
       $this->fail('A scenario with missing requirements was started.');
     }
-    catch (\LogicException) {
+    catch (CheckRefusedException) {
     }
 
     $count = \Drupal::entityTypeManager()
@@ -298,7 +394,7 @@ class CheckRunsTest extends ExistingSiteBase {
   /**
    * Gets the events recorded on a run for one of its messages.
    *
-   * @return list<array{webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>
+   * @return list<array{event_id: string, webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>
    *   The recorded webhooks.
    */
   protected function recorded(string $run_id, int $message_id): array {

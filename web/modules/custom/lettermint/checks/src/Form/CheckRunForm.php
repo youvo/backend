@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint_checks\Form;
 
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Utility\Html;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -17,6 +18,7 @@ use Drupal\lettermint_broadcast\Service\BroadcastQueue;
 use Drupal\lettermint_checks\CheckExpectation;
 use Drupal\lettermint_checks\CheckResult;
 use Drupal\lettermint_checks\CheckStatus;
+use Drupal\lettermint_checks\Exception\CheckRefusedException;
 use Drupal\lettermint_checks\LettermintCheckScenarioManager;
 use Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioInterface;
 use Drupal\lettermint_checks\Service\CheckRuns;
@@ -33,6 +35,7 @@ class CheckRunForm extends FormBase {
     protected EntityTypeManagerInterface $entityTypeManager,
     protected QueueFactory $queueFactory,
     protected LettermintCheckScenarioManager $scenarioManager,
+    protected TimeInterface $time,
   ) {}
 
   /**
@@ -45,6 +48,7 @@ class CheckRunForm extends FormBase {
       $container->get('entity_type.manager'),
       $container->get('queue'),
       $container->get('plugin.manager.lettermint_check_scenario'),
+      $container->get('datetime.time'),
     );
   }
 
@@ -113,11 +117,13 @@ class CheckRunForm extends FormBase {
     try {
       $this->checkRuns->start($scenario, $options);
     }
-    catch (\LogicException) {
-      $this->messenger()->addError($this->t('The check %label did not start: it misses requirements or would send to an address that is not allowed.', $arguments));
+    catch (CheckRefusedException) {
+      $this->messenger()
+        ->addError($this->t('The check %label did not start: it misses requirements or would send to an address that is not allowed.', $arguments));
       return;
     }
-    $this->messenger()->addStatus($this->t('The check %label started. Its result shows below as the webhooks arrive.', $arguments));
+    $this->messenger()
+      ->addStatus($this->t('The check %label started. Its result shows below as the webhooks arrive.', $arguments));
   }
 
   /* Scenarios. */
@@ -186,8 +192,8 @@ class CheckRunForm extends FormBase {
   /**
    * Builds the recent runs with their results.
    *
-   * While a run waits, it shows what still waits in the queues and refreshes
-   * the page every 15 seconds.
+   * While a run waits, or a manual run is younger than the timeout, it shows
+   * what still waits in the queues and refreshes the page every 15 seconds.
    */
   protected function buildRuns(): array {
 
@@ -220,10 +226,12 @@ class CheckRunForm extends FormBase {
     }
     $users = $this->entityTypeManager->getStorage('user')->loadMultiple($uids);
 
+    $now = $this->time->getCurrentTime();
     $waiting = FALSE;
     foreach ($runs as $run) {
       $result = $this->checkRuns->evaluate($run['id']);
-      $waiting = $waiting || $result->status === CheckStatus::Waiting;
+      $recent_manual = $run['manual'] && $now < $run['started_at'] + CheckRuns::TIMEOUT;
+      $waiting = $waiting || $result->status === CheckStatus::Waiting || $recent_manual;
       $starter = $users[$run['uid']] ?? NULL;
       $started = $this->t('Started @time by @name.', [
         '@time' => $this->dateFormatter->format($run['started_at'], 'short'),

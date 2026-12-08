@@ -41,7 +41,7 @@ class CheckResultTest extends UnitTestCase {
   /**
    * Builds two evaluated messages without received webhooks.
    *
-   * @return array<int, array{received: list<array{webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>, met: bool}>
+   * @return array<int, array{received: list<array{event_id: string, webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>, met: bool}>
    *   The evaluated messages.
    */
   protected function messages(bool $first, bool $second): array {

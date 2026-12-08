@@ -13,7 +13,7 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  *
  * A message event counts through the message's "check" tag. A suppression
  * names no message but an address, so it counts for the check messages to
- * that address whose runs still wait.
+ * that address created within the hour before it.
  */
 class CheckRunSubscriber implements EventSubscriberInterface {
 
@@ -48,21 +48,38 @@ class CheckRunSubscriber implements EventSubscriberInterface {
       return;
     }
     $webhook = LettermintWebhook::from($event->getType());
-    $this->checkRuns->record($message_id, $webhook, $event->getOccurredAt());
+    $this->checkRuns->record(
+      $message_id,
+      $event->getEventId(),
+      $webhook,
+      $event->getOccurredAt(),
+    );
   }
 
   /**
-   * Records a suppression on the waiting runs of its address.
+   * Records a suppression on the check messages of its address.
+   *
+   * The address is under "value" or "email", like the suppression mirror
+   * reads it.
    */
   public function onSuppressionAdded(SuppressionAddedEvent $event): void {
-    $email = $event->getEmail();
-    if ($email === NULL || $email === '') {
+
+    $data = $event->getData();
+    $email = mb_strtolower((string) ($data['value'] ?? $data['email'] ?? ''));
+    if ($email === '') {
       return;
     }
+
     $webhook = LettermintWebhook::SuppressionAdded;
-    $time = $event->getOccurredAt();
-    foreach ($this->checkRuns->openMessageIds($email) as $message_id) {
-      $this->checkRuns->record($message_id, $webhook, $time);
+    $occurred_at = $event->getOccurredAt();
+    $message_ids = $this->checkRuns->openMessageIds($email, $occurred_at);
+    foreach ($message_ids as $message_id) {
+      $this->checkRuns->record(
+        $message_id,
+        $event->getEventId(),
+        $webhook,
+        $occurred_at,
+      );
     }
   }
 

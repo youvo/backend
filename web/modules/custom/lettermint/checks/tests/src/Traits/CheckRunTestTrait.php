@@ -97,21 +97,29 @@ trait CheckRunTestTrait {
    * Posts a signed suppression.added event of an address and processes it.
    *
    * Marks the mirror row the event creates for cleanup.
+   *
+   * @param string $email
+   *   The suppressed address, sent as "email" unless $data sets the address.
+   * @param array<string, mixed> $data
+   *   The event data that replaces the default one.
+   * @param int|null $occurred_at
+   *   The time the event occurred; defaults to now.
    */
-  protected function deliverSuppression(string $email): void {
+  protected function deliverSuppression(string $email, array $data = [], ?int $occurred_at = NULL): void {
 
     $suppression_id = 'sup-test-' . $this->randomMachineName();
-    $this->postAndProcess('suppression.added', [
+    $data += [
       'id' => $suppression_id,
       'email' => $email,
       'scope' => 'team',
       'applies_to' => 'all',
       'reason' => 'hard_bounce',
-    ]);
+    ];
+    $this->postAndProcess('suppression.added', $data, $occurred_at);
 
     $suppressions = \Drupal::entityTypeManager()
       ->getStorage('lettermint_suppression')
-      ->loadByProperties(['suppression_id' => $suppression_id]);
+      ->loadByProperties(['suppression_id' => $data['id']]);
     $suppression = reset($suppressions);
     $interface = LettermintSuppressionInterface::class;
     $this->assertInstanceOf($interface, $suppression);
@@ -125,10 +133,15 @@ trait CheckRunTestTrait {
    *   The event type.
    * @param array<string, mixed> $data
    *   The event data.
+   * @param int|null $occurred_at
+   *   The time the event occurred; defaults to now.
    */
-  protected function postAndProcess(string $type, array $data): void {
+  protected function postAndProcess(string $type, array $data, ?int $occurred_at = NULL): void {
 
     $envelope = $this->envelope($type, $data);
+    if ($occurred_at !== NULL) {
+      $envelope['timestamp'] = gmdate('Y-m-d\TH:i:s\Z', $occurred_at);
+    }
     $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
 
     $events = \Drupal::entityTypeManager()

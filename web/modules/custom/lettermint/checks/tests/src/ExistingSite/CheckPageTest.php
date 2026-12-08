@@ -6,7 +6,7 @@ use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint_checks\CheckExpectation;
 use Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioBase;
-use Drupal\lettermint_checks\Service\CheckRuns;
+use Drupal\Tests\lettermint_checks\Traits\CheckRunTestTrait;
 use Drupal\Tests\lettermint_checks\Traits\TestCheckScenario;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
@@ -17,24 +17,18 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 #[Group('lettermint_checks')]
 class CheckPageTest extends ExistingSiteBase {
 
+  use CheckRunTestTrait;
+
   /**
    * The path of the checks page.
    */
   const string PATH = 'admin/config/services/lettermint/checks';
 
   /**
-   * The IDs of the runs the test started.
-   *
-   * @var string[]
-   */
-  protected array $runIds = [];
-
-  /**
    * Removes the runs.
    */
   protected function tearDown(): void {
-    \Drupal::keyValueExpirable(CheckRuns::COLLECTION)
-      ->deleteMultiple($this->runIds);
+    $this->cleanupRuns();
     parent::tearDown();
   }
 

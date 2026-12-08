@@ -12,9 +12,10 @@ class CheckResult {
    *
    * @param \Drupal\lettermint_checks\CheckStatus $status
    *   The status.
-   * @param array<int, array{received: list<array{webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>, met: bool}> $messages
-   *   Per message ID: the webhooks that arrived with the time they occurred,
-   *   in the order they were processed, and whether its expectation is met.
+   * @param array<int, array{received: list<array{event_id: string, webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>, met: bool}> $messages
+   *   Per message ID: the webhooks that arrived with their event ID and the
+   *   time they occurred, in the order they were processed, and whether its
+   *   expectation is met.
    */
   public function __construct(
     public readonly CheckStatus $status,
@@ -29,7 +30,7 @@ class CheckResult {
    * fails. Once all expectations are met, it passes. Otherwise it waits until
    * it times out, then fails.
    *
-   * @param array<int, array{received: list<array{webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>, met: bool}> $messages
+   * @param array<int, array{received: list<array{event_id: string, webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>, met: bool}> $messages
    *   The evaluated messages, as in the constructor.
    * @param bool $manual
    *   Whether the scenario is manual.

@@ -13,6 +13,7 @@ use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint_checks\CheckExpectation;
 use Drupal\lettermint_checks\CheckResult;
+use Drupal\lettermint_checks\Exception\CheckRefusedException;
 use Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioInterface;
 
 /**
@@ -65,21 +66,19 @@ class CheckRuns {
    * @return string
    *   The run ID.
    *
-   * @throws \LogicException
-   *   When the scenario misses requirements.
-   * @throws \InvalidArgumentException
-   *   When a recipient isn't allowed.
+   * @throws \Drupal\lettermint_checks\Exception\CheckRefusedException
+   *   When the scenario misses requirements or a recipient isn't allowed.
    */
   public function start(LettermintCheckScenarioInterface $scenario, array $options): string {
 
     if ($scenario->requirements()) {
-      throw new \LogicException('The check scenario misses requirements.');
+      throw new CheckRefusedException('The check scenario misses requirements.');
     }
     $recipients = $scenario->recipients($options);
     $allowed = $this->allowedRecipients();
     foreach ($recipients as $email) {
       if (!in_array(mb_strtolower($email), $allowed, TRUE)) {
-        throw new \InvalidArgumentException('A check may send only to Lettermint test addresses and staff inboxes.');
+        throw new CheckRefusedException('A check may send only to Lettermint test addresses and staff inboxes.');
       }
     }
 
@@ -118,12 +117,14 @@ class CheckRuns {
    *
    * @param int $message_id
    *   The ID of the message the event belongs to.
+   * @param string $event_id
+   *   The ID of the stored event; an event is recorded once per message.
    * @param \Drupal\lettermint\Event\LettermintWebhook $webhook
    *   The webhook of the event.
    * @param int $time
    *   The time the event occurred.
    */
-  public function record(int $message_id, LettermintWebhook $webhook, int $time): void {
+  public function record(int $message_id, string $event_id, LettermintWebhook $webhook, int $time): void {
 
     $storage = $this->entityTypeManager->getStorage('lettermint_message');
     $message = $storage->load($message_id);
@@ -136,11 +137,20 @@ class CheckRuns {
       return;
     }
 
+    $received = $run['messages'][$message_id]['received'];
+    if (in_array($event_id, array_column($received, 'event_id'), TRUE)) {
+      return;
+    }
     $run['messages'][$message_id]['received'][] = [
+      'event_id' => $event_id,
       'webhook' => $webhook,
       'time' => $time,
     ];
-    $this->store()->setWithExpire($run_id, $run, static::EXPIRE);
+
+    // A run never outlives its messages.
+    $now = $this->time->getCurrentTime();
+    $expire = $run['started_at'] + static::EXPIRE - $now;
+    $this->store()->setWithExpire($run_id, $run, $expire);
   }
 
   /**
@@ -207,37 +217,30 @@ class CheckRuns {
   }
 
   /**
-   * Gets the check messages of an address created within the timeout.
+   * Gets the check messages a suppression of an address can belong to.
+   *
+   * A suppression follows its bounce within the hour, so these are the
+   * messages created in the hour before it occurred.
+   *
+   * @param string $email
+   *   The suppressed address.
+   * @param int $occurred_at
+   *   The time the suppression occurred.
    *
    * @return int[]
    *   The IDs of the test messages tagged "check" to the address.
    */
-  public function openMessageIds(string $email): array {
-
-    $now = $this->time->getCurrentTime();
+  public function openMessageIds(string $email, int $occurred_at): array {
     $ids = $this->entityTypeManager
       ->getStorage('lettermint_message')
       ->getQuery()
       ->accessCheck(FALSE)
-      ->condition('email', $email)
+      ->condition('email', mb_strtolower($email))
       ->condition('test', TRUE)
       ->condition('tags.name', 'check')
-      ->condition('created', $now - static::TIMEOUT, '>=')
+      ->condition('created', [$occurred_at - 3600, $occurred_at], 'BETWEEN')
       ->execute();
     return array_values(array_map(static fn ($id) => (int) $id, $ids));
-  }
-
-  /**
-   * Gets the addresses a check may send to.
-   *
-   * @return string[]
-   *   The Lettermint test addresses and the staff inboxes, in lower case.
-   */
-  public function allowedRecipients(): array {
-    return [
-      ...LettermintCheckScenarioInterface::TEST_ADDRESSES,
-      ...$this->staffInboxes(),
-    ];
   }
 
   /**
@@ -257,6 +260,19 @@ class CheckRuns {
     $inboxes = array_map('mb_strtolower', array_filter($inboxes));
     $test_addresses = LettermintCheckScenarioInterface::TEST_ADDRESSES;
     return array_values(array_unique(array_diff($inboxes, $test_addresses)));
+  }
+
+  /**
+   * Gets the addresses a check may send to.
+   *
+   * @return string[]
+   *   The Lettermint test addresses and the staff inboxes, in lower case.
+   */
+  public function allowedRecipients(): array {
+    return [
+      ...LettermintCheckScenarioInterface::TEST_ADDRESSES,
+      ...$this->staffInboxes(),
+    ];
   }
 
   /* Evaluation. */
