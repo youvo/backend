@@ -4,6 +4,10 @@ status: true
 dependencies:
   module:
     - lettermint_campaign
+    - lettermint_symfony_mailer
+  enforced:
+    module:
+      - lettermint_symfony_mailer
 _core:
   default_config_hash: 0QUozba87Xtq9MBBTBGfgZfv3u8ct_6Eps3e6hyrMps
 id: lettermint_campaign.subscription

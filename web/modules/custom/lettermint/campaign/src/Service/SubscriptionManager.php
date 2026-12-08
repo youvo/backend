@@ -14,7 +14,6 @@ use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Exception\SubscriptionRefusedException;
-use Drupal\lettermint_campaign\Mailer\ConfirmationMailer;
 use Drupal\user\UserInterface;
 use Lettermint\Exceptions\ApiException;
 use Lettermint\Exceptions\LettermintException;
@@ -60,7 +59,7 @@ class SubscriptionManager {
 
   public function __construct(
     protected LettermintClientFactory $clientFactory,
-    protected ConfirmationMailer $confirmationMailer,
+    protected ConfirmationMailerInterface $confirmationMailer,
     protected ConsentTokens $consentTokens,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected LettermintSync $lettermintSync,

@@ -195,9 +195,11 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertNull($subscription->getConfirmedAt());
     $mails = $this->mailsTo($user);
     $this->assertCount(1, $mails);
+    // On this site the mailer policy words the mail.
     $this->assertSame('lettermint_campaign.subscription.confirmation', $mails[0]['tag']);
-    $this->assertStringContainsString($topic->label(), $mails[0]['subject']);
+    $this->assertSame('Please confirm your subscription to ' . $topic->label(), $mails[0]['subject']);
     $this->assertStringContainsString($topic->label(), $mails[0]['html']);
+    $this->assertStringContainsString('Confirm the subscription', $mails[0]['html']);
 
     // Subscribing again later while pending sends the mail again.
     $this->backdate($subscription, 60);
@@ -945,7 +947,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $mails = $this->mailsTo($users['remind']);
     $this->assertCount(1, $mails);
     $this->assertSame('lettermint_campaign.subscription.reminder', $mails[0]['tag']);
-    $this->assertStringContainsString('Reminder', $mails[0]['subject']);
+    $this->assertSame('Reminder: please confirm your subscription to ' . $doi_topic->label(), $mails[0]['subject']);
     $this->assertNotNull($this->confirmToken($mails[0]['html']));
     foreach (['blocked', 'fresh', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'] as $name) {
       $this->assertSame([], $this->mailsTo($users[$name]), $name);
