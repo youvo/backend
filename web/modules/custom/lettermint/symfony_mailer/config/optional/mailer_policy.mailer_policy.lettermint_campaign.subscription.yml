@@ -3,6 +3,10 @@ status: true
 dependencies:
   module:
     - lettermint_campaign
+    - lettermint_symfony_mailer
+  enforced:
+    module:
+      - lettermint_symfony_mailer
 id: lettermint_campaign.subscription
 configuration:
   email_subject:

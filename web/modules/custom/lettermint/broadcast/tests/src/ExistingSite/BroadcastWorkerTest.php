@@ -6,13 +6,10 @@ use Drupal\Core\Queue\DelayedRequeueException;
 use Drupal\Core\Queue\SuspendQueueException;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
+use Drupal\lettermint_broadcast\Service\LocalTestMailerInterface;
 use Drupal\Tests\lettermint_broadcast\Traits\BroadcastTestTrait;
 use Lettermint\Exceptions\ValidationException;
 use PHPUnit\Framework\Attributes\Group;
-use Symfony\Component\Mailer\Envelope;
-use Symfony\Component\Mailer\MailerInterface;
-use Symfony\Component\Mime\Email;
-use Symfony\Component\Mime\RawMessage;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
 /**
@@ -35,27 +32,27 @@ class BroadcastWorkerTest extends ExistingSiteBase {
   }
 
   /**
-   * Replaces the site's mailer with one that records the emails.
+   * Replaces the local test mailer with one that records the messages.
    */
   protected function useRecordingMailer(): object {
-    $mailer = new class() implements MailerInterface {
+    $mailer = new class() implements LocalTestMailerInterface {
 
       /**
-       * The sent emails.
+       * The sent messages.
        *
-       * @var \Symfony\Component\Mime\RawMessage[]
+       * @var array<int, array{from: string, to: string[], subject: string, html: string, text: string|null}>
        */
-      public array $emails = [];
+      public array $sent = [];
 
       /**
-       * Records the email.
+       * Records the message.
        */
-      public function send(RawMessage $message, ?Envelope $envelope = NULL): void {
-        $this->emails[] = $message;
+      public function send(string $from, array $to, string $subject, string $html, ?string $text): void {
+        $this->sent[] = compact('from', 'to', 'subject', 'html', 'text');
       }
 
     };
-    $this->container->set(MailerInterface::class, $mailer);
+    $this->container->set('lettermint_broadcast.local_test_mailer', $mailer);
     return $mailer;
   }
 
@@ -152,7 +149,7 @@ class BroadcastWorkerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that a site that delivers tests locally sends them to its mailer.
+   * Tests that a site that delivers tests locally sends them itself.
    *
    * The messages are built and accepted as for Lettermint, without an ID.
    */
@@ -170,14 +167,13 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $this->processItem($message_ids);
 
     $this->assertSame([], $this->history);
-    $this->assertCount(2, $mailer->emails);
+    $this->assertCount(2, $mailer->sent);
     foreach ($messages as $index => $message) {
-      $email = $mailer->emails[$index];
-      $this->assertInstanceOf(Email::class, $email);
-      $this->assertSame($message->getEmail(), $email->getTo()[0]->getAddress());
-      $this->assertSame('broadcast@example.org', $email->getFrom()[0]->getAddress());
-      $this->assertSame('Broadcast ' . $message->id(), $email->getSubject());
-      $this->assertSame('<p>Broadcast ' . $message->id() . '</p>', $email->getHtmlBody());
+      $sent = $mailer->sent[$index];
+      $this->assertSame([$message->getEmail()], $sent['to']);
+      $this->assertSame('Broadcast Test <broadcast@example.org>', $sent['from']);
+      $this->assertSame('Broadcast ' . $message->id(), $sent['subject']);
+      $this->assertSame('<p>Broadcast ' . $message->id() . '</p>', $sent['html']);
       $stored_message = $this->reloadMessage($message);
       $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_message->getStatus());
       $this->assertNull($stored_message->getMessageId());
@@ -203,7 +199,7 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     catch (DelayedRequeueException) {
     }
 
-    $this->assertSame([], $mailer->emails);
+    $this->assertSame([], $mailer->sent);
     $this->assertSame([], $this->builder->builtIds);
     foreach ([$test_message, $real_message] as $message) {
       $stored_message = $this->reloadMessage($message);

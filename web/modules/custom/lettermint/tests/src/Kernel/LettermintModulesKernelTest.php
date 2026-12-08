@@ -2,14 +2,20 @@
 
 namespace Drupal\Tests\lettermint\Kernel;
 
+use Drupal\Core\Test\AssertMailTrait;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint_broadcast\Service\BroadcastQueue;
-use Drupal\symfony_mailer\Address;
-use Drupal\symfony_mailer\EmailInterface;
-use Drupal\symfony_mailer\MailerPlusInterface;
+use Drupal\lettermint_broadcast\Service\LocalTestMailer;
+use Drupal\lettermint_campaign\Entity\Topic;
+use Drupal\lettermint_campaign\Service\ConfirmationMailer;
+use Drupal\lettermint_checks\Service\CheckMailer;
+use Drupal\lettermint_checks\Service\CheckMailerInterface;
+use Drupal\lettermint_transactional\Service\TransactionalMessages;
+use Drupal\lettermint_transactional_test\RecordingMail;
+use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -19,6 +25,8 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 #[Group('lettermint')]
 #[RunTestsInSeparateProcesses]
 class LettermintModulesKernelTest extends KernelTestBase {
+
+  use AssertMailTrait;
 
   /**
    * The modules to enable.
@@ -33,9 +41,8 @@ class LettermintModulesKernelTest extends KernelTestBase {
     'user',
     'options',
     'filter',
-    'mailer_transport',
-    'symfony_mailer',
     'lettermint',
+    'lettermint_transactional_test',
   ];
 
   /**
@@ -46,9 +53,7 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $this->installConfig(['lettermint']);
     $events = $this->config('lettermint.settings')->get('webhook.events');
     $this->assertCount(13, $events);
-    $sent = $this->container
-      ->get('lettermint.webhook_config')
-      ->getEvents();
+    $sent = $this->container->get('lettermint.webhook_config')->getEvents();
     $this->assertCount(13, $sent);
 
     $this->installEntitySchema('user');
@@ -77,28 +82,118 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $audience_manager = $container->get('plugin.manager.lettermint_campaign_audience');
     $this->assertTrue($audience_manager->hasDefinition('topic_subscribers'));
     $this->assertTrue($container->has('plugin.manager.lettermint_campaign_promotion'));
-    $policy = $this->config('mailer_policy.mailer_policy.lettermint_campaign.subscription');
-    $this->assertFalse($policy->isNew());
-
-    // A mail through a Lettermint host is tracked. The null transport ignores
-    // the host, and the transport is set before hook_mailer_build().
+    // The mails go through core's mail manager. Core's test mail collector
+    // reads the wording, the Lettermint plugin tracks the transactional mail.
     $this->installConfig(['system']);
     $this->config('system.site')->set('mail', 'site@example.org')->save();
-    $email = $this->container
-      ->get(MailerPlusInterface::class)
-      ->newEmail('lettermint_transactional.kernel');
-    $email->setTo(new Address('kernel.mail@example.org'));
-    $email->addCallback(static function (EmailInterface $email): void {
-      $email->setTransport('null://smtp.lettermint.co')
-        ->setSubject('Kernel test')
-        ->setBody(['#markup' => 'A test mail.']);
-    }, weight: 100);
-    $this->assertTrue($email->send());
-    $tracked_messages = LettermintMessage::loadMultiple();
-    $this->assertCount(1, $tracked_messages);
-    $tracked_message = reset($tracked_messages);
-    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $tracked_message->getStatus());
-    $this->assertSame('kernel.mail@example.org', $tracked_message->getEmail());
+    $user = User::create([
+      'name' => 'kernel_subscriber',
+      'mail' => 'Kernel.Subscriber+topic@example.org',
+    ]);
+    $user->save();
+    $topic = Topic::create([
+      'id' => 'kernel_topic',
+      'label' => 'News & "Updates"',
+    ]);
+    $confirmation_mailer = $container->get('lettermint_campaign.confirmation_mailer');
+    $this->assertInstanceOf(ConfirmationMailer::class, $confirmation_mailer);
+    $confirm_url = 'https://example.org/subscription/confirm/kernel-token';
+    $this->assertTrue($confirmation_mailer->sendConfirmation($user, $topic, $confirm_url, FALSE));
+    $this->assertTrue($confirmation_mailer->sendConfirmation($user, $topic, $confirm_url, TRUE));
+
+    $local_test_mailer = $container->get('lettermint_broadcast.local_test_mailer');
+    $this->assertInstanceOf(LocalTestMailer::class, $local_test_mailer);
+    $local_test_mailer->send('Broadcast Test <broadcast@example.org>', ['a@example.org', 'b@example.org'], 'Kernel subject', '<p>The <b>HTML</b> body</p>', 'The text body');
+    $local_test_mailer->send('broadcast@example.org', ['c@example.org'], 'HTML only', '<p>Only HTML</p>', NULL);
+
+    $mails = $this->getMails();
+    $this->assertCount(4, $mails);
+    $this->assertSame('lettermint_campaign_confirmation', $mails[0]['id']);
+    $this->assertSame('Kernel.Subscriber+topic@example.org', $mails[0]['to']);
+    $this->assertSame('Please confirm your subscription to News & "Updates"', $mails[0]['subject']);
+    $this->assertStringContainsString('Thank you for subscribing to News & "Updates".', $mails[0]['body']);
+    $this->assertStringContainsString($confirm_url, $mails[0]['body']);
+    $this->assertSame('lettermint_campaign_reminder', $mails[1]['id']);
+    $this->assertSame('Reminder: please confirm your subscription to News & "Updates"', $mails[1]['subject']);
+    $this->assertStringContainsString('You have not confirmed your subscription to News & "Updates" yet.', $mails[1]['body']);
+    $this->assertStringContainsString($confirm_url, $mails[1]['body']);
+    $this->assertSame('lettermint_broadcast_local_test', $mails[2]['id']);
+    $this->assertSame('a@example.org, b@example.org', $mails[2]['to']);
+    $this->assertSame('Broadcast Test <broadcast@example.org>', $mails[2]['headers']['From']);
+    $this->assertSame('Kernel subject', $mails[2]['subject']);
+    $this->assertStringContainsString('The text body', $mails[2]['body']);
+    $this->assertStringNotContainsString('HTML', $mails[2]['body']);
+    $this->assertSame('broadcast@example.org', $mails[3]['headers']['From']);
+    $this->assertStringContainsString('Only HTML', $mails[3]['body']);
+
+    // The transport check asks the mail manager which plugin sends a mail:
+    // the Lettermint plugin, as default or for the module, and a Lettermint
+    // host. Kernel tests override system.mail in settings, so the test does
+    // too. Symfony's null transport ignores the host and sends nothing.
+    $transport = $container->get('lettermint_transactional.transport');
+    $this->setMailerHost('null', 'smtp.lettermint.co');
+    $this->assertFalse($transport->sendsThroughLettermint('lettermint_checks', CheckMailerInterface::KEY));
+    $GLOBALS['config']['system.mail']['interface']['lettermint_checks'] = 'lettermint';
+    $this->setMailerHost('null', 'smtp.lettermint.co');
+    $this->assertTrue($transport->sendsThroughLettermint('lettermint_checks', CheckMailerInterface::KEY));
+    $this->assertFalse($transport->sendsThroughLettermint('lettermint_campaign', 'confirmation'));
+    unset($GLOBALS['config']['system.mail']['interface']['lettermint_checks']);
+    $GLOBALS['config']['system.mail']['interface']['default'] = 'lettermint';
+    $this->setMailerHost('null', 'smtp.lettermint.co');
+    $this->assertTrue($transport->sendsThroughLettermint('lettermint_campaign', 'confirmation'));
+
+    // A mail to one address through a Lettermint host is tracked, accepted
+    // and sent with the Lettermint headers.
+    $this->assertTrue($this->send('Kernel Test <Kernel.Mail+tag@example.org>'));
+    $accepted_messages = $this->messagesTo('Kernel.Mail+tag@example.org');
+    $this->assertCount(1, $accepted_messages);
+    $accepted_message = reset($accepted_messages);
+    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $accepted_message->getStatus());
+    $this->assertSame('lettermint_transactional_test-notice', $accepted_message->getTag('mail'));
+    $headers = $this->recordedMail()['headers'];
+    $this->assertSame($accepted_message->uuid(), $headers[TransactionalMessages::METADATA_HEADER]);
+    $this->assertSame('mail=lettermint_transactional_test-notice', $headers[TransactionalMessages::TAGS_HEADER]);
+
+    // The check mail is tracked as a test message with the check tags.
+    $check_mailer = $container->get('lettermint_checks.check_mailer');
+    $this->assertInstanceOf(CheckMailer::class, $check_mailer);
+    $this->assertTrue($check_mailer->sendCheck('Check.Kernel+Run@Example.org', 'kernel-run', 'transactional_delivered'));
+    $check_messages = $this->messagesTo('Check.Kernel+Run@Example.org');
+    $this->assertCount(1, $check_messages);
+    $check_message = reset($check_messages);
+    $this->assertTrue($check_message->isTest());
+    $this->assertSame('kernel-run', $check_message->getTag('check'));
+    $this->assertSame('transactional_delivered', $check_message->getTag('check_scenario'));
+
+    // A mail with a Cc address is not tracked.
+    $this->assertTrue($this->send('kernel.cc@example.org', ['cc' => 'Copy <kernel.copy@example.org>']));
+    $this->assertSame([], $this->messagesTo('kernel.cc@example.org'));
+
+    // A failure of the bookkeeping leaves the mail untracked, but sent.
+    $this->assertTrue($this->send('kernel.bookkeeping@example.org', ['fail_bookkeeping' => TRUE]));
+    $this->assertSame([], $this->messagesTo('kernel.bookkeeping@example.org'));
+
+    // A mail the transport refuses is saved as failed. Core's plugin fails on
+    // the unknown scheme.
+    $this->setMailerHost('fail', 'smtp.lettermint.co');
+    $this->assertFalse($this->send('kernel.failed@example.org'));
+    $failed_messages = $this->messagesTo('kernel.failed@example.org');
+    $this->assertCount(1, $failed_messages);
+    $failed_message = reset($failed_messages);
+    $this->assertSame(LettermintMessageInterface::STATUS_FAILED_TO_SEND, $failed_message->getStatus());
+
+    // A mail through another host is not tracked, and the check reports it.
+    // Core's SMTP plugin converts only markup to plain text, so the HTML-only
+    // local test arrives without tags.
+    $this->setMailerHost('null', 'null');
+    $this->assertFalse($transport->sendsThroughLettermint('lettermint_checks', CheckMailerInterface::KEY));
+    $this->assertTrue($this->send('kernel.other@example.org'));
+    $this->assertSame([], $this->messagesTo('kernel.other@example.org'));
+    $local_test_mailer->send('broadcast@example.org', ['d@example.org'], 'HTML only', '<p>Only HTML</p>', NULL);
+    $local_test_body = $this->recordedMail()['body'];
+    $this->assertStringContainsString('Only HTML', $local_test_body);
+    $this->assertStringNotContainsString('<p>', $local_test_body);
+    $this->assertSame([], $this->messagesTo('d@example.org'));
 
     $message = LettermintMessage::create([
       'message_type' => 'transactional',
@@ -117,7 +212,9 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $store = $this->container->get('lettermint.event_store');
     $this->assertNotNull($store->storeOnce($envelope));
     $this->assertNull($store->storeOnce($envelope));
-    $count = $this->container->get('entity_type.manager')->getStorage('lettermint_event')
+    $count = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_event')
       ->getQuery()
       ->accessCheck(FALSE)
       ->condition('event_id', 'evt-kernel')
@@ -148,6 +245,57 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $module_installer->install(['lettermint_transactional']);
     $this->assertSame('other', LettermintRoute::loadDefault()->id());
     $this->assertFalse(LettermintRoute::load('outgoing')->isDefault());
+  }
+
+  /**
+   * Sets the scheme and host of the mailer DSN.
+   */
+  protected function setMailerHost(string $scheme, string $host): void {
+    $GLOBALS['config']['system.mail']['mailer_dsn']['scheme'] = $scheme;
+    $GLOBALS['config']['system.mail']['mailer_dsn']['host'] = $host;
+    $this->container->get('config.factory')->reset('system.mail');
+  }
+
+  /**
+   * Sends the notice test mail through Drupal's mail manager.
+   *
+   * @param string $to
+   *   The recipient.
+   * @param array<string, mixed> $params
+   *   The params of the mail.
+   *
+   * @return bool
+   *   Whether the mail plugin sent the mail.
+   */
+  protected function send(string $to, array $params = []): bool {
+    $message = $this->container
+      ->get('plugin.manager.mail')
+      ->mail('lettermint_transactional_test', 'notice', $to, 'en', $params);
+    return $message['result'];
+  }
+
+  /**
+   * Gets the headers and body of the last mail through core's SMTP plugin.
+   *
+   * @return array{headers: array<string, string>, body: string}
+   *   The recorded mail.
+   */
+  protected function recordedMail(): array {
+    return $this->container->get('state')->get(RecordingMail::STATE_KEY);
+  }
+
+  /**
+   * Loads the messages to an address.
+   *
+   * @return \Drupal\lettermint\Entity\LettermintMessageInterface[]
+   *   The messages, keyed by ID.
+   */
+  protected function messagesTo(string $email): array {
+    $ids = \Drupal::entityQuery('lettermint_message')
+      ->accessCheck(FALSE)
+      ->condition('email', $email)
+      ->execute();
+    return LettermintMessage::loadMultiple($ids);
   }
 
 }

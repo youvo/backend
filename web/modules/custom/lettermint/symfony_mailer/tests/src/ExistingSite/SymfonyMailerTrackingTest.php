@@ -1,12 +1,15 @@
 <?php
 
-namespace Drupal\Tests\lettermint_transactional\ExistingSite;
+namespace Drupal\Tests\lettermint_symfony_mailer\ExistingSite;
 
 use Drupal\Core\Logger\RfcLoggerTrait;
 use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint_symfony_mailer\Service\SymfonyCheckMailer;
+use Drupal\lettermint_symfony_mailer\Service\SymfonyConfirmationMailer;
+use Drupal\lettermint_symfony_mailer\Service\SymfonyMailerTransport;
 use Drupal\symfony_mailer\Address;
 use Drupal\symfony_mailer\EmailInterface;
 use Drupal\symfony_mailer\MailerPlusInterface;
@@ -18,8 +21,8 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 /**
  * Tests that the mails of the site become Lettermint messages.
  */
-#[Group('lettermint')]
-class TransactionalMessagesTest extends ExistingSiteBase {
+#[Group('lettermint_symfony_mailer')]
+class SymfonyMailerTrackingTest extends ExistingSiteBase {
 
   /**
    * The highest message ID before the test.
@@ -76,14 +79,14 @@ class TransactionalMessagesTest extends ExistingSiteBase {
     $mailer = $this->container->get(MailerPlusInterface::class);
     $mailer->addProcessor(new CallbackEmailProcessor(
       weight: 100,
-      id: 'lettermint_transactional_test_transport',
+      id: 'lettermint_symfony_mailer_test_transport',
       build: function (EmailInterface $email): void {
         $email->setTransport($this->transportDsn);
       },
     ));
     $mailer->addProcessor(new CallbackEmailProcessor(
       weight: 10000,
-      id: 'lettermint_transactional_test',
+      id: 'lettermint_symfony_mailer_test',
       postSend: function (EmailInterface $email): void {
         $headers = [];
         foreach ($email->getHeaders()->all() as $header) {
@@ -129,6 +132,21 @@ class TransactionalMessagesTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the submodule swaps the mail services for symfony versions.
+   *
+   * The local test mailer is covered by its own test.
+   */
+  public function testServicesAreSwapped(): void {
+    $transport = $this->container->get('lettermint_transactional.transport');
+    $this->assertInstanceOf(SymfonyMailerTransport::class, $transport);
+    $confirmation_mailer = $this->container
+      ->get('lettermint_campaign.confirmation_mailer');
+    $this->assertInstanceOf(SymfonyConfirmationMailer::class, $confirmation_mailer);
+    $check_mailer = $this->container->get('lettermint_checks.check_mailer');
+    $this->assertInstanceOf(SymfonyCheckMailer::class, $check_mailer);
+  }
+
+  /**
    * Tests that a mail to one recipient creates a message with headers.
    */
   public function testMailCreatesMessage(): void {
@@ -151,11 +169,11 @@ class TransactionalMessagesTest extends ExistingSiteBase {
     $this->assertNull($message->getMessageId());
     $this->assertFalse($message->tracksOpens());
     $this->assertFalse($message->tracksClicks());
-    $this->assertSame('lettermint_transactional-test', $message->getTag('mail'));
+    $this->assertSame('lettermint_symfony_mailer-test', $message->getTag('mail'));
 
     $this->assertCount(1, $this->sentMails);
     $this->assertSame([
-      'X-LM-Tags' => 'mail=lettermint_transactional-test',
+      'X-LM-Tags' => 'mail=lettermint_symfony_mailer-test',
       'X-LM-Metadata-message' => $message->uuid(),
     ], $this->sentMails[0]['headers']);
   }
@@ -182,7 +200,9 @@ class TransactionalMessagesTest extends ExistingSiteBase {
     $transactional_messages = $this->container
       ->get('lettermint_transactional.messages');
     $add_headers = static function (EmailInterface $email) use ($message, $transactional_messages): void {
-      $transactional_messages->addHeaders($email, $message);
+      foreach ($transactional_messages->headers($message) as $name => $value) {
+        $email->addTextHeader($name, $value);
+      }
     };
     $this->assertTrue($this->sendMail(['one@example.org', 'two@example.org'], $add_headers));
 
@@ -280,7 +300,7 @@ class TransactionalMessagesTest extends ExistingSiteBase {
       }
     }
     $this->assertCount(1, $errors);
-    $this->assertStringContainsString('lettermint_transactional.test', $errors[0]);
+    $this->assertStringContainsString('lettermint_symfony_mailer.test', $errors[0]);
     $this->assertStringNotContainsString('@example.org', $errors[0]);
   }
 
@@ -321,7 +341,7 @@ class TransactionalMessagesTest extends ExistingSiteBase {
    */
   protected function sendMail(string|array|Address $to, ?callable $callback = NULL, int $phase = EmailInterface::PHASE_BUILD, int $weight = EmailInterface::DEFAULT_WEIGHT): bool {
     $mailer = $this->container->get(MailerPlusInterface::class);
-    $email = $mailer->newEmail('lettermint_transactional.test');
+    $email = $mailer->newEmail('lettermint_symfony_mailer.test');
     $email->setTo($to);
     foreach ($email->getTo() as $address) {
       $this->recipients[] = $address->getEmail();
@@ -330,9 +350,9 @@ class TransactionalMessagesTest extends ExistingSiteBase {
     $email->addCallback(static function (EmailInterface $email): void {
       $email->setSubject('Lettermint test')
         ->setBody(['#markup' => 'A test mail.']);
-    }, id: 'lettermint_transactional_test_body');
+    }, id: 'lettermint_symfony_mailer_test_body');
     if ($callback !== NULL) {
-      $email->addCallback($callback, $phase, $weight, 'lettermint_transactional_test_callback');
+      $email->addCallback($callback, $phase, $weight, 'lettermint_symfony_mailer_test_callback');
     }
     try {
       return $email->send();

@@ -6,8 +6,8 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\LettermintClientFactory;
-use Drupal\lettermint_checks\Mailer\CheckMailer;
-use Drupal\lettermint_transactional\Service\TransactionalMessages;
+use Drupal\lettermint_checks\Service\CheckMailerInterface;
+use Drupal\lettermint_transactional\Service\LettermintTransportInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
@@ -27,23 +27,23 @@ abstract class TransactionalScenarioBase extends LettermintCheckScenarioBase {
    *   The plugin ID.
    * @param mixed $plugin_definition
    *   The plugin definition.
-   * @param \Drupal\lettermint_checks\Mailer\CheckMailer $checkMailer
+   * @param \Drupal\lettermint_checks\Service\CheckMailerInterface $checkMailer
    *   The check mailer.
    * @param \Drupal\lettermint\Service\LettermintClientFactory $clientFactory
    *   The client factory, for the settings.
    * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entityTypeManager
    *   The entity type manager.
-   * @param \Drupal\lettermint_transactional\Service\TransactionalMessages $transactionalMessages
-   *   The transactional messages, for the transport check.
+   * @param \Drupal\lettermint_transactional\Service\LettermintTransportInterface $transport
+   *   The transport, for the transport check.
    */
   public function __construct(
     array $configuration,
     $plugin_id,
     $plugin_definition,
-    protected CheckMailer $checkMailer,
+    protected CheckMailerInterface $checkMailer,
     LettermintClientFactory $clientFactory,
     protected EntityTypeManagerInterface $entityTypeManager,
-    protected TransactionalMessages $transactionalMessages,
+    protected LettermintTransportInterface $transport,
   ) {
     parent::__construct(
       $configuration,
@@ -73,7 +73,7 @@ abstract class TransactionalScenarioBase extends LettermintCheckScenarioBase {
       $container->get('lettermint_checks.check_mailer'),
       $container->get('lettermint.client_factory'),
       $container->get('entity_type.manager'),
-      $container->get('lettermint_transactional.messages'),
+      $container->get('lettermint_transactional.transport'),
     );
   }
 
@@ -85,8 +85,10 @@ abstract class TransactionalScenarioBase extends LettermintCheckScenarioBase {
    */
   public function requirements(): array {
     $missing = $this->webhookRequirements();
-    if (!$this->transactionalMessages->defaultTransportIsLettermint()) {
-      $missing[] = new TranslatableMarkup('The default mail transport is not a Lettermint one.');
+    $check_mail_through_lettermint = $this->transport
+      ->sendsThroughLettermint('lettermint_checks', CheckMailerInterface::KEY);
+    if (!$check_mail_through_lettermint) {
+      $missing[] = new TranslatableMarkup('The check mail does not go through a Lettermint transport.');
     }
     if (LettermintRoute::loadDefault() === NULL) {
       $missing[] = new TranslatableMarkup('No default transactional route exists.');

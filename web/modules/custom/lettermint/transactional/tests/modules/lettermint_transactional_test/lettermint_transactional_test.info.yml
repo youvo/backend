@@ -1,0 +1,7 @@
+name: Lettermint Transactional Test
+type: module
+description: Sends a test mail, records what core's SMTP mail plugin gets and can fail the bookkeeping.
+package: Testing
+core_version_requirement: ^11
+dependencies:
+  - lettermint:lettermint_transactional

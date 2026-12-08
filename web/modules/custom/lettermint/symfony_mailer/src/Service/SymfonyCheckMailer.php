@@ -1,18 +1,19 @@
 <?php
 
-namespace Drupal\lettermint_checks\Mailer;
+namespace Drupal\lettermint_symfony_mailer\Service;
 
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\lettermint_checks\Service\CheckMailerInterface;
 use Drupal\symfony_mailer\Attribute\MailerInfo;
 use Drupal\symfony_mailer\Component\ComponentMailerBase;
 use Drupal\symfony_mailer\EmailInterface;
 
 /**
- * Sends the mail of a transactional check to one Lettermint test address.
+ * Sends the mail of a transactional check through symfony_mailer.
  *
  * The subject and body are fixed, so the mail needs no mailer policy. The
- * mail carries the run ID and the scenario's plugin ID as the params
- * "check" and "check_scenario", for the tags of its message.
+ * service provider gives this class to lettermint_checks' check mailer
+ * service.
  */
 #[MailerInfo(
   base_tag: 'lettermint_checks.check',
@@ -21,12 +22,7 @@ use Drupal\symfony_mailer\EmailInterface;
     'delivery' => new TranslatableMarkup('Delivery check'),
   ],
 )]
-class CheckMailer extends ComponentMailerBase {
-
-  /**
-   * The tag of the check mail.
-   */
-  const string TAG = 'lettermint_checks.check.delivery';
+class SymfonyCheckMailer extends ComponentMailerBase implements CheckMailerInterface {
 
   /**
    * Sends the check mail of a run to an address.

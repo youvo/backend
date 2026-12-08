@@ -18,3 +18,12 @@ services:
     arguments:
       - '@keyvalue.expirable'
   Drupal\lettermint_broadcast\Service\BroadcastPayloads: '@lettermint_broadcast.payloads'
+
+  # Local tests: the test messages of a site that delivers them locally,
+  # through Drupal's mail manager.
+  lettermint_broadcast.local_test_mailer:
+    class: Drupal\lettermint_broadcast\Service\LocalTestMailer
+    arguments:
+      - '@language.default'
+      - '@plugin.manager.mail'
+  Drupal\lettermint_broadcast\Service\LocalTestMailerInterface: '@lettermint_broadcast.local_test_mailer'

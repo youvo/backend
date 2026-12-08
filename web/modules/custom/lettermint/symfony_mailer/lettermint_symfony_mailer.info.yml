@@ -1,0 +1,10 @@
+name: Lettermint Symfony Mailer
+type: module
+description: Tracks the mails of symfony_mailer and sends the mails of the Lettermint modules through symfony_mailer.
+package: Lettermint
+core_version_requirement: ^11
+dependencies:
+  - lettermint:lettermint_transactional
+  - symfony_mailer:mailer_policy
+  - symfony_mailer:mailer_transport
+  - symfony_mailer:symfony_mailer
