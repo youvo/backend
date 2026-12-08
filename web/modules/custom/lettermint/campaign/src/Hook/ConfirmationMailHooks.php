@@ -2,7 +2,6 @@
 
 namespace Drupal\lettermint_campaign\Hook;
 
-use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 
@@ -32,8 +31,7 @@ class ConfirmationMailHooks {
       $subject = $this->t('Please confirm your subscription to @topic', $args, $options);
       $message['body'][] = $this->t('Thank you for subscribing to @topic. Please confirm it with this link:', $args, $options);
     }
-    // The subject is plain text, so the escaped topic label is decoded.
-    $message['subject'] = PlainTextOutput::renderFromHtml((string) $subject);
+    $message['subject'] = $subject;
     $message['body'][] = $params['confirm_url'];
     $message['body'][] = $this->t('The link is valid for 7 days. If you did not subscribe, ignore this mail.', [], $options);
   }

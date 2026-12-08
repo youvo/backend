@@ -907,9 +907,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $doi_topic = $this->doubleOptInTopic;
     $direct_topic = $this->directTopic;
 
-    $request_time = $this->container
-      ->get('datetime.time')
-      ->getRequestTime();
+    $request_time = $this->container->get('datetime.time')->getRequestTime();
     $now = $request_time - 10 * 365 * 86400;
     $names = ['remind', 'blocked', 'fresh', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'];
     $users = [];
@@ -1002,9 +1000,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
 
     $manager = $this->manager;
     $doi_topic = $this->doubleOptInTopic;
-    $request_time = $this->container
-      ->get('datetime.time')
-      ->getRequestTime();
+    $request_time = $this->container->get('datetime.time')->getRequestTime();
     $now = $request_time - 10 * 365 * 86400;
 
     $registered_user = $this->createAwkwardUser();

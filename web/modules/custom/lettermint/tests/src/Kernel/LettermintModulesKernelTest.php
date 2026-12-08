@@ -53,9 +53,7 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $this->installConfig(['lettermint']);
     $events = $this->config('lettermint.settings')->get('webhook.events');
     $this->assertCount(13, $events);
-    $sent = $this->container
-      ->get('lettermint.webhook_config')
-      ->getEvents();
+    $sent = $this->container->get('lettermint.webhook_config')->getEvents();
     $this->assertCount(13, $sent);
 
     $this->installEntitySchema('user');

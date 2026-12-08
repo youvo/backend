@@ -299,7 +299,6 @@ class SubscriptionManager {
    *   the user may not subscribe to.
    */
   public function saveChoices(AccountInterface $account, array $checked_ids, string $source): array {
-
     $result = ['pending' => [], 'refused' => []];
     foreach ($this->offeredTopics($account, $source) as $topic_id => $offered) {
       $topic = $offered['topic'];

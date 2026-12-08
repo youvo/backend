@@ -161,10 +161,11 @@ class TransactionalMessages {
 
     $route = $message->getRoute();
     if ($route !== NULL && ($message->tracksOpens() !== $route->tracksOpens() || $message->tracksClicks() !== $route->tracksClicks())) {
-      $this->logger->warning('Lettermint has no SMTP header for per-message tracking; the route @route decides for the message @uuid.', [
-        '@route' => $route->id(),
-        '@uuid' => $message->uuid(),
-      ]);
+      $this->logger
+        ->warning('Lettermint has no SMTP header for per-message tracking; the route @route decides for the message @uuid.', [
+          '@route' => $route->id(),
+          '@uuid' => $message->uuid(),
+        ]);
     }
     return $headers;
   }

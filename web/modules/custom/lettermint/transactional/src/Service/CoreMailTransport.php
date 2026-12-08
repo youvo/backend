@@ -14,11 +14,6 @@ class CoreMailTransport implements LettermintTransportInterface {
 
   use LettermintDomainTrait;
 
-  /**
-   * The ID of the mail plugin that tracks the mails it sends.
-   */
-  const string MAIL_PLUGIN = 'lettermint';
-
   public function __construct(
     protected ConfigFactoryInterface $configFactory,
     protected MailManagerInterface $mailManager,

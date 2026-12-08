@@ -28,8 +28,7 @@ class LettermintSymfonyMailerServiceProvider extends ServiceProviderBase {
    * its local test mailer sends through the Symfony mailer service. Core runs
    * alter() in a compiler pass that is registered before symfony_mailer's
    * MailerPass, so that pass still finds #[MailerInfo] on the swapped class
-   * and sets its base tag;
-   * autowiring fills in the other arguments.
+   * and sets its base tag; autowiring fills in the other arguments.
    */
   public function alter(ContainerBuilder $container): void {
 

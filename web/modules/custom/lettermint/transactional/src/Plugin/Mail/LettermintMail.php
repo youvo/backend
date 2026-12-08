@@ -10,7 +10,6 @@ use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
-use Drupal\lettermint_transactional\Service\CoreMailTransport;
 use Drupal\lettermint_transactional\Service\LettermintDomainTrait;
 use Drupal\lettermint_transactional\Service\TransactionalMessages;
 use Drupal\lettermint_transactional\TransactionalMail;
@@ -33,12 +32,17 @@ use Symfony\Component\Mime\Address;
  * logged and the mail goes on without it.
  */
 #[Mail(
-  id: CoreMailTransport::MAIL_PLUGIN,
+  id: self::PLUGIN_ID,
   label: new TranslatableMarkup('Lettermint (tracked SMTP)'),
 )]
 class LettermintMail implements MailInterface, ContainerFactoryPluginInterface {
 
   use LettermintDomainTrait;
+
+  /**
+   * The ID of this mail plugin.
+   */
+  const string PLUGIN_ID = 'lettermint';
 
   /**
    * The ID of core's mail plugin that sends through the mailer DSN.
