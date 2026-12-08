@@ -175,6 +175,13 @@ class TransactionalMessages {
   }
 
   /**
+   * Checks whether the default transport is a Lettermint one.
+   */
+  public function defaultTransportIsLettermint(): bool {
+    return $this->isLettermintDsn(Transport::loadDefault()?->getDsn() ?? '');
+  }
+
+  /**
    * Checks whether the email goes through a Lettermint transport.
    *
    * Resolves the transport like MultiTransport::send(): the header holds a
@@ -185,14 +192,19 @@ class TransactionalMessages {
    * @see \Drupal\mailer_transport\MultiTransport::send()
    */
   protected function sendsThroughLettermint(EmailInterface $email): bool {
-
     // EmailInterface::getTransport() fails without the header.
     $dsn = $email->getHeaders()->getHeaderBody(static::TRANSPORT_HEADER) ?? '';
     if (!str_contains($dsn, ':')) {
       $transport = $dsn ? Transport::load($dsn) : Transport::loadDefault();
       $dsn = $transport?->getDsn() ?? '';
     }
+    return $this->isLettermintDsn($dsn);
+  }
 
+  /**
+   * Checks whether a transport DSN has its host on Lettermint's domain.
+   */
+  protected function isLettermintDsn(string $dsn): bool {
     $host = strtolower((string) parse_url($dsn, PHP_URL_HOST));
     return $host === static::LETTERMINT_DOMAIN
       || str_ends_with($host, '.' . static::LETTERMINT_DOMAIN);

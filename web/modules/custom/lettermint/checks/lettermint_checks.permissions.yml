@@ -1,0 +1,4 @@
+run lettermint checks:
+  title: 'Run Lettermint checks'
+  description: 'Run check scenarios, which send test mails from the live site, and see their results.'
+  restrict access: true

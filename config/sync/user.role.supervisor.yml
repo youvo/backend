@@ -28,6 +28,7 @@ dependencies:
     - feedback
     - lettermint
     - lettermint_campaign
+    - lettermint_checks
     - lifecycle
     - logbook
     - mailer
@@ -89,6 +90,7 @@ permissions:
   - 'restful post project:show'
   - 'restful post project:submit'
   - 'restful post question:submission'
+  - 'run lettermint checks'
   - 'send lettermint campaigns'
   - 'send project mails'
   - 'update any project'

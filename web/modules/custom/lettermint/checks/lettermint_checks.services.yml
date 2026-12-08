@@ -1,0 +1,32 @@
+services:
+
+  # Checks: the scenario plugins, the runs that prove the loop on prod and
+  # the subscriber that records the webhook events on their runs.
+  plugin.manager.lettermint_check_scenario:
+    class: Drupal\lettermint_checks\LettermintCheckScenarioManager
+    parent: default_plugin_manager
+
+  lettermint_checks.check_runs:
+    class: Drupal\lettermint_checks\Service\CheckRuns
+    arguments:
+      - '@lettermint.client_factory'
+      - '@current_user'
+      - '@entity_type.manager'
+      - '@keyvalue.expirable'
+      - '@datetime.time'
+      - '@uuid'
+  Drupal\lettermint_checks\Service\CheckRuns: '@lettermint_checks.check_runs'
+
+  lettermint_checks.check_run_subscriber:
+    class: Drupal\lettermint_checks\EventSubscriber\CheckRunSubscriber
+    arguments:
+      - '@lettermint_checks.check_runs'
+    tags:
+      - { name: event_subscriber }
+
+  # Transactional checks: the mail sent to a Lettermint test address. The
+  # mailer pass of symfony_mailer sets the base tag from #[MailerInfo].
+  lettermint_checks.check_mailer:
+    class: Drupal\lettermint_checks\Mailer\CheckMailer
+    autowire: true
+  Drupal\lettermint_checks\Mailer\CheckMailer: '@lettermint_checks.check_mailer'

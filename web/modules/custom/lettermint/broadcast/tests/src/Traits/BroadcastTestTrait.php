@@ -71,6 +71,9 @@ trait BroadcastTestTrait {
 
   /**
    * Sets the sending and team tokens; NULL removes a token.
+   *
+   * Also drops the local delivery of test messages, which a local settings
+   * file may switch on.
    */
   protected function useTokens(?string $sending_token, ?string $team_token = NULL): void {
     $this->settingsBeforeBroadcast ??= Settings::getAll();
@@ -78,6 +81,7 @@ trait BroadcastTestTrait {
     $lettermint = is_array($settings['lettermint'] ?? NULL) ? $settings['lettermint'] : [];
     $lettermint['sending_token'] = $sending_token;
     $lettermint['team_token'] = $team_token;
+    unset($lettermint['deliver_tests_locally']);
     new Settings(['lettermint' => $lettermint] + $settings);
   }
 

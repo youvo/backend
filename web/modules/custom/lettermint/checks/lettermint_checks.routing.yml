@@ -1,0 +1,7 @@
+lettermint_checks.checks:
+  path: '/admin/config/services/lettermint/checks'
+  defaults:
+    _form: '\Drupal\lettermint_checks\Form\CheckRunForm'
+    _title: 'Checks'
+  requirements:
+    _permission: 'run lettermint checks'
