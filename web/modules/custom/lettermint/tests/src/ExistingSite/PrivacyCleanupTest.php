@@ -34,11 +34,13 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $this->assertNull($expired->getUserId());
     $this->assertNull($expired->getEmail());
     $this->assertNull($expired->get('bounce_reason')->value);
+    $this->assertNull($expired->getIdempotencyKey());
 
     $event = $this->reloadEvent($event);
     $this->assertNull($event->get('recipient')->value);
     $this->assertNull($event->get('user_agent')->value);
     $this->assertNull($event->get('payload')->value);
+    $this->assertNull($event->get('destination_url')->value);
     $this->assertSame([], $event->getPayload());
     $this->assertSame('message.opened', $event->getType());
     $this->assertSame($now - 2592001, $event->getOccurredAt());
@@ -49,6 +51,7 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $this->assertSame((int) $user->id(), $recent->getUserId());
     $this->assertSame('cleanup@example.com', $recent->getEmail());
     $this->assertSame('550 <cleanup@example.com>: unknown user', $recent->get('bounce_reason')->value);
+    $this->assertNotNull($recent->getIdempotencyKey());
   }
 
   /**
@@ -118,7 +121,10 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $this->assertNull($message->getUserId());
     $this->assertNull($message->getEmail());
     $this->assertNull($message->get('bounce_reason')->value);
-    $this->assertNull($this->reloadEvent($event)->get('recipient')->value);
+    $this->assertNull($message->getIdempotencyKey());
+    $event = $this->reloadEvent($event);
+    $this->assertNull($event->get('recipient')->value);
+    $this->assertNull($event->get('destination_url')->value);
   }
 
   /**
@@ -146,6 +152,8 @@ class PrivacyCleanupTest extends ExistingSiteBase {
 
   /**
    * Creates a message accepted at the given time.
+   *
+   * Its idempotency key names the user, as a campaign message's does.
    */
   protected function createMessage(int $accepted_at, ?int $uid = NULL): LettermintMessageInterface {
     $message = LettermintMessage::create([
@@ -154,6 +162,7 @@ class PrivacyCleanupTest extends ExistingSiteBase {
       'email' => 'cleanup@example.com',
       'bounce_reason' => '550 <cleanup@example.com>: unknown user',
       'accepted_at' => $accepted_at,
+      'idempotency_key' => 'campaign-1-' . $uid . '-' . $this->randomMachineName(),
     ]);
     $message->save();
     $this->markEntityForCleanup($message);
@@ -161,7 +170,9 @@ class PrivacyCleanupTest extends ExistingSiteBase {
   }
 
   /**
-   * Creates a stored open event with personal data.
+   * Creates a stored event with personal data.
+   *
+   * The destination URL carries a token, as a preference link's does.
    */
   protected function createEvent(bool $processed, int $occurred_at, ?LettermintMessageInterface $message = NULL): LettermintEventInterface {
     $event = LettermintEvent::create([
@@ -173,6 +184,7 @@ class PrivacyCleanupTest extends ExistingSiteBase {
       'classification' => 'human',
       'device_type' => 'desktop',
       'user_agent' => 'Mozilla/5.0',
+      'destination_url' => 'https://example.com/preferences/1.2.abc',
       'payload' => Json::encode(['event' => 'message.opened']),
       'processed' => $processed,
     ]);

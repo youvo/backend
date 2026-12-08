@@ -8,8 +8,10 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 /**
  * Removes the personal data from Lettermint messages and events.
  *
- * Messages lose their user, email and bounce reason, processed events their
- * recipient, user agent and payload. Everything else stays for the metrics.
+ * Messages lose their user, email, bounce reason and idempotency key, which
+ * may name the user. Processed events lose their recipient, user agent,
+ * payload and destination URL, which may carry a personal token. Everything
+ * else stays for the metrics.
  * Unprocessed events keep their payload, because processing still needs it.
  */
 class PrivacyCleanup {
@@ -103,7 +105,7 @@ class PrivacyCleanup {
   }
 
   /**
-   * Removes the user, email and bounce reason from messages.
+   * Removes the user, email, bounce reason and idempotency key from messages.
    *
    * @param list<int|string> $ids
    *   The message IDs.
@@ -115,7 +117,12 @@ class PrivacyCleanup {
 
     $changed = $this->database
       ->update('lettermint_message')
-      ->fields(['user' => NULL, 'email' => NULL, 'bounce_reason' => NULL])
+      ->fields([
+        'user' => NULL,
+        'email' => NULL,
+        'bounce_reason' => NULL,
+        'idempotency_key' => NULL,
+      ])
       ->condition('id', $ids, 'IN')
       ->execute();
     $this->entityTypeManager
@@ -126,7 +133,7 @@ class PrivacyCleanup {
   }
 
   /**
-   * Removes the recipient, user agent and payload from events.
+   * Removes the recipient, user agent, payload and destination URL from events.
    *
    * @param list<int|string> $ids
    *   The event IDs.
@@ -142,7 +149,12 @@ class PrivacyCleanup {
 
     $changed = $this->database
       ->update('lettermint_event')
-      ->fields(['recipient' => NULL, 'user_agent' => NULL, 'payload' => NULL])
+      ->fields([
+        'recipient' => NULL,
+        'user_agent' => NULL,
+        'payload' => NULL,
+        'destination_url' => NULL,
+      ])
       ->condition('id', $ids, 'IN')
       ->execute();
     $this->entityTypeManager->getStorage('lettermint_event')->resetCache($ids);
@@ -162,7 +174,8 @@ class PrivacyCleanup {
     $personal = $query->orConditionGroup()
       ->isNotNull('m.user')
       ->isNotNull('m.email')
-      ->isNotNull('m.bounce_reason');
+      ->isNotNull('m.bounce_reason')
+      ->isNotNull('m.idempotency_key');
     $expired = 'COALESCE([m].[accepted_at], [m].[created]) < :cutoff';
 
     return $query
@@ -188,7 +201,8 @@ class PrivacyCleanup {
     $personal = $query->orConditionGroup()
       ->isNotNull('e.recipient')
       ->isNotNull('e.user_agent')
-      ->isNotNull('e.payload');
+      ->isNotNull('e.payload')
+      ->isNotNull('e.destination_url');
     // An anonymized message has no email; its later events expire at once.
     $anonymized_message = $query->andConditionGroup()
       ->isNotNull('m.id')
