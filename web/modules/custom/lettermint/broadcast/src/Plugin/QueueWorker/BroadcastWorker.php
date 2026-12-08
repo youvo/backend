@@ -19,13 +19,12 @@ use Drupal\lettermint_broadcast\BroadcastBuilderManager;
 use Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface;
 use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
 use Drupal\lettermint_broadcast\Service\BroadcastQueue;
+use Drupal\lettermint_broadcast\Service\LocalTestMailerInterface;
 use Lettermint\Exceptions\LettermintException;
 use Lettermint\Lettermint;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use Symfony\Component\DependencyInjection\ContainerInterface;
-use Symfony\Component\Mailer\MailerInterface;
-use Symfony\Component\Mime\Email;
 
 /**
  * Sends a batch of queued broadcast messages through Lettermint.
@@ -88,8 +87,8 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     protected LettermintClientFactory $clientFactory,
     protected Connection $database,
     protected EntityTypeManagerInterface $entityTypeManager,
+    protected LocalTestMailerInterface $localTestMailer,
     protected LoggerInterface $logger,
-    protected MailerInterface $mailer,
     protected BroadcastPayloads $payloads,
     protected TimeInterface $time,
   ) {
@@ -109,8 +108,8 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $container->get('lettermint.client_factory'),
       $container->get('database'),
       $container->get('entity_type.manager'),
+      $container->get('lettermint_broadcast.local_test_mailer'),
       $container->get('logger.channel.lettermint'),
-      $container->get(MailerInterface::class),
       $container->get('lettermint_broadcast.payloads'),
       $container->get('datetime.time'),
     );
@@ -589,15 +588,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     $accepted = [];
     foreach ($batch as $index => $entry) {
       $item = $entry['item'];
-      $email = (new Email())
-        ->from($item['from'])
-        ->to(...$item['to'])
-        ->subject($item['subject'])
-        ->html($item['html']);
-      if (isset($item['text'])) {
-        $email->text($item['text']);
-      }
-      $this->mailer->send($email);
+      $this->localTestMailer->send($item['from'], $item['to'], $item['subject'], $item['html'], $item['text'] ?? NULL);
       $accepted[$index] = NULL;
     }
     if ($batch !== []) {
