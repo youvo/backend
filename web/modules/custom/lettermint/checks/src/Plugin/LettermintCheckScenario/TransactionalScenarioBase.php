@@ -6,7 +6,7 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\LettermintClientFactory;
-use Drupal\lettermint_checks\Mailer\CheckMailer;
+use Drupal\lettermint_checks\Service\CheckMailerInterface;
 use Drupal\lettermint_transactional\Service\LettermintTransportInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -27,7 +27,7 @@ abstract class TransactionalScenarioBase extends LettermintCheckScenarioBase {
    *   The plugin ID.
    * @param mixed $plugin_definition
    *   The plugin definition.
-   * @param \Drupal\lettermint_checks\Mailer\CheckMailer $checkMailer
+   * @param \Drupal\lettermint_checks\Service\CheckMailerInterface $checkMailer
    *   The check mailer.
    * @param \Drupal\lettermint\Service\LettermintClientFactory $clientFactory
    *   The client factory, for the settings.
@@ -40,7 +40,7 @@ abstract class TransactionalScenarioBase extends LettermintCheckScenarioBase {
     array $configuration,
     $plugin_id,
     $plugin_definition,
-    protected CheckMailer $checkMailer,
+    protected CheckMailerInterface $checkMailer,
     LettermintClientFactory $clientFactory,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected LettermintTransportInterface $transport,

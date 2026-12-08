@@ -4,6 +4,7 @@ namespace Drupal\lettermint_symfony_mailer;
 
 use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\DependencyInjection\ServiceProviderBase;
+use Drupal\lettermint_symfony_mailer\Service\SymfonyCheckMailer;
 use Drupal\lettermint_symfony_mailer\Service\SymfonyConfirmationMailer;
 use Drupal\lettermint_symfony_mailer\Service\SymfonyMailerTransport;
 
@@ -21,10 +22,11 @@ class LettermintSymfonyMailerServiceProvider extends ServiceProviderBase {
    *
    * The transport service reads symfony_mailer's default transport. When
    * lettermint_campaign is installed, its confirmation mailer sends through
-   * the mailer policy. Core runs alter() in a compiler pass that is
-   * registered before symfony_mailer's MailerPass, so that pass still finds
-   * #[MailerInfo] on the swapped class and sets its base tag; autowiring
-   * fills in the other arguments.
+   * the mailer policy, and when lettermint_checks is installed, its check
+   * mailer sends through symfony_mailer. Core runs alter() in a compiler pass
+   * that is registered before symfony_mailer's MailerPass, so that pass still
+   * finds #[MailerInfo] on the swapped class and sets its base tag;
+   * autowiring fills in the other arguments.
    */
   public function alter(ContainerBuilder $container): void {
 
@@ -35,6 +37,13 @@ class LettermintSymfonyMailerServiceProvider extends ServiceProviderBase {
     if ($container->hasDefinition('lettermint_campaign.confirmation_mailer')) {
       $container->getDefinition('lettermint_campaign.confirmation_mailer')
         ->setClass(SymfonyConfirmationMailer::class)
+        ->setArguments([])
+        ->setAutowired(TRUE);
+    }
+
+    if ($container->hasDefinition('lettermint_checks.check_mailer')) {
+      $container->getDefinition('lettermint_checks.check_mailer')
+        ->setClass(SymfonyCheckMailer::class)
         ->setArguments([])
         ->setAutowired(TRUE);
     }

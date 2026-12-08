@@ -24,9 +24,11 @@ services:
     tags:
       - { name: event_subscriber }
 
-  # Transactional checks: the mail sent to a Lettermint test address. The
-  # mailer pass of symfony_mailer sets the base tag from #[MailerInfo].
+  # Transactional checks: the mail sent to a Lettermint test address,
+  # through Drupal's mail manager.
   lettermint_checks.check_mailer:
-    class: Drupal\lettermint_checks\Mailer\CheckMailer
-    autowire: true
-  Drupal\lettermint_checks\Mailer\CheckMailer: '@lettermint_checks.check_mailer'
+    class: Drupal\lettermint_checks\Service\CheckMailer
+    arguments:
+      - '@language.default'
+      - '@plugin.manager.mail'
+  Drupal\lettermint_checks\Service\CheckMailerInterface: '@lettermint_checks.check_mailer'

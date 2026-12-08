@@ -1,6 +1,6 @@
 <?php
 
-namespace Drupal\Tests\lettermint_checks\ExistingSite;
+namespace Drupal\Tests\lettermint_symfony_mailer\ExistingSite;
 
 use Drupal\Core\Form\FormState;
 use Drupal\Core\Site\Settings;
@@ -9,7 +9,6 @@ use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint_checks\CheckStatus;
 use Drupal\lettermint_checks\Form\CheckRunForm;
-use Drupal\lettermint_checks\Mailer\CheckMailer;
 use Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioInterface;
 use Drupal\mailer_transport\Entity\Transport;
 use Drupal\symfony_mailer\EmailInterface;
@@ -20,9 +19,9 @@ use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
 /**
- * Tests the transactional check scenarios through the site's mailer.
+ * Tests the transactional check scenarios through symfony_mailer.
  */
-#[Group('lettermint_checks')]
+#[Group('lettermint_symfony_mailer')]
 class TransactionalScenariosTest extends ExistingSiteBase {
 
   use CheckRunTestTrait;
@@ -96,7 +95,7 @@ class TransactionalScenariosTest extends ExistingSiteBase {
     $default_route_id = LettermintRoute::loadDefault()?->id();
     $this->assertSame($default_route_id, $message->getRouteId());
     $this->assertSame(LettermintCheckScenarioInterface::OK, $message->getEmail());
-    $subject = $subjects[CheckMailer::TAG] ?? NULL;
+    $subject = $subjects['lettermint_checks.check.delivery'] ?? NULL;
     $this->assertSame('[Check] Lettermint delivery check', $subject);
 
     $address = 'check.plain+' . mb_strtolower($this->randomMachineName()) . '@example.org';
