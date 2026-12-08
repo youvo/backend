@@ -6,13 +6,17 @@ use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Plugin\PluginBase;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\DeliveryStatus;
+use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint_checks\CheckExpectation;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
- * Provides the settings and shared requirements of check scenarios.
+ * Provides the settings and shared parts of check scenarios.
+ *
+ * These are the webhook requirements and the expected outcome of each
+ * Lettermint test address.
  */
 abstract class LettermintCheckScenarioBase extends PluginBase implements LettermintCheckScenarioInterface, ContainerFactoryPluginInterface {
 
@@ -73,37 +77,21 @@ abstract class LettermintCheckScenarioBase extends PluginBase implements Letterm
   }
 
   /**
-   * Lists what's missing for Lettermint's webhooks to report back.
-   *
-   * @return \Drupal\Core\StringTranslation\TranslatableMarkup[]
-   *   The missing settings; empty when both are configured.
-   */
-  protected function webhookRequirements(): array {
-    $missing = [];
-    if (!$this->clientFactory->hasTeamToken()) {
-      $missing[] = new TranslatableMarkup('No runtime team token is configured.');
-    }
-    if ($this->clientFactory->getWebhookId() === NULL) {
-      $missing[] = new TranslatableMarkup('No webhook ID is configured.');
-    }
-    return $missing;
-  }
-
-  /**
    * Gets the expected outcome of a message to a Lettermint test address.
    *
    * An address suppressed by an earlier run gets "message.suppressed"
-   * instead of its bounce or complaint.
+   * instead of its bounce or complaint. A scenario that sends to other
+   * addresses overrides this.
    *
    * @throws \InvalidArgumentException
    *   When the address is not a Lettermint test address.
    */
-  protected function testAddressExpectation(string $address): CheckExpectation {
+  public function expectation(LettermintMessageInterface $message): CheckExpectation {
 
     $suppressed = [LettermintWebhook::MessageSuppressed];
     $hard_bounced = ['delivery_status' => DeliveryStatus::HardBounced->value];
 
-    return match (mb_strtolower($address)) {
+    return match (mb_strtolower((string) $message->getEmail())) {
       static::OK => CheckExpectation::events([
         LettermintWebhook::MessageCreated,
         LettermintWebhook::MessageDelivered,
@@ -128,6 +116,23 @@ abstract class LettermintCheckScenarioBase extends PluginBase implements Letterm
       ], ['spam_complaint_at' => TRUE])->orEvents($suppressed),
       default => throw new \InvalidArgumentException('The address is not a Lettermint test address.'),
     };
+  }
+
+  /**
+   * Lists what's missing for Lettermint's webhooks to report back.
+   *
+   * @return \Drupal\Core\StringTranslation\TranslatableMarkup[]
+   *   The missing settings; empty when both are configured.
+   */
+  protected function webhookRequirements(): array {
+    $missing = [];
+    if (!$this->clientFactory->hasTeamToken()) {
+      $missing[] = new TranslatableMarkup('No runtime team token is configured.');
+    }
+    if ($this->clientFactory->getWebhookId() === NULL) {
+      $missing[] = new TranslatableMarkup('No webhook ID is configured.');
+    }
+    return $missing;
   }
 
 }

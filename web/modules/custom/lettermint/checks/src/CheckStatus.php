@@ -10,7 +10,7 @@ enum CheckStatus: string {
   /* All expectations are met. */
   case Passed = 'passed';
 
-  /* The run timed out, or has no expectations. */
+  /* The run timed out, or sent no message. */
   case Failed = 'failed';
 
   /* The run waits for events. */

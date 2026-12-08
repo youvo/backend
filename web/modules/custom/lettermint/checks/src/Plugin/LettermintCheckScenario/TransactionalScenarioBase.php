@@ -4,10 +4,8 @@ namespace Drupal\lettermint_checks\Plugin\LettermintCheckScenario;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
-use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\LettermintClientFactory;
-use Drupal\lettermint_checks\CheckExpectation;
 use Drupal\lettermint_checks\Mailer\CheckMailer;
 use Drupal\lettermint_transactional\Service\TransactionalMessages;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -138,13 +136,6 @@ abstract class TransactionalScenarioBase extends LettermintCheckScenarioBase {
       ->condition('email', $recipients, 'IN')
       ->execute();
     return array_values(array_map(static fn ($id) => (int) $id, $ids));
-  }
-
-  /**
-   * Gets the expected outcome of the message's test address.
-   */
-  public function expectation(LettermintMessageInterface $message): CheckExpectation {
-    return $this->testAddressExpectation((string) $message->getEmail());
   }
 
   /**

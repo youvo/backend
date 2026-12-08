@@ -29,7 +29,7 @@ class CheckResultTest extends UnitTestCase {
       [$one_missing, FALSE, TRUE, CheckStatus::Failed],
       [$one_missing, TRUE, TRUE, CheckStatus::Manual],
       [[], FALSE, FALSE, CheckStatus::Failed],
-      [[], TRUE, FALSE, CheckStatus::Manual],
+      [[], TRUE, FALSE, CheckStatus::Failed],
     ];
     foreach ($cases as [$messages, $manual, $timed_out, $status]) {
       $result = CheckResult::fromMessages($messages, $manual, $timed_out);

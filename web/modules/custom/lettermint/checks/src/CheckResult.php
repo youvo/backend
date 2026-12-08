@@ -25,8 +25,9 @@ class CheckResult {
    * Creates the result of the evaluated messages of a run.
    *
    * A run without any message, such as one whose messages weren't created,
-   * fails at once. Once all expectations are met, it passes. Otherwise it
-   * waits until it times out, then fails. A manual run never passes or fails.
+   * fails at once, manual or not. A manual run otherwise never passes or
+   * fails. Once all expectations are met, it passes. Otherwise it waits until
+   * it times out, then fails.
    *
    * @param array<int, array{received: list<array{webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int}>, met: bool}> $messages
    *   The evaluated messages, as in the constructor.
@@ -40,8 +41,8 @@ class CheckResult {
     $met = array_column($messages, 'met');
 
     $status = match (TRUE) {
-      $manual => CheckStatus::Manual,
       !$met => CheckStatus::Failed,
+      $manual => CheckStatus::Manual,
       !in_array(FALSE, $met, TRUE) => CheckStatus::Passed,
       $timed_out => CheckStatus::Failed,
       default => CheckStatus::Waiting,
