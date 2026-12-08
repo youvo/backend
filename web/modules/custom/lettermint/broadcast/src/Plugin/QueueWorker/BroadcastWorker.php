@@ -588,7 +588,8 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     $accepted = [];
     foreach ($batch as $index => $entry) {
       $item = $entry['item'];
-      $this->localTestMailer->send($item['from'], $item['to'], $item['subject'], $item['html'], $item['text'] ?? NULL);
+      $this->localTestMailer
+        ->send($item['from'], $item['to'], $item['subject'], $item['html'], $item['text'] ?? NULL);
       $accepted[$index] = NULL;
     }
     if ($batch !== []) {

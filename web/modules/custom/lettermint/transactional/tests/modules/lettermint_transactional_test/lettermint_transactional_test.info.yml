@@ -1,5 +1,5 @@
 name: Lettermint Transactional Test
 type: module
-description: Sends a test mail and records the headers core's SMTP mail plugin gets.
+description: Sends a test mail, records what core's SMTP mail plugin gets and can fail the bookkeeping.
 package: Testing
 core_version_requirement: ^11

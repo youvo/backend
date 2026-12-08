@@ -85,8 +85,10 @@ abstract class TransactionalScenarioBase extends LettermintCheckScenarioBase {
    */
   public function requirements(): array {
     $missing = $this->webhookRequirements();
-    if (!$this->transport->defaultIsLettermint()) {
-      $missing[] = new TranslatableMarkup('The default mail transport is not a Lettermint one.');
+    $check_mail_through_lettermint = $this->transport
+      ->sendsThroughLettermint('lettermint_checks', CheckMailerInterface::KEY);
+    if (!$check_mail_through_lettermint) {
+      $missing[] = new TranslatableMarkup('The check mail does not go through a Lettermint transport.');
     }
     if (LettermintRoute::loadDefault() === NULL) {
       $missing[] = new TranslatableMarkup('No default transactional route exists.');

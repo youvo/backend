@@ -15,4 +15,5 @@ services:
     class: Drupal\lettermint_transactional\Service\CoreMailTransport
     arguments:
       - '@config.factory'
+      - '@plugin.manager.mail'
   Drupal\lettermint_transactional\Service\LettermintTransportInterface: '@lettermint_transactional.transport'

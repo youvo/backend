@@ -8,10 +8,10 @@ use Drupal\Core\Mail\MailManagerInterface;
 /**
  * Sends a local test message through Drupal's mail manager.
  *
- * LocalTestMailHooks::mail() sets the sender, subject and body. Nothing
- * tracks the mail as a transactional message, unless the site's mail
- * transport points at Lettermint, which it never does when it delivers tests
- * locally.
+ * LocalTestMailHooks::mail() sets the sender, subject and body. The setting
+ * deliver_tests_locally expects a mail transport other than Lettermint, such
+ * as a local mail catcher. Through the Lettermint mail plugin and a Lettermint
+ * host, the mail would also be tracked as a transactional message.
  */
 class LocalTestMailer implements LocalTestMailerInterface {
 
@@ -31,7 +31,8 @@ class LocalTestMailer implements LocalTestMailerInterface {
       'text' => $text,
     ];
     $langcode = $this->languageDefault->get()->getId();
-    $result = $this->mailManager->mail('lettermint_broadcast', 'local_test', implode(', ', $to), $langcode, $params);
+    $result = $this->mailManager
+      ->mail('lettermint_broadcast', 'local_test', implode(', ', $to), $langcode, $params);
     if (!$result['result']) {
       throw new \RuntimeException('The local test message could not be sent.');
     }

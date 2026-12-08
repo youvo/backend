@@ -38,8 +38,11 @@ function hook_lettermint_broadcast_builder_info_alter(array &$definitions): void
  * delivered through the site's own mail system instead of Lettermint. By
  * default they go through Drupal's mail manager: hook_mail_alter() for the
  * module "lettermint_broadcast" and the key "local_test" can change them. The
- * body is the plain text of the message, or its HTML converted by the mail
- * plugin. A site that sends through another mailer replaces the
- * lettermint_broadcast.local_test_mailer service with a
+ * body is the plain text of the message, or else its HTML as a markup object,
+ * which core's mail plugins convert to plain text. The setting expects a mail
+ * transport other than Lettermint, such as a local mail catcher: through the
+ * Lettermint mail plugin and a Lettermint host, the test would also be
+ * tracked as a transactional message. A site that sends through another
+ * mailer replaces the lettermint_broadcast.local_test_mailer service with a
  * LocalTestMailerInterface implementation.
  */

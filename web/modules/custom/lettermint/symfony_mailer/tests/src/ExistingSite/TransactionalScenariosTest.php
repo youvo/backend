@@ -175,7 +175,7 @@ class TransactionalScenariosTest extends ExistingSiteBase {
 
     $this->overrideDefaultTransport('sendmail');
     $requirements = array_map('strval', $scenario->requirements());
-    $this->assertContains('The default mail transport is not a Lettermint one.', $requirements);
+    $this->assertContains('The check mail does not go through a Lettermint transport.', $requirements);
   }
 
   /**

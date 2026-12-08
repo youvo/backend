@@ -34,7 +34,9 @@ use Drupal\lettermint_transactional\TransactionalMail;
  *   and "key" (the hook_mail() module and key; the key is empty when the mail
  *   has none), "to", "cc" and "bcc" (lists of addresses), "account" (the
  *   recipient's account, or NULL), "params" and "langcode". mailId() gives
- *   "module.key", the value of the message's "mail" tag.
+ *   "module.key", or "module" without a key. The message's "mail" tag holds
+ *   it with every character other than letters, digits, "_" and "-" replaced
+ *   by "-", cut to 64 characters: "module-key".
  */
 function hook_lettermint_transactional_message_alter(LettermintMessageInterface $message, TransactionalMail $mail): void {
   if ($mail->module === 'user') {

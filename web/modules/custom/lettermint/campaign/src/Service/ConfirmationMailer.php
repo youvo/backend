@@ -21,15 +21,21 @@ class ConfirmationMailer implements ConfirmationMailerInterface {
   /**
    * Sends the confirmation mail, or its reminder, to the user's address.
    *
-   * The mail goes out in the user's preferred langcode.
+   * The mail goes out in the user's preferred langcode. The account goes
+   * with the params, so the Lettermint mail plugin links its message to the
+   * user.
    */
   public function sendConfirmation(AccountInterface $account, TopicInterface $topic, string $confirm_url, bool $reminder): bool {
     $params = [
+      'account' => $account,
       'topic' => (string) $topic->label(),
       'confirm_url' => $confirm_url,
     ];
     $key = $reminder ? 'reminder' : 'confirmation';
-    $result = $this->mailManager->mail('lettermint_campaign', $key, (string) $account->getEmail(), $account->getPreferredLangcode(), $params);
+    $to = (string) $account->getEmail();
+    $langcode = $account->getPreferredLangcode();
+    $result = $this->mailManager
+      ->mail('lettermint_campaign', $key, $to, $langcode, $params);
     return (bool) $result['result'];
   }
 

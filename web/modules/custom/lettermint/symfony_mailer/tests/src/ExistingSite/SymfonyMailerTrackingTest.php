@@ -137,9 +137,13 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
    * The local test mailer is covered by its own test.
    */
   public function testServicesAreSwapped(): void {
-    $this->assertInstanceOf(SymfonyMailerTransport::class, $this->container->get('lettermint_transactional.transport'));
-    $this->assertInstanceOf(SymfonyConfirmationMailer::class, $this->container->get('lettermint_campaign.confirmation_mailer'));
-    $this->assertInstanceOf(SymfonyCheckMailer::class, $this->container->get('lettermint_checks.check_mailer'));
+    $transport = $this->container->get('lettermint_transactional.transport');
+    $this->assertInstanceOf(SymfonyMailerTransport::class, $transport);
+    $confirmation_mailer = $this->container
+      ->get('lettermint_campaign.confirmation_mailer');
+    $this->assertInstanceOf(SymfonyConfirmationMailer::class, $confirmation_mailer);
+    $check_mailer = $this->container->get('lettermint_checks.check_mailer');
+    $this->assertInstanceOf(SymfonyCheckMailer::class, $check_mailer);
   }
 
   /**

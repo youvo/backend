@@ -13,9 +13,14 @@ interface LettermintTransportInterface {
   const string LETTERMINT_DOMAIN = 'lettermint.co';
 
   /**
-   * Checks whether the default transport of the site is a Lettermint one.
+   * Checks whether the mails of a module and key go through Lettermint.
+   *
+   * @param string $module
+   *   The module that sends the mails.
+   * @param string $key
+   *   The key of the mails within the module.
    */
-  public function defaultIsLettermint(): bool;
+  public function sendsThroughLettermint(string $module, string $key): bool;
 
   /**
    * Checks whether a transport DSN has its host on Lettermint's domain.

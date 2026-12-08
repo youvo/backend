@@ -9,7 +9,7 @@ dependencies:
     module:
       - lettermint_symfony_mailer
 _core:
-  default_config_hash: 0QUozba87Xtq9MBBTBGfgZfv3u8ct_6Eps3e6hyrMps
+  default_config_hash: siUHYEivusdNxWpMkl1Tqq4SGbt5oWMv5Fc64FCEzBg
 id: lettermint_campaign.subscription
 configuration:
   email_subject:

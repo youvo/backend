@@ -23,7 +23,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * Lettermint bookkeeping must never stop or fail a mail, so every failure is
  * logged and the mail goes on without it.
  */
-class SymfonyMailerHooks {
+class TrackingHooks {
 
   /**
    * The header that holds the transport DSN or ID of the email.
@@ -156,12 +156,13 @@ class SymfonyMailerHooks {
    * and those include the recipient address.
    */
   protected function logFailure(EmailInterface $email, \Throwable $e): void {
-    $this->logger->error('Lettermint bookkeeping failed for the mail @tag: @class in @file:@line.', [
-      '@tag' => $email->getTag(),
-      '@class' => $e::class,
-      '@file' => $e->getFile(),
-      '@line' => $e->getLine(),
-    ]);
+    $this->logger
+      ->error('Lettermint bookkeeping failed for the mail @tag: @class in @file:@line.', [
+        '@tag' => $email->getTag(),
+        '@class' => $e::class,
+        '@file' => $e->getFile(),
+        '@line' => $e->getLine(),
+      ]);
   }
 
 }

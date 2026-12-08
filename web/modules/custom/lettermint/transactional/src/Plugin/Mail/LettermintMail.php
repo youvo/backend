@@ -11,7 +11,7 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint_transactional\Service\CoreMailTransport;
-use Drupal\lettermint_transactional\Service\LettermintTransportInterface;
+use Drupal\lettermint_transactional\Service\LettermintDomainTrait;
 use Drupal\lettermint_transactional\Service\TransactionalMessages;
 use Drupal\lettermint_transactional\TransactionalMail;
 use Psr\Log\LoggerInterface;
@@ -38,6 +38,8 @@ use Symfony\Component\Mime\Address;
 )]
 class LettermintMail implements MailInterface, ContainerFactoryPluginInterface {
 
+  use LettermintDomainTrait;
+
   /**
    * The ID of core's mail plugin that sends through the mailer DSN.
    */
@@ -49,7 +51,6 @@ class LettermintMail implements MailInterface, ContainerFactoryPluginInterface {
     protected LoggerInterface $logger,
     protected TimeInterface $time,
     protected TransactionalMessages $transactionalMessages,
-    protected LettermintTransportInterface $transport,
   ) {}
 
   /**
@@ -74,7 +75,6 @@ class LettermintMail implements MailInterface, ContainerFactoryPluginInterface {
       $container->get('logger.channel.lettermint'),
       $container->get('datetime.time'),
       $container->get('lettermint_transactional.messages'),
-      $container->get('lettermint_transactional.transport'),
     );
   }
 
@@ -141,7 +141,6 @@ class LettermintMail implements MailInterface, ContainerFactoryPluginInterface {
    *   The unsaved message, or NULL when the mail is not tracked.
    */
   protected function createMessage(array $message): ?LettermintMessageInterface {
-
     if (!$this->sendsThroughLettermint()) {
       return NULL;
     }
@@ -150,12 +149,11 @@ class LettermintMail implements MailInterface, ContainerFactoryPluginInterface {
   }
 
   /**
-   * Checks whether the mailer DSN of the site goes through Lettermint.
+   * Checks whether the mailer DSN of the site has a Lettermint host.
    */
   protected function sendsThroughLettermint(): bool {
-    $config_dsn = $this->configFactory->get('system.mail')->get('mailer_dsn');
-    $dsn = $config_dsn['scheme'] . '://' . $config_dsn['host'];
-    return $this->transport->isLettermintDsn($dsn);
+    $host = $this->configFactory->get('system.mail')->get('mailer_dsn.host');
+    return $this->isLettermintHost((string) $host);
   }
 
   /**

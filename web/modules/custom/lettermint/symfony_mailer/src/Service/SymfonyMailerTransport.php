@@ -14,12 +14,12 @@ class SymfonyMailerTransport implements LettermintTransportInterface {
   use LettermintDomainTrait;
 
   /**
-   * Checks whether the default transport of the site is a Lettermint one.
+   * Checks whether the mails of a module and key go through Lettermint.
    *
-   * The default transport is the default Transport entity of
-   * mailer_transport.
+   * Reads the default Transport entity of mailer_transport, which all mails
+   * go through unless a mailer policy sets another transport.
    */
-  public function defaultIsLettermint(): bool {
+  public function sendsThroughLettermint(string $module, string $key): bool {
     return $this->isLettermintDsn(Transport::loadDefault()?->getDsn() ?? '');
   }
 
