@@ -23,10 +23,18 @@ use Drupal\lettermint_transactional\TransactionalMail;
  * LettermintMessageInterface::addTag() throws for a tag outside Lettermint's
  * rules. The mail is still sent, but without its message: it isn't tracked.
  *
+ * The mail is the same on every path, whichever mailer sends it: a
+ * hook_mail() message of Drupal's mail manager, or the mail of a mailer
+ * adapter such as the Lettermint Symfony Mailer submodule.
+ *
  * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
  *   The unsaved message.
  * @param \Drupal\lettermint_transactional\TransactionalMail $mail
- *   The mail, as its mailer describes it.
+ *   The mail, as its mailer describes it. Its public properties are "module"
+ *   and "key" (the hook_mail() module and key; the key is empty when the mail
+ *   has none), "to", "cc" and "bcc" (lists of addresses), "account" (the
+ *   recipient's account, or NULL), "params" and "langcode". mailId() gives
+ *   "module.key", the value of the message's "mail" tag.
  */
 function hook_lettermint_transactional_message_alter(LettermintMessageInterface $message, TransactionalMail $mail): void {
   if ($mail->module === 'user') {

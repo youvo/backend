@@ -17,9 +17,10 @@ use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
  * Alters whether opens and clicks of a message are tracked.
  *
  * Runs at send time, on the finished message with its tags and after the
- * sending module's own message alter hooks, and again when engagement events
- * arrive, so switching tracking off here also drops engagement on messages
- * already sent.
+ * sending module's own message alter hooks (for transactional mail,
+ * hook_lettermint_transactional_message_alter()), and again when engagement
+ * events arrive, so switching tracking off here also drops engagement on
+ * messages already sent.
  *
  * @param array{opens: bool, clicks: bool} $tracking
  *   Whether opens and clicks are tracked.

@@ -37,3 +37,17 @@ function hook_lettermint_check_scenario_info_alter(array &$definitions): void {
 /**
  * @} End of "addtogroup hooks".
  */
+
+/**
+ * Mails of the Lettermint Checks module that a site may alter.
+ *
+ * By default the mail of a transactional check goes through Drupal's mail
+ * manager: hook_mail_alter() for the module "lettermint_checks" and the key
+ * "check.delivery" (CheckMailerInterface::KEY) can change it. The message of
+ * the mail is flagged "test" and tagged with the run through
+ * hook_lettermint_transactional_message_alter(); keep the recipient, because
+ * the check runner accepts only its own test addresses and staff inboxes. A
+ * site that sends through another mailer replaces the
+ * lettermint_checks.check_mailer service with a CheckMailerInterface
+ * implementation.
+ */

@@ -30,3 +30,16 @@ function hook_lettermint_broadcast_builder_info_alter(array &$definitions): void
 /**
  * @} End of "addtogroup hooks".
  */
+
+/**
+ * Mails of the Lettermint Broadcast module that a site may alter.
+ *
+ * With the setting deliver_tests_locally, test sends of broadcasts are
+ * delivered through the site's own mail system instead of Lettermint. By
+ * default they go through Drupal's mail manager: hook_mail_alter() for the
+ * module "lettermint_broadcast" and the key "local_test" can change them. The
+ * body is the plain text of the message, or its HTML converted by the mail
+ * plugin. A site that sends through another mailer replaces the
+ * lettermint_broadcast.local_test_mailer service with a
+ * LocalTestMailerInterface implementation.
+ */

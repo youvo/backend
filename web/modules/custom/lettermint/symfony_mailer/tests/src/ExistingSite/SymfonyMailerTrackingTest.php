@@ -7,6 +7,9 @@ use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint_symfony_mailer\Service\SymfonyCheckMailer;
+use Drupal\lettermint_symfony_mailer\Service\SymfonyConfirmationMailer;
+use Drupal\lettermint_symfony_mailer\Service\SymfonyMailerTransport;
 use Drupal\symfony_mailer\Address;
 use Drupal\symfony_mailer\EmailInterface;
 use Drupal\symfony_mailer\MailerPlusInterface;
@@ -126,6 +129,17 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
       $outgoing->set('default', TRUE)->save();
     }
     parent::tearDown();
+  }
+
+  /**
+   * Tests that the submodule swaps the mail services for symfony versions.
+   *
+   * The local test mailer is covered by its own test.
+   */
+  public function testServicesAreSwapped(): void {
+    $this->assertInstanceOf(SymfonyMailerTransport::class, $this->container->get('lettermint_transactional.transport'));
+    $this->assertInstanceOf(SymfonyConfirmationMailer::class, $this->container->get('lettermint_campaign.confirmation_mailer'));
+    $this->assertInstanceOf(SymfonyCheckMailer::class, $this->container->get('lettermint_checks.check_mailer'));
   }
 
   /**

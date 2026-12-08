@@ -114,3 +114,15 @@ function hook_lettermint_campaign_promotion_info_alter(array &$definitions): voi
 /**
  * @} End of "addtogroup hooks".
  */
+
+/**
+ * Mails of the Lettermint Campaign module that a site may alter.
+ *
+ * By default the confirmation mail of a subscription goes through Drupal's
+ * mail manager, so a site changes its wording and headers in
+ * hook_mail_alter() for the module "lettermint_campaign": key "confirmation"
+ * for the confirmation, key "reminder" for the reminder. The params carry the
+ * "topic" and the "confirm_url". A site that sends through another mailer
+ * replaces the lettermint_campaign.confirmation_mailer service with a
+ * ConfirmationMailerInterface implementation.
+ */
