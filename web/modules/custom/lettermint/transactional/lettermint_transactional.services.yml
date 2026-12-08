@@ -9,3 +9,10 @@ services:
       - '@module_handler'
       - '@lettermint.tracking_policy'
   Drupal\lettermint_transactional\Service\TransactionalMessages: '@lettermint_transactional.messages'
+
+  # Transport: whether the mails of the site go through Lettermint.
+  lettermint_transactional.transport:
+    class: Drupal\lettermint_transactional\Service\CoreMailTransport
+    arguments:
+      - '@config.factory'
+  Drupal\lettermint_transactional\Service\LettermintTransportInterface: '@lettermint_transactional.transport'

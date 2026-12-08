@@ -8,6 +8,7 @@ dependencies:
   - lettermint:lettermint
   - lettermint_broadcast:lettermint_broadcast
   - lettermint_campaign:lettermint_campaign
+  - lettermint:lettermint_symfony_mailer
   - lettermint_transactional:lettermint_transactional
   - logbook:logbook
   - mailer:mailer

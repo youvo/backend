@@ -61,6 +61,7 @@ class LettermintModulesKernelTest extends KernelTestBase {
       'lettermint_broadcast',
       'lettermint_campaign',
       'lettermint_checks',
+      'lettermint_symfony_mailer',
       'lettermint_transactional',
     ]);
     $this->assertSame('outgoing', LettermintRoute::loadDefault()?->id());

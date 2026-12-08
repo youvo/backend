@@ -4,21 +4,19 @@ namespace Drupal\lettermint_transactional\Service;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\TrackingPolicy;
-use Drupal\mailer_transport\Entity\Transport;
-use Drupal\symfony_mailer\EmailInterface;
+use Drupal\lettermint_transactional\TransactionalMail;
 use Psr\Log\LoggerInterface;
 
 /**
  * Tracks the mails of the site as Lettermint messages.
  *
- * Only mails sent through a Lettermint transport are tracked: a mail to
- * another transport, like a local mail catcher, never causes a webhook call.
- * The transport is resolved when the message is built, by hook_mailer_build()
- * at the default weight: a transport set by a mailer policy or by a build
- * callback with a lower weight is seen, one set later is not.
+ * The mailer adapter decides whether a mail goes through Lettermint: a mail
+ * to another transport, like a local mail catcher, never causes a webhook
+ * call, so the adapter creates no message for it.
  *
  * One message stands for one recipient, so only mails with exactly one To
  * address are tracked. Tags and metadata travel as Lettermint's SMTP headers.
@@ -43,18 +41,6 @@ class TransactionalMessages {
   const int TAGS_MAX_BYTES = 900;
 
   /**
-   * The header that holds the transport DSN or ID of the email.
-   *
-   * @see \Drupal\mailer_transport\MultiTransport::send()
-   */
-  const string TRANSPORT_HEADER = 'X-Transport';
-
-  /**
-   * The domain of Lettermint's SMTP hosts.
-   */
-  const string LETTERMINT_DOMAIN = 'lettermint.co';
-
-  /**
    * The built messages whose mails are not sent yet, keyed by UUID.
    *
    * @var array<string, \Drupal\lettermint\Entity\LettermintMessageInterface>
@@ -69,35 +55,32 @@ class TransactionalMessages {
   ) {}
 
   /**
-   * Builds the message for an email, without saving it.
+   * Builds the message for a mail, without saving it.
    *
-   * The message has its UUID, tracking and tags, so the headers can be added
-   * at once. It stays pending until markSent() saves it.
+   * The caller has checked that the mail goes through Lettermint. The message
+   * has its UUID, tracking and tags, so the headers can be added at once. It
+   * stays pending until markSent() saves it.
    *
    * @return \Drupal\lettermint\Entity\LettermintMessageInterface|null
-   *   The unsaved message, or NULL when the email doesn't go through a
-   *   Lettermint transport, there is no default route or the email doesn't
-   *   have exactly one To address and no Cc or Bcc. A bounce of a Cc or Bcc
-   *   address would be attributed to the To address.
+   *   The unsaved message, or NULL when there is no default route or the mail
+   *   doesn't have exactly one To address and no Cc or Bcc. A bounce of a Cc
+   *   or Bcc address would be attributed to the To address.
    */
-  public function create(EmailInterface $email): ?LettermintMessageInterface {
+  public function create(TransactionalMail $mail): ?LettermintMessageInterface {
 
-    if (!$this->sendsThroughLettermint($email)) {
-      return NULL;
-    }
-    $to = $email->getTo();
-    if (count($to) !== 1 || $email->getCc() || $email->getBcc()) {
+    if (count($mail->to) !== 1 || $mail->cc || $mail->bcc) {
       return NULL;
     }
     $route = LettermintRoute::loadDefault();
     if ($route === NULL) {
-      $this->logger->error('The mail @tag is sent untracked: there is no default Lettermint route.', [
-        '@tag' => $email->getTag(),
-      ]);
+      $this->logger
+        ->error('The mail @mail is sent untracked: there is no default Lettermint route.', [
+          '@mail' => $mail->mailId(),
+        ]);
       return NULL;
     }
 
-    $address = reset($to)->getEmail();
+    $address = $mail->to[0];
     /** @var \Drupal\lettermint\Entity\LettermintMessageInterface $message */
     $message = $this->entityTypeManager
       ->getStorage('lettermint_message')
@@ -105,13 +88,13 @@ class TransactionalMessages {
         'message_type' => $route->getRouteType(),
         'route' => $route->id(),
         'email' => $address,
-        'user' => $this->recipientId($email, $address),
+        'user' => $this->recipientId($mail->account, $address),
         'status' => LettermintMessageInterface::STATUS_QUEUED,
       ]);
-    $message->addTag('mail', $this->tagValue($email->getTag()));
+    $message->addTag('mail', $this->tagValue($mail->mailId()));
 
     $this->moduleHandler
-      ->alter('lettermint_transactional_message', $message, $email);
+      ->alter('lettermint_transactional_message', $message, $mail);
     // Tracking is decided on the finished message, tags included.
     $message->setTracking($this->trackingPolicy->decide($message));
     $this->pendingMessages[$message->uuid()] = $message;
@@ -119,10 +102,44 @@ class TransactionalMessages {
   }
 
   /**
-   * Adds the Lettermint headers of the message to the email.
+   * Saves a pending message as accepted or failed.
+   *
+   * This is the first save of the message. A UUID without a pending message
+   * is ignored.
+   *
+   * @param string $uuid
+   *   The UUID of the message, from the metadata header of the mail.
+   * @param bool $sent
+   *   Whether the transport accepted the mail.
+   * @param int $time
+   *   The time of the send.
    */
-  public function addHeaders(EmailInterface $email, LettermintMessageInterface $message): void {
+  public function markSent(string $uuid, bool $sent, int $time): void {
 
+    if (!isset($this->pendingMessages[$uuid])) {
+      return;
+    }
+    $message = $this->pendingMessages[$uuid];
+    unset($this->pendingMessages[$uuid]);
+
+    if ($sent) {
+      $message->markAccepted(NULL, $time);
+    }
+    else {
+      $message->markFailedToSend();
+    }
+    $message->save();
+  }
+
+  /**
+   * Gets the Lettermint headers of the message.
+   *
+   * @return array<string, string>
+   *   The header values, keyed by header name.
+   */
+  public function headers(LettermintMessageInterface $message): array {
+
+    $headers = [];
     $pairs = [];
     foreach ($message->getTags() as $tag) {
       $pair = $tag['name'] . '=' . $tag['value'];
@@ -138,9 +155,9 @@ class TransactionalMessages {
       $pairs[] = $pair;
     }
     if ($pairs) {
-      $email->addTextHeader(static::TAGS_HEADER, implode(', ', $pairs));
+      $headers[static::TAGS_HEADER] = implode(', ', $pairs);
     }
-    $email->addTextHeader(static::METADATA_HEADER, $message->uuid());
+    $headers[static::METADATA_HEADER] = $message->uuid();
 
     $route = $message->getRoute();
     if ($route !== NULL && ($message->tracksOpens() !== $route->tracksOpens() || $message->tracksClicks() !== $route->tracksClicks())) {
@@ -149,77 +166,17 @@ class TransactionalMessages {
         '@uuid' => $message->uuid(),
       ]);
     }
-  }
-
-  /**
-   * Saves the pending message of a sent email as accepted or failed.
-   *
-   * Finds the message by the UUID in the email's header. This is the first
-   * save of the message.
-   */
-  public function markSent(EmailInterface $email, int $time): void {
-
-    $uuid = $email->getHeaders()->getHeaderBody(static::METADATA_HEADER);
-    if ($uuid === NULL || !isset($this->pendingMessages[$uuid])) {
-      return;
-    }
-    $message = $this->pendingMessages[$uuid];
-    unset($this->pendingMessages[$uuid]);
-
-    if ($email->getError() === '') {
-      $message->markAccepted(NULL, $time);
-    }
-    else {
-      $message->markFailedToSend();
-    }
-    $message->save();
-  }
-
-  /**
-   * Checks whether the default transport is a Lettermint one.
-   */
-  public function defaultTransportIsLettermint(): bool {
-    return $this->isLettermintDsn(Transport::loadDefault()?->getDsn() ?? '');
-  }
-
-  /**
-   * Checks whether the email goes through a Lettermint transport.
-   *
-   * Resolves the transport like MultiTransport::send(): the header holds a
-   * DSN when it contains a colon, otherwise the ID of a transport, and no
-   * header means the default transport. A DSN counts as Lettermint when its
-   * host is on Lettermint's domain.
-   *
-   * @see \Drupal\mailer_transport\MultiTransport::send()
-   */
-  protected function sendsThroughLettermint(EmailInterface $email): bool {
-    // EmailInterface::getTransport() fails without the header.
-    $dsn = $email->getHeaders()->getHeaderBody(static::TRANSPORT_HEADER) ?? '';
-    if (!str_contains($dsn, ':')) {
-      $transport = $dsn ? Transport::load($dsn) : Transport::loadDefault();
-      $dsn = $transport?->getDsn() ?? '';
-    }
-    return $this->isLettermintDsn($dsn);
-  }
-
-  /**
-   * Checks whether a transport DSN has its host on Lettermint's domain.
-   */
-  protected function isLettermintDsn(string $dsn): bool {
-    $host = strtolower((string) parse_url($dsn, PHP_URL_HOST));
-    return $host === static::LETTERMINT_DOMAIN
-      || str_ends_with($host, '.' . static::LETTERMINT_DOMAIN);
+    return $headers;
   }
 
   /**
    * Finds the ID of the user the address belongs to.
    *
-   * Prefers the account of the email, and compares addresses ignoring case.
+   * Prefers the account of the mail, and compares addresses ignoring case.
    */
-  protected function recipientId(EmailInterface $email, string $address): ?int {
+  protected function recipientId(?AccountInterface $account, string $address): ?int {
 
-    $account = $email->getAccount();
-    if ($account->isAuthenticated() && strcasecmp((string) $account->getEmail(), $address) === 0) {
+    if ($account?->isAuthenticated() && strcasecmp((string) $account->getEmail(), $address) === 0) {
       return (int) $account->id();
     }
 
@@ -234,10 +191,10 @@ class TransactionalMessages {
   }
 
   /**
-   * Turns the tag of an email into a valid Lettermint tag value.
+   * Turns the ID of a mail into a valid Lettermint tag value.
    */
-  protected function tagValue(string $email_tag): string {
-    return substr(preg_replace('/[^A-Za-z0-9_-]/', '-', $email_tag), 0, 64);
+  protected function tagValue(string $mail_id): string {
+    return substr(preg_replace('/[^A-Za-z0-9_-]/', '-', $mail_id), 0, 64);
   }
 
 }

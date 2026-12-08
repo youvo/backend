@@ -4,8 +4,8 @@ namespace Drupal\youvo_lettermint\Hook;
 
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint_transactional\TransactionalMail;
 use Drupal\mailer\Mailer\YouvoMailerBase;
-use Drupal\symfony_mailer\EmailInterface;
 
 /**
  * Hook implementations that link youvo mails with their Lettermint messages.
@@ -19,8 +19,8 @@ class TransactionalHooks {
    * finds its delivery status by its own UUID.
    */
   #[Hook('lettermint_transactional_message_alter')]
-  public function lettermintTransactionalMessageAlter(LettermintMessageInterface $message, EmailInterface $email): void {
-    $uuid = $email->getParam(YouvoMailerBase::CORRESPONDENCE_PARAM);
+  public function lettermintTransactionalMessageAlter(LettermintMessageInterface $message, TransactionalMail $mail): void {
+    $uuid = $mail->params[YouvoMailerBase::CORRESPONDENCE_PARAM] ?? NULL;
     if (is_string($uuid) && $uuid !== '') {
       $message->set('uuid', $uuid);
     }
