@@ -5,7 +5,10 @@ namespace Drupal\lettermint_checks\Plugin\LettermintCheckScenario;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Plugin\PluginBase;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\lettermint\DeliveryStatus;
+use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint\Service\LettermintClientFactory;
+use Drupal\lettermint_checks\CheckExpectation;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
@@ -84,6 +87,47 @@ abstract class LettermintCheckScenarioBase extends PluginBase implements Letterm
       $missing[] = new TranslatableMarkup('No webhook ID is configured.');
     }
     return $missing;
+  }
+
+  /**
+   * Gets the expected outcome of a message to a Lettermint test address.
+   *
+   * An address suppressed by an earlier run gets "message.suppressed"
+   * instead of its bounce or complaint.
+   *
+   * @throws \InvalidArgumentException
+   *   When the address is not a Lettermint test address.
+   */
+  protected function testAddressExpectation(string $address): CheckExpectation {
+
+    $suppressed = [LettermintWebhook::MessageSuppressed];
+    $hard_bounced = ['delivery_status' => DeliveryStatus::HardBounced->value];
+
+    return match (mb_strtolower($address)) {
+      static::OK => CheckExpectation::events([
+        LettermintWebhook::MessageCreated,
+        LettermintWebhook::MessageDelivered,
+      ], [
+        'delivery_status' => DeliveryStatus::Delivered->value,
+        'message_id' => TRUE,
+      ]),
+      static::HARD_BOUNCE => CheckExpectation::events([
+        LettermintWebhook::MessageHardBounced,
+        LettermintWebhook::SuppressionAdded,
+      ], $hard_bounced)->orEvents($suppressed),
+      static::SOFT_BOUNCE => CheckExpectation::events([
+        LettermintWebhook::MessageSoftBounced,
+      ]),
+      static::DSN => CheckExpectation::events([
+        LettermintWebhook::MessageDelivered,
+        LettermintWebhook::MessageHardBounced,
+      ], $hard_bounced)->orEvents($suppressed),
+      static::SPAM_COMPLAINT => CheckExpectation::events([
+        LettermintWebhook::MessageDelivered,
+        LettermintWebhook::MessageSpamComplaint,
+      ], ['spam_complaint_at' => TRUE])->orEvents($suppressed),
+      default => throw new \InvalidArgumentException('The address is not a Lettermint test address.'),
+    };
   }
 
 }
