@@ -73,7 +73,6 @@ class RequestLog {
    *   The row snapshots before and after.
    */
   public function setProcessing(string $envelope_id, array $trace, array $snapshots): void {
-
     $id = $this->database
       ->select(static::TABLE, 'r')
       ->fields('r', ['id'])
@@ -109,7 +108,6 @@ class RequestLog {
    *   The row with decoded JSON columns, or NULL.
    */
   public function load(int $id): ?array {
-
     $row = $this->database
       ->select(static::TABLE, 'r')
       ->fields('r')
@@ -126,7 +124,6 @@ class RequestLog {
    *   The rows with decoded JSON columns, keyed by ID.
    */
   public function list(int $limit, int $offset): array {
-
     $result = $this->database
       ->select(static::TABLE, 'r')
       ->fields('r')

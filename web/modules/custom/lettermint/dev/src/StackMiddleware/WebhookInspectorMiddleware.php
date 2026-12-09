@@ -132,7 +132,6 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
    *   The result with a valid flag and a reason, or NULL without a secret.
    */
   protected function verify(Request $request, string $body): ?array {
-
     $secret = $this->clientFactory->getWebhookSecret();
     if ($secret === NULL) {
       return NULL;
@@ -154,7 +153,6 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
    *   The header values by name.
    */
   protected function getHeaders(Request $request): array {
-
     $headers = [];
     foreach ($request->headers->keys() as $name) {
       if (str_starts_with($name, 'x-lettermint-') || $name === 'content-type') {
@@ -168,7 +166,6 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
    * Finds the ID of the stored event of an envelope.
    */
   protected function findStoredEventId(mixed $envelope_id): ?int {
-
     if (!is_string($envelope_id)) {
       return NULL;
     }

@@ -2,9 +2,9 @@
 
 namespace Drupal\Tests\lettermint_dev\ExistingSite;
 
-use Drupal\Core\Site\Settings;
 use Drupal\lettermint_dev\Service\RequestLog;
 use Drupal\Tests\lettermint\Traits\LettermintWebhookTrait;
+use Drupal\Tests\lettermint_dev\Traits\DevGateTrait;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
@@ -14,6 +14,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 #[Group('lettermint_dev')]
 class WebhookInspectorTest extends ExistingSiteBase {
 
+  use DevGateTrait;
   use LettermintWebhookTrait;
 
   /**
@@ -41,7 +42,6 @@ class WebhookInspectorTest extends ExistingSiteBase {
    * Removes the stored events and the log rows of the posted envelopes.
    */
   protected function tearDown(): void {
-
     foreach ($this->envelopeIds as $envelope_id) {
       $this->cleanupEvent($envelope_id);
       \Drupal::database()
@@ -56,7 +56,6 @@ class WebhookInspectorTest extends ExistingSiteBase {
    * Tests that nothing is logged with the gate off.
    */
   public function testGateOffLogsNothing(): void {
-
     $this->setGate(FALSE);
     $envelope = $this->trackedEnvelope('message.delivered');
     $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
@@ -137,16 +136,6 @@ class WebhookInspectorTest extends ExistingSiteBase {
   }
 
   /**
-   * Turns the dev gate on or off, keeping the other settings.
-   */
-  protected function setGate(bool $gate): void {
-    $this->originalSettings ??= Settings::getAll();
-    $settings = Settings::getAll();
-    $settings['lettermint_dev'] = $gate;
-    new Settings($settings);
-  }
-
-  /**
    * Builds an envelope with an awkward ID and a body with escaped characters.
    *
    * @return array<string, mixed>
@@ -167,7 +156,6 @@ class WebhookInspectorTest extends ExistingSiteBase {
    *   The rows.
    */
   protected function loggedRows(string $envelope_id): array {
-
     $request_log = \Drupal::service('lettermint_dev.request_log');
     $ids = \Drupal::database()
       ->select(RequestLog::TABLE, 'r')

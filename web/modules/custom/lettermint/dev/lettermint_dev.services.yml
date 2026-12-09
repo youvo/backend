@@ -18,3 +18,21 @@ services:
       - '@lettermint.webhook_config'
     tags:
       - { name: http_middleware, priority: 90 }
+
+  # Processing trace: the dispatcher the event processor gets, and the
+  # snapshots of the rows an event can change.
+  lettermint_dev.recording_dispatcher:
+    class: Drupal\lettermint_dev\Service\RecordingEventDispatcher
+    arguments:
+      - '@event_dispatcher'
+      - '@lettermint_dev.request_log'
+      - '@lettermint_dev.row_snapshots'
+      - '@datetime.time'
+  Drupal\lettermint_dev\Service\RecordingEventDispatcher: '@lettermint_dev.recording_dispatcher'
+
+  lettermint_dev.row_snapshots:
+    class: Drupal\lettermint_dev\Service\RowSnapshots
+    arguments:
+      - '@entity_type.manager'
+      - '@lettermint.suppression_mirror'
+  Drupal\lettermint_dev\Service\RowSnapshots: '@lettermint_dev.row_snapshots'
