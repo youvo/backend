@@ -73,15 +73,8 @@ class RequestLog {
    *   The row snapshots before and after.
    */
   public function setProcessing(string $envelope_id, array $trace, array $snapshots): void {
-    $id = $this->database
-      ->select(static::TABLE, 'r')
-      ->fields('r', ['id'])
-      ->condition('envelope_id', $envelope_id)
-      ->orderBy('id', 'DESC')
-      ->range(0, 1)
-      ->execute()
-      ->fetchField();
-    if ($id === FALSE) {
+    $id = $this->newestId($envelope_id);
+    if ($id === NULL) {
       return;
     }
     $this->database
@@ -115,6 +108,21 @@ class RequestLog {
       ->execute()
       ->fetchAssoc();
     return $row ? $this->decode($row) : NULL;
+  }
+
+  /**
+   * Finds the ID of the newest row of an envelope.
+   */
+  public function newestId(string $envelope_id): ?int {
+    $id = $this->database
+      ->select(static::TABLE, 'r')
+      ->fields('r', ['id'])
+      ->condition('envelope_id', $envelope_id)
+      ->orderBy('id', 'DESC')
+      ->range(0, 1)
+      ->execute()
+      ->fetchField();
+    return $id === FALSE ? NULL : (int) $id;
   }
 
   /**

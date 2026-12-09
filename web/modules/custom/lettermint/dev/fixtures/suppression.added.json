@@ -1,0 +1,17 @@
+{
+    "id": "evt-fixture",
+    "event": "suppression.added",
+    "timestamp": "2026-12-01T10:15:00Z",
+    "context": {
+        "route_id": "route-fixture"
+    },
+    "data": {
+        "id": "sup-fixture",
+        "type": "email",
+        "email": "test@example.com",
+        "scope": "team",
+        "applies_to": "all",
+        "reason": "hard_bounce",
+        "created_at": "2026-12-01T10:15:00Z"
+    }
+}

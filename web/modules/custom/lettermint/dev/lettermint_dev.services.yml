@@ -19,6 +19,26 @@ services:
     tags:
       - { name: http_middleware, priority: 90 }
 
+  # Sending: the fixtures and the signed deliveries posted to this site.
+  lettermint_dev.fixtures:
+    class: Drupal\lettermint_dev\Service\Fixtures
+    arguments:
+      - '@extension.list.module'
+      - '@datetime.time'
+  Drupal\lettermint_dev\Service\Fixtures: '@lettermint_dev.fixtures'
+
+  lettermint_dev.webhook_sender:
+    class: Drupal\lettermint_dev\Service\WebhookSender
+    arguments:
+      - '@lettermint.client_factory'
+      - '@entity_type.manager'
+      - '@lettermint.event_processor'
+      - '@http_kernel'
+      - '@lettermint_dev.request_log'
+      - '@request_stack'
+      - '@datetime.time'
+  Drupal\lettermint_dev\Service\WebhookSender: '@lettermint_dev.webhook_sender'
+
   # Processing trace: the dispatcher the event processor gets, and the
   # snapshots of the rows an event can change.
   lettermint_dev.recording_dispatcher:

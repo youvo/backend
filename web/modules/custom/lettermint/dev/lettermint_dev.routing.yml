@@ -54,3 +54,12 @@ lettermint_dev.webhooks.diff:
     _permission: 'use lettermint dev tools'
     _custom_access: '\Drupal\lettermint_dev\Controller\WebhooksController::access'
     request_id: '\d+'
+
+lettermint_dev.webhooks.compose:
+  path: '/admin/config/development/lettermint/webhooks/compose'
+  defaults:
+    _form: '\Drupal\lettermint_dev\Form\ComposeForm'
+    _title: 'Compose event'
+  requirements:
+    _permission: 'use lettermint dev tools'
+    _custom_access: '\Drupal\lettermint_dev\Controller\WebhooksController::access'

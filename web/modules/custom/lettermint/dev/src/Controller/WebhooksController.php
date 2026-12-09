@@ -14,6 +14,7 @@ use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint_dev\Form\ClearRequestsForm;
+use Drupal\lettermint_dev\Form\ReplayForm;
 use Drupal\lettermint_dev\Service\RequestLog;
 use Drupal\lettermint_dev\Service\RowSnapshots;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -119,6 +120,14 @@ class WebhooksController implements ContainerInjectionInterface {
     $signature_text = $this->signatureText($verdict['signature'] ?? NULL);
     $accepted_text = $accepted === NULL ? '—' : $this->yesNo($accepted);
 
+    $build['replay'] = $this->formBuilder
+      ->getForm(ReplayForm::class, $request_id);
+    $build['edit'] = Link::createFromRoute(
+      $this->t('Edit and replay'),
+      'lettermint_dev.webhooks.compose',
+      [],
+      ['query' => ['request' => $request_id]],
+    )->toRenderable();
     $build['verdict'] = [
       '#type' => 'table',
       '#caption' => $this->t('Verdict'),
@@ -243,6 +252,16 @@ class WebhooksController implements ContainerInjectionInterface {
     return $build ?: ['#markup' => $this->t('No changes.')];
   }
 
+  /**
+   * Pretty-prints a value as JSON.
+   *
+   * Exception to the Json::encode() rule: this is display only, and
+   * Json::encode() has no pretty-print flag.
+   */
+  public static function prettyJson(mixed $value): string {
+    return (string) json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+  }
+
   /* Load and format. */
 
   /**
@@ -254,16 +273,6 @@ class WebhooksController implements ContainerInjectionInterface {
   protected function loadRequest(int $request_id): array {
     return $this->requestLog->load($request_id)
       ?? throw new NotFoundHttpException();
-  }
-
-  /**
-   * Pretty-prints a value as JSON.
-   *
-   * Exception to the Json::encode() rule: this is display only, and
-   * Json::encode() has no pretty-print flag.
-   */
-  protected static function prettyJson(mixed $value): string {
-    return (string) json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
   }
 
   /**
