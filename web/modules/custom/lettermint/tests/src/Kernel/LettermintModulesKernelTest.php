@@ -2,11 +2,13 @@
 
 namespace Drupal\Tests\lettermint\Kernel;
 
+use Drupal\Component\Serialization\Json;
 use Drupal\Core\Test\AssertMailTrait;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint\EventSubscriber\MessageAccumulatorSubscriber;
 use Drupal\lettermint_broadcast\Service\BroadcastQueue;
 use Drupal\lettermint_broadcast\Service\LocalTestMailer;
 use Drupal\lettermint_campaign\Entity\Topic;
@@ -231,6 +233,45 @@ class LettermintModulesKernelTest extends KernelTestBase {
     ]);
     $found = $mirror->forEmail('kernel@example.org');
     $this->assertSame([(int) $suppression->id()], array_keys($found));
+
+    // With the development module on, processing an event records the trace
+    // and updates the message as without the module.
+    $module_installer->install(['lettermint_dev']);
+    $this->setSetting('lettermint_dev', TRUE);
+    $tracked_message = LettermintMessage::create([
+      'message_type' => 'transactional',
+      'route' => 'outgoing',
+    ]);
+    $tracked_message->save();
+    $dev_envelope = [
+      'id' => 'evt-kernel-dev',
+      'event' => 'message.delivered',
+      'timestamp' => '2026-12-01T10:00:00Z',
+      'data' => [
+        'message_id' => 'lm-kernel-dev',
+        'metadata' => ['message' => $tracked_message->uuid()],
+      ],
+    ];
+    $stored_event = $this->container
+      ->get('lettermint.event_store')
+      ->storeOnce($dev_envelope);
+    $request_log = $this->container->get('lettermint_dev.request_log');
+    $row_id = $request_log->add([
+      'source' => 'compose',
+      'envelope_id' => 'evt-kernel-dev',
+      'event_type' => 'message.delivered',
+      'status' => 200,
+      'duration_ms' => 1,
+      'headers' => [],
+      'body' => Json::encode($dev_envelope),
+      'verdict' => [],
+    ]);
+    $this->container->get('lettermint.event_processor')->process($stored_event);
+    $listeners = array_column($request_log->load($row_id)['trace']['listeners'], 'name');
+    $this->assertContains(MessageAccumulatorSubscriber::class . '::onDelivered', $listeners);
+    $tracked_message = LettermintMessage::load($tracked_message->id());
+    $delivery_status = $tracked_message->get('delivery_status')->value;
+    $this->assertSame('delivered', $delivery_status);
 
     // On a site with its own default route, the install keeps that one.
     $this->installSchema('user', ['users_data']);
