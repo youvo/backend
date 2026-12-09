@@ -1,0 +1,20 @@
+services:
+
+  # Webhook inspector: the log of the deliveries and the middleware that
+  # writes it.
+  lettermint_dev.request_log:
+    class: Drupal\lettermint_dev\Service\RequestLog
+    arguments:
+      - '@database'
+      - '@datetime.time'
+  Drupal\lettermint_dev\Service\RequestLog: '@lettermint_dev.request_log'
+
+  lettermint_dev.webhook_inspector:
+    class: Drupal\lettermint_dev\StackMiddleware\WebhookInspectorMiddleware
+    arguments:
+      - '@lettermint.client_factory'
+      - '@entity_type.manager'
+      - '@lettermint_dev.request_log'
+      - '@lettermint.webhook_config'
+    tags:
+      - { name: http_middleware, priority: 90 }

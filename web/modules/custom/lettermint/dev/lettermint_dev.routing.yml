@@ -1,0 +1,7 @@
+lettermint_dev.overview:
+  path: '/admin/config/development/lettermint'
+  defaults:
+    _controller: '\Drupal\system\Controller\SystemController::systemAdminMenuBlockPage'
+    _title: 'Lettermint'
+  requirements:
+    _permission: 'use lettermint dev tools'

@@ -1,0 +1,4 @@
+use lettermint dev tools:
+  title: 'Use Lettermint dev tools'
+  description: 'See the logged webhook deliveries, with their bodies, and send test events.'
+  restrict access: true
