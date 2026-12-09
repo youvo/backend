@@ -261,6 +261,7 @@ class LettermintModulesKernelTest extends KernelTestBase {
       'envelope_id' => 'evt-kernel-dev',
       'event_type' => 'message.delivered',
       'status' => 200,
+      'stored' => 1,
       'duration_ms' => 1,
       'headers' => [],
       'body' => Json::encode($dev_envelope),

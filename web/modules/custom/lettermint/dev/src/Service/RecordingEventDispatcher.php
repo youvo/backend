@@ -69,6 +69,7 @@ class RecordingEventDispatcher implements EventDispatcherInterface {
     $event_name ??= $event::class;
     $before = $this->capture($event, FALSE);
     $listeners = [];
+    $failed = FALSE;
     try {
       // The calling convention of Symfony's EventDispatcher::callListeners().
       foreach ($this->eventDispatcher->getListeners($event_name) as $listener) {
@@ -81,13 +82,14 @@ class RecordingEventDispatcher implements EventDispatcherInterface {
         }
         catch (\Throwable $exception) {
           $listeners[] = $this->listenerTrace($listener, $started, $exception);
+          $failed = TRUE;
           throw $exception;
         }
         $listeners[] = $this->listenerTrace($listener, $started, NULL);
       }
     }
     finally {
-      $this->record($event, $listeners, $before);
+      $this->record($event, $listeners, $before, $failed);
     }
     return $event;
   }
@@ -150,14 +152,17 @@ class RecordingEventDispatcher implements EventDispatcherInterface {
    *   The traces of the called listeners.
    * @param array<string, array<string, mixed>> $before
    *   The snapshot before the dispatch.
+   * @param bool $failed
+   *   Whether a listener threw.
    */
-  protected function record(LettermintWebhookEventBase $event, array $listeners, array $before): void {
+  protected function record(LettermintWebhookEventBase $event, array $listeners, array $before, bool $failed): void {
     try {
       $trace = [
         'event_class' => $event::class,
         'message_id' => $event->getMessageEntityId(),
         'link_id' => $event instanceof MessageClickedEvent ? $event->getLinkId() : NULL,
         'listeners' => $listeners,
+        'failed' => $failed,
         'processed_at' => $this->time->getCurrentTime(),
       ];
       $snapshots = ['before' => $before, 'after' => $this->capture($event, TRUE)];

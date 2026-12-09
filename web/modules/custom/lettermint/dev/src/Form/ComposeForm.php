@@ -155,7 +155,19 @@ class ComposeForm extends FormBase {
         ->addError($this->t('The webhook secret is not configured.'));
       return;
     }
-    $this->messenger()->addStatus($this->t('The event was sent.'));
+    $row = $this->requestLog->load($row_id);
+    $trace = $row['trace'] ?? NULL;
+    if ($row['verdict']['duplicate'] ?? FALSE) {
+      $duplicate = $this->t('The event was sent as a duplicate, so it was not processed again.');
+      $this->messenger()->addStatus($duplicate);
+    }
+    elseif (!empty($trace['failed'])) {
+      $warning = $this->t('The event was sent, but processing failed. See the Processing tab.');
+      $this->messenger()->addWarning($warning);
+    }
+    else {
+      $this->messenger()->addStatus($this->t('The event was sent.'));
+    }
     $form_state->setRedirect('lettermint_dev.webhooks.request', ['request_id' => $row_id]);
   }
 

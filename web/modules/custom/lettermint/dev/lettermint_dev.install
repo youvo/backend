@@ -38,6 +38,12 @@ function lettermint_dev_schema(): array {
         'type' => 'int',
         'not null' => TRUE,
       ],
+      'stored' => [
+        'description' => '1 when this delivery stored its event.',
+        'type' => 'int',
+        'not null' => TRUE,
+        'default' => 0,
+      ],
       'duration_ms' => [
         'type' => 'int',
         'not null' => TRUE,

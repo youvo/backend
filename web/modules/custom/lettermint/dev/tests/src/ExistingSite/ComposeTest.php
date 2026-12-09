@@ -7,7 +7,9 @@ use Drupal\Core\Form\FormState;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Event\MessageDeliveredEvent;
 use Drupal\lettermint_dev\Form\ComposeForm;
+use Drupal\lettermint_dev\Form\ReplayForm;
 use Drupal\lettermint_dev\Service\RequestLog;
 use Drupal\lettermint_dev\Service\WebhookSender;
 use Drupal\Tests\lettermint\Traits\LettermintWebhookTrait;
@@ -205,24 +207,11 @@ class ComposeTest extends ExistingSiteBase {
       'process' => TRUE,
     ]);
 
-    $newest_before = (int) \Drupal::database()
-      ->query('SELECT MAX(id) FROM {' . RequestLog::TABLE . '}')
-      ->fetchField();
+    $newest_before = $this->newestRowId();
     \Drupal::formBuilder()->submitForm(ComposeForm::class, $form_state);
     $this->assertFalse($form_state->hasAnyErrors());
 
-    $row = \Drupal::database()
-      ->select(RequestLog::TABLE, 'r')
-      ->fields('r', ['id', 'envelope_id'])
-      ->condition('id', $newest_before, '>')
-      ->condition('source', 'compose')
-      ->condition('event_type', 'message.delivered')
-      ->orderBy('id', 'DESC')
-      ->range(0, 1)
-      ->execute()
-      ->fetchAssoc();
-    $this->assertIsArray($row);
-    $this->envelopeIds[] = $row['envelope_id'];
+    $row = $this->trackNewestRow($newest_before, 'compose', 'message.delivered');
     $this->assertStringStartsWith('evt-dev-', $row['envelope_id']);
     $reloaded = $this->reload($message);
     $this->assertSame('delivered', $reloaded->getDeliveryStatus());
@@ -231,6 +220,122 @@ class ComposeTest extends ExistingSiteBase {
     $form_state = (new FormState())->setValues(['paste' => '', 'editor' => '{"id":1}', 'message_id' => '']);
     \Drupal::formBuilder()->submitForm(ComposeForm::class, $form_state);
     $this->assertTrue($form_state->hasAnyErrors());
+  }
+
+  /**
+   * Tests that a failing listener neither escapes nor marks the event done.
+   */
+  public function testFailingListenerDoesNotEscape(): void {
+
+    $thrower = static function (): never {
+      throw new \LogicException('Listener failed');
+    };
+    $dispatcher = \Drupal::service('event_dispatcher');
+    $dispatcher->addListener(MessageDeliveredEvent::class, $thrower, 1000);
+    $fixtures = \Drupal::service('lettermint_dev.fixtures');
+    $form_state = (new FormState())->setValues([
+      'paste' => '',
+      'editor' => Json::encode($fixtures->load('message.delivered')),
+      'message_id' => '',
+      'new_id' => TRUE,
+      'process' => TRUE,
+    ]);
+    $newest_before = $this->newestRowId();
+    try {
+      \Drupal::formBuilder()->submitForm(ComposeForm::class, $form_state);
+    }
+    finally {
+      $dispatcher->removeListener(MessageDeliveredEvent::class, $thrower);
+    }
+    $this->assertFalse($form_state->hasAnyErrors());
+
+    $row = $this->trackNewestRow($newest_before, 'compose', 'message.delivered');
+    $trace = $this->requestLog()->load((int) $row['id'])['trace'];
+    $this->assertTrue($trace['failed']);
+    $this->assertSame(\LogicException::class, $trace['listeners'][0]['exception']['class']);
+    $stored_events = $this->loadStoredEvents($row['envelope_id']);
+    $this->assertCount(1, $stored_events);
+    $stored_event = reset($stored_events);
+    $this->assertInstanceOf(LettermintEventInterface::class, $stored_event);
+    $this->assertFalse($stored_event->isProcessed());
+
+    $warnings = \Drupal::messenger()->messagesByType('warning');
+    $this->assertCount(1, $warnings);
+    \Drupal::messenger()->deleteAll();
+  }
+
+  /**
+   * Tests that the replay form sends with a new ID for the second button.
+   */
+  public function testReplayFormWithNewId(): void {
+
+    $envelope = $this->composeDelivered($this->createMessage());
+    $row_id = $this->sender()->send($envelope, 'compose', FALSE);
+    $this->assertIsInt($row_id);
+
+    $form_state = (new FormState())
+      ->setValue('op', 'Replay with new id');
+    $newest_before = $this->newestRowId();
+    \Drupal::formBuilder()->submitForm(ReplayForm::class, $form_state, $row_id);
+    $this->assertFalse($form_state->hasAnyErrors());
+
+    $row = $this->trackNewestRow($newest_before, 'replay', 'message.delivered');
+    $this->assertNotSame($envelope['id'], $row['envelope_id']);
+    $this->assertCount(1, $this->loadStoredEvents($envelope['id']));
+    $this->assertCount(1, $this->loadStoredEvents($row['envelope_id']));
+    \Drupal::messenger()->deleteAll();
+  }
+
+  /**
+   * Tests that a pasted envelope wins over the editor.
+   */
+  public function testPasteWinsOverEditor(): void {
+
+    $fixtures = \Drupal::service('lettermint_dev.fixtures');
+    $form_state = (new FormState())->setValues([
+      'paste' => Json::encode($fixtures->load('message.clicked')),
+      'editor' => Json::encode($fixtures->load('message.delivered')),
+      'message_id' => '',
+      'new_id' => TRUE,
+      'process' => FALSE,
+    ]);
+    $newest_before = $this->newestRowId();
+    \Drupal::formBuilder()->submitForm(ComposeForm::class, $form_state);
+    $this->assertFalse($form_state->hasAnyErrors());
+
+    $this->trackNewestRow($newest_before, 'compose', 'message.clicked');
+    \Drupal::messenger()->deleteAll();
+  }
+
+  /**
+   * Gets the ID of the newest log row, or 0.
+   */
+  protected function newestRowId(): int {
+    return (int) \Drupal::database()
+      ->query('SELECT MAX(id) FROM {' . RequestLog::TABLE . '}')
+      ->fetchField();
+  }
+
+  /**
+   * Finds the newest log row after an ID and tracks its envelope ID.
+   *
+   * @return array<string, mixed>
+   *   The ID and the envelope ID of the row.
+   */
+  protected function trackNewestRow(int $after_id, string $source, string $event_type): array {
+    $row = \Drupal::database()
+      ->select(RequestLog::TABLE, 'r')
+      ->fields('r', ['id', 'envelope_id'])
+      ->condition('id', $after_id, '>')
+      ->condition('source', $source)
+      ->condition('event_type', $event_type)
+      ->orderBy('id', 'DESC')
+      ->range(0, 1)
+      ->execute()
+      ->fetchAssoc();
+    $this->assertIsArray($row);
+    $this->envelopeIds[] = $row['envelope_id'];
+    return $row;
   }
 
   /**

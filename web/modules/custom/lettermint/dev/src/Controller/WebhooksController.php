@@ -79,7 +79,11 @@ class WebhooksController implements ContainerInjectionInterface {
         ['data' => $this->statusBadge((int) $request['status'])],
         ['data' => $this->verdictText($request['verdict'])],
         $request['source'],
-        $request['trace'] === NULL ? $this->t('no') : $this->t('yes'),
+        match (TRUE) {
+          $request['trace'] === NULL => $this->t('no'),
+          !empty($request['trace']['failed']) => $this->t('failed'),
+          default => $this->t('yes'),
+        },
       ];
     }
 
@@ -116,9 +120,11 @@ class WebhooksController implements ContainerInjectionInterface {
     $request = $this->loadRequest($request_id);
     $verdict = $request['verdict'];
     $accepted = $verdict['accepted'] ?? NULL;
+    $duplicate = $verdict['duplicate'] ?? NULL;
     $stored_event_id = $verdict['stored_event_id'] ?? NULL;
     $signature_text = $this->signatureText($verdict['signature'] ?? NULL);
     $accepted_text = $accepted === NULL ? '—' : $this->yesNo($accepted);
+    $duplicate_text = $duplicate === NULL ? '—' : $this->yesNo($duplicate);
 
     $build['replay'] = $this->formBuilder
       ->getForm(ReplayForm::class, $request_id);
@@ -135,14 +141,21 @@ class WebhooksController implements ContainerInjectionInterface {
       '#rows' => [
         [$this->t('Signature'), $signature_text],
         [$this->t('Listened for'), $accepted_text],
-        [$this->t('Duplicate'), $this->yesNo($verdict['duplicate'] ?? FALSE)],
+        [$this->t('Duplicate'), $duplicate_text],
         [$this->t('Stored event ID'), $stored_event_id === NULL ? '—' : (string) $stored_event_id],
       ],
     ];
+    $yes = $this->t('yes');
+    if (!empty($verdict['test'])) {
+      $build['verdict']['#rows'][] = [$this->t('Test delivery'), $yes];
+    }
+    if (!empty($verdict['body_too_large'])) {
+      $build['verdict']['#rows'][] = [$this->t('Body too large'), $yes];
+    }
 
     $header_rows = [];
     foreach ($request['headers'] as $name => $value) {
-      $header_rows[] = [$name, is_array($value) ? implode(', ', $value) : (string) $value];
+      $header_rows[] = [$name, (string) $value];
     }
     $build['headers'] = [
       '#type' => 'table',
@@ -187,6 +200,11 @@ class WebhooksController implements ContainerInjectionInterface {
       ];
     }
 
+    if (!empty($trace['failed'])) {
+      $build['failed'] = [
+        '#markup' => $this->t('Failed: the event stays unprocessed and is retried.'),
+      ];
+    }
     $build['event'] = [
       '#type' => 'table',
       '#header' => [$this->t('Field'), $this->t('Value')],
@@ -337,11 +355,13 @@ class WebhooksController implements ContainerInjectionInterface {
   protected function verdictText(array $verdict): TranslatableMarkup {
     $signature = $verdict['signature'] ?? NULL;
     return match (TRUE) {
+      !empty($verdict['body_too_large']) => $this->t('body too large'),
       $signature === NULL => $this->t('no secret'),
       !$signature['valid'] => $this->t('signature invalid: @reason', ['@reason' => $signature['reason']]),
+      !empty($verdict['test']) => $this->t('test delivery'),
       ($verdict['accepted'] ?? TRUE) === FALSE => $this->t('not listened'),
-      $verdict['duplicate'] => $this->t('duplicate'),
-      $verdict['stored_event_id'] !== NULL => $this->t('stored'),
+      !empty($verdict['duplicate']) => $this->t('duplicate'),
+      ($verdict['stored_event_id'] ?? NULL) !== NULL => $this->t('stored'),
       default => $this->t('not stored'),
     };
   }

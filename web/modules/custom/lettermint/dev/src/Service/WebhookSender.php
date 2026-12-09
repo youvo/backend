@@ -51,12 +51,13 @@ class WebhookSender {
    * request log act as for a real delivery.
    *
    * @param array<string, mixed> $envelope
-   *   The envelope.
+   *   The envelope; its "id" must be a string.
    * @param string $source
    *   The source the log shows, such as "compose" or "replay".
    * @param bool $process
    *   Whether to process the stored event straight away, ignoring whether the
-   *   site processes this type on arrival.
+   *   site processes this type on arrival. A processing failure does not
+   *   escape; the trace of the log row shows it.
    *
    * @return int|null
    *   The ID of the log row, or NULL without a webhook secret or when nothing
@@ -70,17 +71,21 @@ class WebhookSender {
 
     $body = Json::encode($envelope);
     $request = $this->buildRequest($body, (string) ($envelope['event'] ?? ''));
-    $attributes = $request->attributes;
-    $attributes->set(WebhookInspectorMiddleware::SOURCE_ATTRIBUTE, $source);
+    $request->attributes
+      ->set(WebhookInspectorMiddleware::SOURCE_ATTRIBUTE, $source);
     $this->httpKernel->handle($request, HttpKernelInterface::SUB_REQUEST);
 
-    $envelope_id = $envelope['id'] ?? NULL;
-    if (!is_string($envelope_id)) {
-      return NULL;
-    }
+    $envelope_id = (string) $envelope['id'];
     $row_id = $this->requestLog->newestId($envelope_id);
     if ($process) {
-      $this->processStored($envelope_id);
+      try {
+        $this->processStored($envelope_id);
+      }
+      catch (\Throwable) {
+        // The recording dispatcher wrote the exception into the trace, the
+        // event stays unprocessed and the queue retries it. No watchdog
+        // entry, the message may hold personal data.
+      }
     }
     return $row_id;
   }
@@ -90,13 +95,22 @@ class WebhookSender {
   /**
    * Builds the signed request of a delivery.
    *
-   * The scheme and host of the current request are carried over, so the
-   * sub-request resolves like a request to this site.
+   * The scheme, host and base path of the current request are carried over,
+   * so the sub-request resolves like a request to this site.
    */
   protected function buildRequest(string $body, string $event_type): Request {
     $current = $this->requestStack->getCurrentRequest();
-    $base_url = $current?->getSchemeAndHttpHost() ?? '';
-    $request = Request::create($base_url . WebhookInspectorMiddleware::PATH, 'POST', [], [], [], [], $body);
+    $base_url = '';
+    $server = [];
+    if ($current !== NULL) {
+      $base_url = $current->getSchemeAndHttpHost() . $current->getBasePath();
+      $server = array_filter([
+        'SCRIPT_NAME' => $current->server->get('SCRIPT_NAME'),
+        'SCRIPT_FILENAME' => $current->server->get('SCRIPT_FILENAME'),
+      ]);
+    }
+    $uri = $base_url . WebhookInspectorMiddleware::PATH;
+    $request = Request::create($uri, 'POST', [], [], [], $server, $body);
     $headers = $this->sign($body, $this->time->getCurrentTime());
     $headers['X-Lettermint-Event'] = $event_type;
     foreach ($headers as $name => $value) {

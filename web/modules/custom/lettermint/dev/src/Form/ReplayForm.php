@@ -91,13 +91,30 @@ class ReplayForm extends FormBase {
       return;
     }
     $envelope = $this->fixtures->prepare($envelope, NULL, $new_id);
+    if (!is_string($envelope['id'] ?? NULL)) {
+      $this->messenger()
+        ->addError($this->t('The logged body has no envelope id.'));
+      return;
+    }
     $row_id = $this->webhookSender->send($envelope, 'replay', TRUE);
     if ($row_id === NULL) {
       $this->messenger()
         ->addError($this->t('The webhook secret is not configured.'));
       return;
     }
-    $this->messenger()->addStatus($this->t('The event was sent.'));
+    $row = $this->requestLog->load($row_id);
+    $trace = $row['trace'] ?? NULL;
+    if ($row['verdict']['duplicate'] ?? FALSE) {
+      $duplicate = $this->t('The event was sent as a duplicate, so it was not processed again.');
+      $this->messenger()->addStatus($duplicate);
+    }
+    elseif (!empty($trace['failed'])) {
+      $warning = $this->t('The event was sent, but processing failed. See the Processing tab.');
+      $this->messenger()->addWarning($warning);
+    }
+    else {
+      $this->messenger()->addStatus($this->t('The event was sent.'));
+    }
     $form_state->setRedirect('lettermint_dev.webhooks.request', ['request_id' => $row_id]);
   }
 

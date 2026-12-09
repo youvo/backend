@@ -41,10 +41,7 @@ class RequestLog {
     $row['headers'] = Json::encode($row['headers']);
     $row['verdict'] = Json::encode($row['verdict']);
     $row['created'] = $this->time->getRequestTime();
-    $id = (int) $this->database
-      ->insert(static::TABLE)
-      ->fields($row)
-      ->execute();
+    $id = (int) $this->database->insert(static::TABLE)->fields($row)->execute();
 
     $oldest_kept = $this->database
       ->select(static::TABLE, 'r')
@@ -63,7 +60,9 @@ class RequestLog {
   }
 
   /**
-   * Records how the site processed the event of the newest row of an envelope.
+   * Records how the site processed the event of an envelope.
+   *
+   * The trace goes to the newest row of the delivery that stored the event.
    *
    * @param string $envelope_id
    *   The envelope ID.
@@ -73,7 +72,7 @@ class RequestLog {
    *   The row snapshots before and after.
    */
   public function setProcessing(string $envelope_id, array $trace, array $snapshots): void {
-    $id = $this->newestId($envelope_id);
+    $id = $this->newestId($envelope_id, TRUE);
     if ($id === NULL) {
       return;
     }
@@ -112,13 +111,21 @@ class RequestLog {
 
   /**
    * Finds the ID of the newest row of an envelope.
+   *
+   * @param string $envelope_id
+   *   The envelope ID.
+   * @param bool $stored_only
+   *   Whether to consider only the rows of deliveries that stored the event.
    */
-  public function newestId(string $envelope_id): ?int {
-    $id = $this->database
+  public function newestId(string $envelope_id, bool $stored_only = FALSE): ?int {
+    $query = $this->database
       ->select(static::TABLE, 'r')
       ->fields('r', ['id'])
-      ->condition('envelope_id', $envelope_id)
-      ->orderBy('id', 'DESC')
+      ->condition('envelope_id', $envelope_id);
+    if ($stored_only) {
+      $query->condition('stored', 1);
+    }
+    $id = $query->orderBy('id', 'DESC')
       ->range(0, 1)
       ->execute()
       ->fetchField();

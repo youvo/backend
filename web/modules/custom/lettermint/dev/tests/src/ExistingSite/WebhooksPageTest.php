@@ -115,6 +115,7 @@ class WebhooksPageTest extends ExistingSiteBase {
       'envelope_id' => $this->envelopeId,
       'event_type' => 'message.delivered',
       'status' => 200,
+      'stored' => 1,
       'duration_ms' => 3,
       'headers' => ['content-type' => 'application/json'],
       'body' => '{"id":"' . $this->envelopeId . '"}',

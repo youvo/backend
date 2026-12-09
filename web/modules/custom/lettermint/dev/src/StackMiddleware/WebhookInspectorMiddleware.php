@@ -59,9 +59,13 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
     $envelope = [];
     $existed = FALSE;
     try {
-      $envelope = Json::decode($request->getContent());
-      $envelope = is_array($envelope) ? $envelope : [];
-      $existed = $this->findStoredEventId($envelope['id'] ?? NULL) !== NULL;
+      // An oversized body is neither decoded here nor by the controller.
+      $body = $request->getContent();
+      if (strlen($body) <= WebhookController::MAX_BODY_SIZE) {
+        $envelope = Json::decode($body);
+        $envelope = is_array($envelope) ? $envelope : [];
+        $existed = $this->findStoredEventId($envelope['id'] ?? NULL) !== NULL;
+      }
     }
     catch (\Throwable) {
       // The webhook path must never throw; the delivery is then logged
@@ -105,12 +109,32 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
     $envelope_id = is_string($envelope['id'] ?? NULL) ? $envelope['id'] : NULL;
     $event_type = is_string($envelope['event'] ?? NULL) ? $envelope['event'] : NULL;
 
-    $verdict = ['signature' => $this->verify($request, $body)];
-    if ($verdict['signature']['valid'] ?? FALSE) {
-      $verdict['accepted'] = $this->webhookConfig->accepts($event_type ?? '');
+    // The controller answers 413 before verifying and reads no body beyond
+    // the limit, so the log keeps no body and an unchecked signature.
+    if (strlen($body) > WebhookController::MAX_BODY_SIZE) {
+      $verdict = [
+        'signature' => ['valid' => FALSE, 'reason' => 'not checked'],
+        'body_too_large' => TRUE,
+      ];
+      $body = '';
     }
-    $verdict['duplicate'] = $existed;
-    $verdict['stored_event_id'] = $this->findStoredEventId($envelope_id);
+    else {
+      $verdict = ['signature' => $this->verify($request, $body)];
+    }
+    $stored = FALSE;
+    // Without a valid signature the controller neither stores nor checks.
+    if ($verdict['signature']['valid'] ?? FALSE) {
+      if ($event_type === 'webhook.test') {
+        $verdict['test'] = TRUE;
+      }
+      else {
+        $verdict['accepted'] = $this->webhookConfig->accepts($event_type ?? '');
+      }
+      $stored_event_id = $this->findStoredEventId($envelope_id);
+      $verdict['duplicate'] = $existed;
+      $verdict['stored_event_id'] = $stored_event_id;
+      $stored = !$existed && $stored_event_id !== NULL;
+    }
 
     $source = $request->attributes->get(static::SOURCE_ATTRIBUTE, 'incoming');
     $this->requestLog->add([
@@ -118,6 +142,7 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
       'envelope_id' => $envelope_id,
       'event_type' => $event_type,
       'status' => $response->getStatusCode(),
+      'stored' => (int) $stored,
       'duration_ms' => $duration_ms,
       'headers' => $this->getHeaders($request),
       'body' => $body,
@@ -161,6 +186,8 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
     }
     return $headers;
   }
+
+  /* Lookup. */
 
   /**
    * Finds the ID of the stored event of an envelope.

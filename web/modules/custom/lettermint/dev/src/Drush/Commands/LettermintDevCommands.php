@@ -88,11 +88,17 @@ class LettermintDevCommands extends DrushCommands {
     }
 
     $row = $this->requestLog->load($row_id);
+    $trace = $row['trace'] ?? NULL;
+    $processed = match (TRUE) {
+      $trace === NULL => 'no',
+      !empty($trace['failed']) => 'failed',
+      default => 'yes',
+    };
     $this->io()->definitionList(
       ['Log row' => $row_id],
       ['Envelope' => $envelope['id']],
       ['Status' => $row['status'] ?? 'unknown'],
-      ['Processed' => isset($row['trace']) ? 'yes' : 'no'],
+      ['Processed' => $processed],
     );
     return static::EXIT_SUCCESS;
   }
