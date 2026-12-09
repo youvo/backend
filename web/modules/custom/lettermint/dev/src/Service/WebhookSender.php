@@ -61,7 +61,8 @@ class WebhookSender {
    *
    * @return int|null
    *   The ID of the log row, or NULL without a webhook secret or when nothing
-   *   was logged.
+   *   was logged. With processing, the row that stored the event and holds
+   *   the trace, which is an earlier one for a duplicate delivery.
    */
   public function send(array $envelope, string $source, bool $process): ?int {
 
@@ -77,17 +78,21 @@ class WebhookSender {
 
     $envelope_id = (string) $envelope['id'];
     $row_id = $this->requestLog->newestId($envelope_id);
-    if ($process) {
-      try {
-        $this->processStored($envelope_id);
-      }
-      catch (\Throwable) {
-        // The recording dispatcher wrote the exception into the trace, the
-        // event stays unprocessed and the queue retries it. No watchdog
-        // entry, the message may hold personal data.
-      }
+    $stored_event = $process ? $this->loadUnprocessed($envelope_id) : NULL;
+    if ($stored_event === NULL) {
+      return $row_id;
     }
-    return $row_id;
+    try {
+      $this->eventProcessor->process($stored_event);
+    }
+    catch (\Throwable) {
+      // The recording dispatcher wrote the exception into the trace, the
+      // event stays unprocessed and the queue retries it. No watchdog entry,
+      // the message may hold personal data.
+    }
+    // For a duplicate delivery of an unprocessed event, the trace goes to the
+    // row that stored the event.
+    return $this->requestLog->newestId($envelope_id, TRUE) ?? $row_id;
   }
 
   /* Request and processing. */
@@ -120,16 +125,17 @@ class WebhookSender {
   }
 
   /**
-   * Processes the stored event of an envelope, if there is one.
+   * Loads the stored event of an envelope, if it is not processed yet.
    */
-  protected function processStored(string $envelope_id): void {
+  protected function loadUnprocessed(string $envelope_id): ?LettermintEventInterface {
     $stored_events = $this->entityTypeManager
       ->getStorage('lettermint_event')
       ->loadByProperties(['event_id' => $envelope_id]);
     $stored_event = reset($stored_events);
-    if ($stored_event instanceof LettermintEventInterface) {
-      $this->eventProcessor->process($stored_event);
+    if (!$stored_event instanceof LettermintEventInterface || $stored_event->isProcessed()) {
+      return NULL;
     }
+    return $stored_event;
   }
 
 }

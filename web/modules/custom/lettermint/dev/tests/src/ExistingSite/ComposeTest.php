@@ -262,6 +262,19 @@ class ComposeTest extends ExistingSiteBase {
     $warnings = \Drupal::messenger()->messagesByType('warning');
     $this->assertCount(1, $warnings);
     \Drupal::messenger()->deleteAll();
+
+    // With the listener fixed, a replay with the same ID processes the
+    // stored event and returns the storing row with the new trace.
+    $body = $this->requestLog()->load((int) $row['id'])['body'];
+    $envelope = Json::decode($body);
+    $retry_row_id = $this->sender()->send($envelope, 'replay', TRUE);
+    $this->assertSame((int) $row['id'], $retry_row_id);
+    $retry_trace = $this->requestLog()->load($retry_row_id)['trace'];
+    $this->assertFalse($retry_trace['failed']);
+    $stored_events = $this->loadStoredEvents($row['envelope_id']);
+    $stored_event = reset($stored_events);
+    $this->assertInstanceOf(LettermintEventInterface::class, $stored_event);
+    $this->assertTrue($stored_event->isProcessed());
   }
 
   /**
