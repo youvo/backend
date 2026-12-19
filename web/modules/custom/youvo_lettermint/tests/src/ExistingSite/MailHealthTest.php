@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\youvo_lettermint\ExistingSite;
 
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\manager\Plugin\ManagerRule\ManagerRuleInterface;
@@ -17,6 +18,8 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
  */
 #[Group('youvo_lettermint')]
 class MailHealthTest extends ExistingSiteBase {
+
+  use StringTranslationTrait;
 
   /**
    * The IDs of the suppressions the test stored.
@@ -51,7 +54,10 @@ class MailHealthTest extends ExistingSiteBase {
     $this->assertTrue($rule->applies($project));
     $text = (string) $rule->build($project)['content']['text'];
     $this->assertStringContainsString('hard_bounce', $text);
-    $this->assertStringContainsString('Mails to the organization do not arrive', $text);
+    $intro = $this->t('Mails to the organization do not arrive: @problem', [
+      '@problem' => '',
+    ]);
+    $this->assertStringContainsString(trim((string) $intro), $text);
   }
 
   /**
