@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint_campaign;
 
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Config\Entity\ConfigEntityListBuilder;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
@@ -17,8 +18,7 @@ class TopicListBuilder extends ConfigEntityListBuilder {
   public function buildHeader(): array {
     $header['label'] = $this->t('Topic');
     $header['route'] = $this->t('Route');
-    $header['double_opt_in'] = $this->t('Double opt-in');
-    $header['consent_version'] = $this->t('Consent version');
+    $header['consent'] = $this->t('Consent');
     return $header + parent::buildHeader();
   }
 
@@ -31,10 +31,25 @@ class TopicListBuilder extends ConfigEntityListBuilder {
       return parent::buildRow($entity);
     }
 
-    $row['label'] = $entity->label();
-    $row['route'] = $entity->getRouteId();
-    $row['double_opt_in'] = $entity->needsDoubleOptIn() ? $this->t('Yes') : $this->t('No');
-    $row['consent_version'] = $entity->getConsentVersion();
+    // The label with the description under it, as on the preferences page.
+    $row['label']['data'] = [
+      'label' => [
+        '#markup' => '<strong>' . Html::escape((string) $entity->label()) . '</strong>',
+      ],
+      'description' => [
+        '#markup' => '<p>' . Html::escape($entity->getDescription()) . '</p>',
+      ],
+    ];
+    $row['route']['data'] = [
+      '#markup' => '<code>' . Html::escape($entity->getRouteId()) . '</code>',
+    ];
+    $version = $this->t('Version @version', [
+      '@version' => $entity->getConsentVersion(),
+    ]);
+    $double_opt_in = $entity->needsDoubleOptIn()
+      ? '<span class="gin-status gin-status--success">' . $this->t('Double opt-in') . '</span> '
+      : '';
+    $row['consent']['data'] = ['#markup' => $double_opt_in . $version];
     return $row + parent::buildRow($entity);
   }
 

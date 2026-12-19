@@ -117,7 +117,7 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
     $form = $this->buildForm();
     $this->assertStringContainsString('1 health problem', (string) $form['setup']['#title']);
     $this->assertTrue($form['setup']['problems']['#access']);
-    $this->assertSame(['Webhook disabled'], $form['setup']['problems']['list']['#items']);
+    $this->assertSame(['Webhook disabled'], $form['setup']['problems']['#message_list']['warning']);
 
     $health = $this->requirements()['lettermint_webhook_health'];
     $this->assertSame('1 health problem', (string) $health['value']);

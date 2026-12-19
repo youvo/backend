@@ -10,6 +10,7 @@ use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\Markup;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint\Event\LettermintWebhookGroup;
 use Drupal\lettermint\Service\WebhookConfig;
@@ -95,7 +96,8 @@ class LettermintSettingsForm extends ConfigFormBase {
 
     $values = $form_state->getValue('webhook');
     $events = array_keys($this->webhookConfig->requiredEvents());
-    foreach ($values['events'] as $checked) {
+    foreach (LettermintWebhookGroup::cases() as $group) {
+      $checked = $values['events'][$group->name] ?? [];
       $events = array_merge($events, array_keys(array_filter($checked)));
     }
     $events = array_unique($events);
@@ -130,10 +132,12 @@ class LettermintSettingsForm extends ConfigFormBase {
   }
 
   /**
-   * Builds the event checkboxes, grouped, with their purpose.
+   * Builds the event tables, one per group, with the purpose of each event.
    *
-   * Each event says what it tells and whether a module requires it. Required
-   * events are always on, so only optional events can be switched off.
+   * Each row says what the event tells and whether a module requires it.
+   * Required events are disabled checkboxes that stay on, so only optional
+   * events can be switched off. The checkboxes keep the names of a plain
+   * checkboxes element: webhook[events][<group>][<event>].
    */
   protected function buildEvents(): array {
 
@@ -146,32 +150,63 @@ class LettermintSettingsForm extends ConfigFormBase {
       '#description' => $this->t('Required events keep this module working. The others are optional: the module turns every received event into a Drupal event, so extensions can react to it.'),
       '#description_display' => 'before',
     ];
+    $events['table'] = [
+      '#type' => 'table',
+      '#header' => [
+        ['data' => $this->t('On'), 'class' => ['checkbox']],
+        $this->t('Event'),
+        $this->t('Tells'),
+        '',
+      ],
+    ];
     foreach (LettermintWebhookGroup::cases() as $group) {
-      $events[$group->name] = [
-        '#type' => 'checkboxes',
-        '#title' => $group->label(),
-        '#options' => [],
-        '#default_value' => [],
+      $events['table'][$group->name] = [
+        'group' => [
+          '#markup' => '<strong>' . Html::escape((string) $group->label()) . '</strong>',
+          '#wrapper_attributes' => ['colspan' => 4],
+        ],
       ];
-    }
-
-    foreach (LettermintWebhook::cases() as $webhook) {
-      $description = $webhook->description();
-      if (isset($required[$webhook->value])) {
-        $description = $this->t('@description (required)', [
-          '@description' => $description,
-        ]);
-      }
-      $group = $webhook->group()->name;
-      $events[$group]['#options'][$webhook->value] = $webhook->value;
-      $events[$group][$webhook->value]['#description'] = $description;
-      $events[$group][$webhook->value]['#disabled'] = isset($required[$webhook->value]);
-      if (in_array($webhook->value, $selected, TRUE)) {
-        $events[$group]['#default_value'][] = $webhook->value;
+      foreach (LettermintWebhook::cases() as $webhook) {
+        if ($webhook->group() === $group) {
+          $events['table'][$webhook->value] = $this->buildEventRow($webhook, $required, $selected);
+        }
       }
     }
 
     return $events;
+  }
+
+  /**
+   * Builds the table row of a webhook event.
+   *
+   * @param \Drupal\lettermint\Event\LettermintWebhook $webhook
+   *   The webhook event.
+   * @param array<string, mixed> $required
+   *   The required events, keyed by name.
+   * @param string[] $selected
+   *   The selected events.
+   */
+  protected function buildEventRow(LettermintWebhook $webhook, array $required, array $selected): array {
+
+    $is_required = isset($required[$webhook->value]);
+    return [
+      'on' => [
+        '#type' => 'checkbox',
+        '#title' => $webhook->value,
+        '#title_display' => 'invisible',
+        '#parents' => ['webhook', 'events', $webhook->group()->name, $webhook->value],
+        '#default_value' => in_array($webhook->value, $selected, TRUE),
+        '#disabled' => $is_required,
+        '#wrapper_attributes' => ['class' => ['checkbox']],
+      ],
+      'event' => [
+        '#markup' => '<code>' . Html::escape($webhook->value) . '</code>',
+      ],
+      'description' => ['#plain_text' => $webhook->description()],
+      'required' => [
+        '#markup' => $is_required ? $this->badge($this->t('Required')) : '',
+      ],
+    ];
   }
 
   /**
@@ -184,10 +219,12 @@ class LettermintSettingsForm extends ConfigFormBase {
 
     $url = $this->webhookConfig->getUrl();
 
-    // In the order and the words of the webhook form in Lettermint.
+    // In the order and the words of the webhook form in Lettermint. The values
+    // to copy are code.
+    $site_name = (string) $this->config('system.site')->get('name');
     $settings = [
-      [$this->t('Name'), $this->config('system.site')->get('name')],
-      [$this->t('Endpoint URL'), $url],
+      [$this->t('Name'), $this->code($site_name)],
+      [$this->t('Endpoint URL'), $this->code($url)],
       [$this->t('Applies to'), $this->t('The project of this site')],
       [$this->t('Enabled'), $this->t('On')],
       [$this->t('Include machine events'), $this->t('Off')],
@@ -196,27 +233,15 @@ class LettermintSettingsForm extends ConfigFormBase {
     ];
 
     $steps = [
-      [
-        '1',
-        $this->t('In the Lettermint dashboard, open Webhooks and create a webhook with the settings above. Lettermint only delivers to public HTTPS URLs.'),
-      ],
-      [
-        '2',
-        $this->t('Copy its signing secret and ID into <code>@webhook_secret</code> and <code>@webhook_id</code> in settings.php. The ID is the UUID in the URL path of the webhook page in the dashboard.', [
-          '@webhook_secret' => "\$settings['lettermint']['webhook_secret']",
-          '@webhook_id' => "\$settings['lettermint']['webhook_id']",
-        ]),
-      ],
-      [
-        '3',
-        $this->t('For the health check, the suppression sync and lifting an unsubscribe once someone confirms a new subscription, open Manage team, then API tokens, and click Create API token. Turn on Webhooks: Read, Suppressions: Read and Write, and leave everything else off. Copy the token into <code>@team_token</code>.', [
-          '@team_token' => "\$settings['lettermint']['team_token']",
-        ]),
-      ],
-      [
-        '4',
-        $this->t('Click Send test event. The site answers the test without storing it.'),
-      ],
+      $this->t('In the Lettermint dashboard, open Webhooks and create a webhook with the settings above. Lettermint only delivers to public HTTPS URLs.'),
+      $this->t('Copy its signing secret and ID into <code>@webhook_secret</code> and <code>@webhook_id</code> in settings.php. The ID is the UUID in the URL path of the webhook page in the dashboard.', [
+        '@webhook_secret' => "\$settings['lettermint']['webhook_secret']",
+        '@webhook_id' => "\$settings['lettermint']['webhook_id']",
+      ]),
+      $this->t('For the health check, the suppression sync and lifting an unsubscribe once someone confirms a new subscription, open Manage team, then API tokens, and click Create API token. Turn on Webhooks: Read, Suppressions: Read and Write, and leave everything else off. Copy the token into <code>@team_token</code>.', [
+        '@team_token' => "\$settings['lettermint']['team_token']",
+      ]),
+      $this->t('Click Send test event. The site answers the test without storing it.'),
     ];
 
     // The status badges float right in the summary, with core's align-right
@@ -236,25 +261,24 @@ class LettermintSettingsForm extends ConfigFormBase {
       '#title' => $title,
       '#open' => !$all_good,
       'problems' => [
-        '#type' => 'item',
-        '#title' => $this->t('Problems'),
+        '#theme' => 'status_messages',
+        '#message_list' => ['warning' => $problems],
+        '#status_headings' => ['warning' => $this->t('Problems')],
         '#access' => (bool) $problems,
-        'list' => [
-          '#theme' => 'item_list',
-          '#items' => $problems,
-        ],
       ],
       'settings' => [
         '#type' => 'table',
+        '#caption' => $this->t('Webhook in Lettermint'),
         '#header' => [$this->t('Setting'), $this->t('Value')],
         '#rows' => $settings,
       ],
       'steps' => [
         '#type' => 'item',
         '#title' => $this->t('Steps'),
-        'table' => [
-          '#type' => 'table',
-          '#rows' => $steps,
+        'list' => [
+          '#theme' => 'item_list',
+          '#list_type' => 'ol',
+          '#items' => $steps,
         ],
       ],
       'run_health_check' => [
@@ -284,6 +308,20 @@ class LettermintSettingsForm extends ConfigFormBase {
     $title = $state['checked'] ? ' title="' . Html::escape((string) $state['checked']) . '"' : '';
 
     return '<span class="gin-status' . $modifier . '"' . $title . '>' . $state['label'] . '</span>';
+  }
+
+  /**
+   * Renders a value to copy as code.
+   */
+  protected function code(string $value): array {
+    return ['data' => ['#markup' => '<code>' . Html::escape($value) . '</code>']];
+  }
+
+  /**
+   * Renders a neutral status badge of the Gin admin theme.
+   */
+  protected function badge(TranslatableMarkup $label): string {
+    return '<span class="gin-status">' . Html::escape((string) $label) . '</span>';
   }
 
   /**
