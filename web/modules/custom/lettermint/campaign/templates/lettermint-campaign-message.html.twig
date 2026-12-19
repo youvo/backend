@@ -15,6 +15,9 @@
  * - items: The promoted entities in message order, each with:
  *   - label: The label of the entity, or its URL when the entity is gone.
  *   - url: The absolute URL that was stored for the link.
+ *   - subtitle: A line under the label, such as who offers it, or NULL.
+ *   - description: A short plain text about the entity, or NULL.
+ *   - image_url: The absolute URL of an image of the entity, or NULL.
  * - preferences_url: The absolute URL of the recipient's preference page, or
  *   NULL for a test message.
  *
@@ -36,7 +39,18 @@
 {% if items %}
 <ul>
 {% for item in items %}
-<li><a href="{{ item.url }}">{{ item.label }}</a></li>
+<li>
+{% if item.image_url %}
+<a href="{{ item.url }}"><img src="{{ item.image_url }}" alt="{{ item.label }}" width="300" style="display:block;max-width:100%;height:auto;"></a>
+{% endif %}
+<a href="{{ item.url }}">{{ item.label }}</a>
+{% if item.subtitle %}
+<br>{{ item.subtitle }}
+{% endif %}
+{% if item.description %}
+<p>{{ item.description }}</p>
+{% endif %}
+</li>
 {% endfor %}
 </ul>
 {% endif %}

@@ -2,6 +2,7 @@
 
 namespace Drupal\youvo_lettermint\Hook;
 
+use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Session\AccountInterface;
@@ -11,13 +12,37 @@ use Drupal\user\UserInterface;
 use Drupal\user_types\Utility\Profile;
 
 /**
- * Hook implementations that fit Lettermint messages to youvo users.
+ * Hook implementations that fit Lettermint campaigns and messages to youvo.
  */
 class CampaignHooks {
+
+  /**
+   * The text format of a campaign's body, the one with the editor.
+   */
+  const string BODY_FORMAT = 'campaign_html';
 
   public function __construct(
     protected EntityTypeManagerInterface $entityTypeManager,
   ) {}
+
+  /**
+   * Implements hook_entity_base_field_info_alter().
+   *
+   * Campaign bodies are written in the editor of their own text format. The
+   * transactional mails keep their format without editor, whose texts hold
+   * Twig that an editor would rewrite.
+   *
+   * @param \Drupal\Core\Field\BaseFieldDefinition[] $fields
+   *   The base field definitions of the entity type.
+   * @param \Drupal\Core\Entity\EntityTypeInterface $entity_type
+   *   The entity type.
+   */
+  #[Hook('entity_base_field_info_alter')]
+  public function entityBaseFieldInfoAlter(array &$fields, EntityTypeInterface $entity_type): void {
+    if ($entity_type->id() === 'lettermint_campaign' && isset($fields['body'])) {
+      $fields['body']->setSetting('allowed_formats', [static::BODY_FORMAT]);
+    }
+  }
 
   /**
    * Implements hook_lettermint_message_tracking_alter().

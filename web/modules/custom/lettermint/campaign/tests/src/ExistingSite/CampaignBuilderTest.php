@@ -299,6 +299,41 @@ class CampaignBuilderTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that each item renders its promotion's teaser, escaped.
+   *
+   * An item whose promotion plugin is gone keeps its label without teaser.
+   */
+  public function testTeasers(): void {
+
+    $target = $this->createAwkwardUser();
+    $this->firstPromotion->items = [new PromotionItem($target, 'editorial')];
+    $this->firstPromotion->teasers[$target->id()] = [
+      'subtitle' => "O'Neil & Sons",
+      'description' => 'Fish & "chips" <b>today</b>',
+      'image_url' => 'https://img.example.org/a.jpg?w=1&h=2',
+    ];
+    $campaign = $this->createPromotingCampaign();
+    $message = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $builder = $this->createBuilder();
+
+    $content = $builder->build($message);
+    $description = 'Fish &amp; &quot;chips&quot; &lt;b&gt;today&lt;/b&gt;';
+    $this->assertStringContainsString($description, $content->html);
+    $image = 'src="https://img.example.org/a.jpg?w=1&amp;h=2"';
+    $this->assertStringContainsString($image, $content->html);
+    $this->assertStringContainsString('O&#039;Neil &amp; Sons', $content->html);
+
+    $links = $this->messageLinks($message);
+    reset($links)->set('plugin', 'test_gone')->save();
+    $content = $builder->build($message);
+    $label = Html::escape((string) $target->label());
+    $this->assertStringContainsString($label, $content->html);
+    $this->assertStringNotContainsString('chips', $content->html);
+    $this->assertStringNotContainsString('Sons', $content->html);
+    $this->assertStringNotContainsString('img.example.org', $content->html);
+  }
+
+  /**
    * Tests that a target gone since selection renders with its stored URL.
    */
   public function testMissingTargetRendersUrl(): void {
