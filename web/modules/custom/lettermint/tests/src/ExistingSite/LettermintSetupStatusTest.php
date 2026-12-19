@@ -4,6 +4,7 @@ namespace Drupal\Tests\lettermint\ExistingSite;
 
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\Site\Settings;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Form\LettermintSettingsForm;
 use Drupal\lettermint\Service\WebhookHealth;
 use Drupal\lettermint\Service\WebhookStatus;
@@ -18,6 +19,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 class LettermintSetupStatusTest extends ExistingSiteBase {
 
   use LettermintWebhookTrait;
+  use StringTranslationTrait;
 
   /**
    * The health check result before the test.
@@ -92,14 +94,20 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
     $this->assertTrue($form['setup']['run_health_check']['#access']);
     $this->assertTrue($form['setup']['#open']);
 
+    $checked_at = \Drupal::time()->getRequestTime() - 600;
     $state->set(WebhookHealth::STATE, [
-      'checked_at' => \Drupal::time()->getRequestTime() - 600,
+      'checked_at' => $checked_at,
       'problems' => [],
       'failed_deliveries' => [],
     ]);
     $title = $this->setupTitle();
     $this->assertStringContainsString('>Healthy<', $title);
-    $this->assertStringContainsString('title="Checked 10 minutes ago"', $title);
+    $checked = $this->t('Checked @ago ago', [
+      '@ago' => $this->container
+        ->get('date.formatter')
+        ->formatTimeDiffSince($checked_at, ['granularity' => 1]),
+    ]);
+    $this->assertStringContainsString('title="' . $checked . '"', $title);
 
     $state->set(WebhookHealth::STATE, [
       'checked_at' => \Drupal::time()->getRequestTime() - 600,

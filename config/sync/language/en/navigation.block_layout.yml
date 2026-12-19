@@ -1,0 +1,9 @@
+sections:
+  -
+    components:
+      3f2f743f-856f-404a-9c28-57ee83af4691:
+        configuration:
+          label: Administration
+      283da777-e051-4571-8089-47633a9ce706:
+        configuration:
+          label: User

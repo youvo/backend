@@ -1,5 +1,5 @@
 uuid: 4f8a84b7-c52e-4e04-87c4-62ab90a58348
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.text.body
 field_name: body
 entity_type: paragraph
 bundle: text
-label: Body
+label: Textkörper
 description: ''
 required: false
 translatable: true

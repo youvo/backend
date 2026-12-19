@@ -1,5 +1,5 @@
 uuid: a209020a-8d1d-442a-b1dc-f467d12f7abe
-langcode: en
+langcode: de
 status: false
 dependencies:
   module:
@@ -7,7 +7,7 @@ dependencies:
 _core:
   default_config_hash: QJ2aZ1xfVf59aq6Pz5X7fyUOa2HxuCoTwQ_RQjoulAU
 id: node.full
-label: 'Full content'
+label: 'Vollständiger Inhalt'
 description: ''
 targetEntityType: node
 cache: true

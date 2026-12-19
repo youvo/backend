@@ -1,5 +1,5 @@
 uuid: 12b92e29-20c9-4789-9a5a-d07205b1a92d
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.checklist.body
 field_name: body
 entity_type: paragraph
 bundle: checklist
-label: Body
+label: Textkörper
 description: ''
 required: false
 translatable: true

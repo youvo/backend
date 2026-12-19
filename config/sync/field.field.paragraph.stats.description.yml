@@ -1,5 +1,5 @@
 uuid: d3db7961-7737-4ddb-b09a-a8ecc88c4523
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.stats.description
 field_name: description
 entity_type: paragraph
 bundle: stats
-label: Description
+label: Beschreibung
 description: ''
 required: false
 translatable: true

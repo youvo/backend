@@ -1,5 +1,5 @@
 uuid: de4ef074-ff5e-4a24-bc87-4bc8254fadfd
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -13,7 +13,7 @@ id: user.organization.field_about
 field_name: field_about
 entity_type: user
 bundle: organization
-label: About
+label: Über
 description: ''
 required: false
 translatable: false

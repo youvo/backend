@@ -1,5 +1,5 @@
 uuid: 81b22f35-6e71-497b-b1a1-9bc7ba281f85
-langcode: en
+langcode: de
 status: true
 dependencies:
   module:
@@ -7,7 +7,7 @@ dependencies:
 _core:
   default_config_hash: KgGJDZFpMaz_8bTv6fN1bXS3Qi5LWmRJI9R53kEGsNQ
 id: node.teaser
-label: Teaser
+label: Anrisstext
 description: ''
 targetEntityType: node
 cache: true

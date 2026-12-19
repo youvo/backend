@@ -8,6 +8,7 @@ use Drupal\Core\Routing\RouteObjectInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\Core\Site\Settings;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\LettermintSync;
 use Drupal\lettermint_campaign\Entity\Subscription;
@@ -32,11 +33,7 @@ class PreferencesTest extends ExistingSiteBase {
 
   use MailInterceptTrait;
   use RequestTrait;
-
-  /**
-   * The message of an invalid link.
-   */
-  const string INVALID = 'This link is no longer valid.';
+  use StringTranslationTrait;
 
   /**
    * The broadcast route of the topics.
@@ -171,7 +168,7 @@ class PreferencesTest extends ExistingSiteBase {
     $response = $this->preferencesPage($token);
     $content = (string) $response->getContent();
     $this->assertPrivateResponse($response);
-    $this->assertStringContainsString('Email preferences', $content);
+    $this->assertStringContainsString((string) $this->t('Email preferences'), $content);
     $this->assertStringContainsString(Html::escape($doi_topic->getDescription()), $content);
     $direct_position = strpos($content, $direct_topic->label());
     $doi_position = strpos($content, $doi_topic->label());
@@ -188,14 +185,14 @@ class PreferencesTest extends ExistingSiteBase {
     $content = (string) $response->getContent();
     $this->assertPrivateResponse($response);
     $this->assertSame($cached_forms, $this->cachedFormCount());
-    $this->assertStringContainsString('Your preferences are saved.', $content);
-    $this->assertStringContainsString('Please confirm', $content);
+    $this->assertStringContainsString((string) $this->t('Your preferences are saved.'), $content);
+    $this->assertStringContainsString($this->pleaseConfirmText($doi_topic), $content);
     $subscription = $this->loadSubscription($user, $doi_topic);
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $subscription->getStatus());
     $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $subscription->getSource());
     $this->assertCount(1, $this->mailsTo($user));
     $this->assertTrue($this->isChecked($content, $doi_topic));
-    $this->assertStringContainsString('Awaiting your confirmation by mail.', $content);
+    $this->assertStringContainsString((string) $this->t('Awaiting your confirmation by mail.'), $content);
     $this->assertNoAddress($content, $user);
 
     // Checking the other topic subscribes directly; the pending topic stays
@@ -203,7 +200,7 @@ class PreferencesTest extends ExistingSiteBase {
     $this->interceptedMails = [];
     $content = (string) $this->preferencesPage($token, [$doi_topic, $direct_topic])
       ->getContent();
-    $this->assertStringNotContainsString('Please confirm', $content);
+    $this->assertStringNotContainsString($this->pleaseConfirmText($doi_topic), $content);
     $subscription = $this->loadSubscription($user, $direct_topic);
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
     $subscription = $this->loadSubscription($user, $doi_topic);
@@ -242,14 +239,14 @@ class PreferencesTest extends ExistingSiteBase {
     $content = (string) $this->preferencesPage($token)->getContent();
     $this->assertTrue($this->isChecked($content, $doi_topic));
     $this->assertTrue($this->isChecked($content, $direct_topic));
-    $this->assertStringContainsString('Awaiting your confirmation by mail.', $content);
+    $this->assertStringContainsString((string) $this->t('Awaiting your confirmation by mail.'), $content);
 
     $cached_forms = $this->cachedFormCount();
-    $response = $this->preferencesPage($token, [$doi_topic, $direct_topic], 'Unsubscribe from all');
+    $response = $this->preferencesPage($token, [$doi_topic, $direct_topic], (string) $this->t('Unsubscribe from all'));
     $content = (string) $response->getContent();
     $this->assertPrivateResponse($response);
     $this->assertSame($cached_forms, $this->cachedFormCount());
-    $this->assertStringContainsString('unsubscribed from all topics', $content);
+    $this->assertStringContainsString((string) $this->t('You are unsubscribed from all topics.'), $content);
     foreach ([$doi_topic, $direct_topic] as $topic) {
       $subscription = $this->loadSubscription($user, $topic);
       $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $subscription->getStatus());
@@ -285,6 +282,7 @@ class PreferencesTest extends ExistingSiteBase {
       'missing' => $this->tokens->preferences($missing),
       'malformed' => 'not-a-token',
     ];
+    $invalid_text = (string) $this->t('This link is no longer valid.');
     foreach ($invalid_tokens as $label => $invalid_token) {
       $responses = [
         $this->preferencesPage($invalid_token),
@@ -293,9 +291,9 @@ class PreferencesTest extends ExistingSiteBase {
       foreach ($responses as $response) {
         $content = (string) $response->getContent();
         $this->assertSame(200, $response->getStatusCode(), $label);
-        $this->assertStringContainsString(static::INVALID, $content, $label);
+        $this->assertStringContainsString($invalid_text, $content, $label);
         $this->assertStringNotContainsString('name="topics[', $content, $label);
-        $this->assertStringNotContainsString('Unsubscribe from all', $content, $label);
+        $this->assertStringNotContainsString((string) $this->t('Unsubscribe from all'), $content, $label);
         $this->assertPrivateResponse($response);
       }
     }
@@ -323,7 +321,7 @@ class PreferencesTest extends ExistingSiteBase {
 
     $token = $this->tokens->preferences($user);
     $content = (string) $this->preferencesPage($token)->getContent();
-    $this->assertStringContainsString('Unsubscribe from all', $content);
+    $this->assertStringContainsString((string) $this->t('Unsubscribe from all'), $content);
     $this->assertStringNotContainsString($doi_topic->label(), $content);
     $this->assertStringNotContainsString($direct_topic->label(), $content);
 
@@ -420,7 +418,7 @@ class PreferencesTest extends ExistingSiteBase {
         'form_id' => 'lettermint_campaign_preferences',
         'form_token' => $form_token,
         'topics' => [$direct_topic->id() => '1'],
-        'op' => 'Save',
+        'op' => (string) $this->t('Save'),
       ]);
       $request->setSession($request_stack->getCurrentRequest()->getSession());
       $request_stack->push($request);
@@ -590,10 +588,10 @@ class PreferencesTest extends ExistingSiteBase {
    *   The token of the link.
    * @param \Drupal\lettermint_campaign\Entity\TopicInterface[]|null $checked
    *   The topics to post as checked, or NULL for a GET.
-   * @param string $op
-   *   The button to post.
+   * @param string|null $op
+   *   The button to post, or NULL for the save button.
    */
-  protected function preferencesPage(string $token, ?array $checked = NULL, string $op = 'Save'): Response {
+  protected function preferencesPage(string $token, ?array $checked = NULL, ?string $op = NULL): Response {
 
     $method = 'GET';
     $parameters = [];
@@ -601,7 +599,7 @@ class PreferencesTest extends ExistingSiteBase {
       $method = 'POST';
       $parameters = [
         'form_id' => 'lettermint_campaign_preferences',
-        'op' => $op,
+        'op' => $op ?? (string) $this->t('Save'),
       ];
       foreach ($checked as $topic) {
         $parameters['topics'][$topic->id()] = '1';
@@ -674,6 +672,14 @@ class PreferencesTest extends ExistingSiteBase {
     $time = $this->createMock(TimeInterface::class);
     $time->method('getCurrentTime')->willReturn($now);
     return new ConsentTokens(Settings::getHashSalt(), $time);
+  }
+
+  /**
+   * Returns the message that asks to confirm a topic by mail.
+   */
+  protected function pleaseConfirmText(TopicInterface $topic): string {
+    $args = ['%topic' => $topic->label()];
+    return (string) $this->t('Please confirm %topic through the link we sent you.', $args);
   }
 
 }

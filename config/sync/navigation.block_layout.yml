@@ -1,6 +1,6 @@
 _core:
   default_config_hash: cuTeu3Ofcyr5lAUZ0bvd-Qsp3ZPDBkzOWM6iAFOQMLw
-langcode: en
+langcode: de
 sections:
   -
     layout_id: navigation_layout
@@ -12,7 +12,7 @@ sections:
         region: content
         configuration:
           id: 'navigation_menu:admin'
-          label: Administration
+          label: Verwaltung
           label_display: '0'
           provider: navigation
           level: 2
@@ -24,7 +24,7 @@ sections:
         region: footer
         configuration:
           id: navigation_user
-          label: User
+          label: Benutzer
           label_display: '0'
           provider: navigation
           status: true

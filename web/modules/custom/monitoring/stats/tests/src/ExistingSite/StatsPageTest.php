@@ -3,6 +3,7 @@
 namespace Drupal\Tests\stats\ExistingSite;
 
 use Drupal\Core\Render\BubbleableMetadata;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\projects\Entity\Project;
 use Drupal\stats\Activity\ActivitySnapshots;
 use Drupal\stats\Controller\StatsController;
@@ -14,6 +15,8 @@ use Symfony\Component\HttpFoundation\Request;
  */
 #[Group('stats')]
 class StatsPageTest extends StatsTestBase {
+
+  use StringTranslationTrait;
 
   /**
    * The period bar switches the type and steps between periods.
@@ -159,12 +162,12 @@ class StatsPageTest extends StatsTestBase {
 
     $calculator = $this->container->get('stats.calculator');
     $cards = [
-      'creatives' => ['Registered creatives', 'countCreatives'],
-      'organizations' => ['Registered organizations', 'countOrganizations'],
-      'open' => ['Open projects', 'countOpenProjects'],
-      'ongoing' => ['Ongoing projects', 'countOngoingProjects'],
-      'completed' => ['Completed projects', 'countCompletedProjects'],
-      'mediated' => ['Mediated projects', 'countMediatedProjects'],
+      'creatives' => [(string) $this->t('Registered creatives'), 'countCreatives'],
+      'organizations' => [(string) $this->t('Registered organizations'), 'countOrganizations'],
+      'open' => [(string) $this->t('Open projects'), 'countOpenProjects'],
+      'ongoing' => [(string) $this->t('Ongoing projects'), 'countOngoingProjects'],
+      'completed' => [(string) $this->t('Completed projects'), 'countCompletedProjects'],
+      'mediated' => [(string) $this->t('Mediated projects'), 'countMediatedProjects'],
     ];
 
     // Without a period, the page starts on all time and its totals equal the
@@ -172,7 +175,7 @@ class StatsPageTest extends StatsTestBase {
     $this->drupalGet('stats');
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->elementTextEquals('css', '.stats-period-heading', 'All time');
-    $this->assertSession()->elementTextEquals('css', '.stats-overview .stats-section-title', 'Overview');
+    $this->assertSession()->elementTextEquals('css', '.stats-overview .stats-section-title', (string) $this->t('Overview'));
     $today = (new \DateTimeImmutable('now', $this->timezone()))->format('d.m.Y');
     $this->assertSession()->elementTextContains('css', '.stats-overview .stats-section-hint', 'As of ' . $today);
     $this->assertCount(6, $this->getSession()->getPage()->findAll('css', '.stats-overview > .stats-card'));
@@ -251,10 +254,11 @@ class StatsPageTest extends StatsTestBase {
     $this->assertSame('2018-01-01', $from->getValue());
     $to = $this->assertSession()->elementExists('css', '.stats-range-form input[name="to"].form-element--type-date');
     $this->assertSame('2018-12-31', $to->getValue());
-    $this->assertSession()->elementExists('css', '.stats-range-form input.button--primary[value="Apply"]');
+    $apply = (string) $this->t('Apply');
+    $this->assertSession()->elementExists('css', '.stats-range-form input.button--primary[value="' . $apply . '"]');
     $this->assertSession()->elementNotExists('css', '.stats-range-form [required], .stats-range-form .form-required');
 
-    $this->submitForm(['from' => '2018-03-05', 'to' => '2018-04-20'], 'Apply');
+    $this->submitForm(['from' => '2018-03-05', 'to' => '2018-04-20'], $apply);
     $this->assertSame(['period' => 'custom', 'from' => '2018-03-05', 'to' => '2018-04-20'], $this->linkQuery($this->getUrl()));
     $this->assertSession()->elementTextContains('css', '.stats-period-heading', '05.03.2018 – 20.04.2018');
     $previous = $this->assertSession()->elementExists('css', '.stats-stepper a[data-step="previous"]');
@@ -262,15 +266,15 @@ class StatsPageTest extends StatsTestBase {
     $this->assertSame('2018-03-05', $this->assertSession()->fieldExists('from')->getValue());
 
     // A range covering a calendar quarter stays custom, so the form stays.
-    $this->submitForm(['from' => '2018-04-01', 'to' => '2018-06-30'], 'Apply');
+    $this->submitForm(['from' => '2018-04-01', 'to' => '2018-06-30'], $apply);
     $this->assertSession()->elementTextContains('css', '.stats-period-heading', '01.04.2018 – 30.06.2018');
     $this->assertSession()->elementExists('css', '.stats-range-form');
 
     // Missing days and a range ending before it starts stay on the form.
-    $this->submitForm(['from' => '', 'to' => ''], 'Apply');
+    $this->submitForm(['from' => '', 'to' => ''], $apply);
     $this->assertSession()->pageTextContains('Enter a start date.');
     $this->assertSession()->pageTextContains('Enter an end date.');
-    $this->submitForm(['from' => '2018-05-01', 'to' => '2018-04-01'], 'Apply');
+    $this->submitForm(['from' => '2018-05-01', 'to' => '2018-04-01'], $apply);
     $this->assertSession()->pageTextContains('The end date must not be before the start date.');
     $this->assertSession()->elementTextContains('css', '.stats-period-heading', '01.04.2018 – 30.06.2018');
 
@@ -282,7 +286,7 @@ class StatsPageTest extends StatsTestBase {
       $this->assertSame('2014-01-01', $field->getAttribute('min'));
       $this->assertSame($today, $field->getAttribute('max'));
     }
-    $this->submitForm(['from' => '2013-12-31', 'to' => '2014-01-10'], 'Apply');
+    $this->submitForm(['from' => '2013-12-31', 'to' => '2014-01-10'], $apply);
     $this->assertSession()->pageTextContains('The start date must not be before 01.01.2014, as there is no data before.');
     // A range running past today, as the next step of a custom range, shows
     // today in the form. The range ends on the last day of the current year,
@@ -296,7 +300,7 @@ class StatsPageTest extends StatsTestBase {
       return;
     }
     $tomorrow = $now->modify('+1 day')->format('Y-m-d');
-    $this->submitForm(['from' => '2014-01-01', 'to' => $tomorrow], 'Apply');
+    $this->submitForm(['from' => '2014-01-01', 'to' => $tomorrow], $apply);
     $this->assertSession()->pageTextContains('The end date must not be after today.');
   }
 
@@ -336,7 +340,7 @@ class StatsPageTest extends StatsTestBase {
 
     // The hidden table has one row per month and one column per series.
     $this->assertSession()->elementExists('xpath', '//div[@id="stats-flow"]/following-sibling::div//div[contains(@class, "visually-hidden")]//table');
-    $this->assertSame(['1', '1', '2', '1', '1', '0', '1', '0', '0', '0', '0', '0'], $this->chartColumn('stats-flow', 'Published'));
+    $this->assertSame(['1', '1', '2', '1', '1', '0', '1', '0', '0', '0', '0', '0'], $this->chartColumn('stats-flow', (string) $this->t('Published')));
 
     // The cohort card explains itself in a line under its title.
     $this->assertSession()->elementTextEquals('css', '.stats-card[aria-describedby="stats-cohort-description"] p#stats-cohort-description', 'Projects first published in the period and how far they got');

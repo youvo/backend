@@ -1,0 +1,4 @@
+label: Local
+settings:
+  on_label: Local
+  off_label: Remote

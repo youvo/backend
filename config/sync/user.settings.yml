@@ -1,7 +1,7 @@
 _core:
   default_config_hash: BYQgQHMeudZhYH9AZisrOqEu6SVrvmg-ddUMf-pKmtk
-langcode: en
-anonymous: Anonymous
+langcode: de
+anonymous: Anonym
 verify_mail: false
 notify:
   cancel_confirm: true

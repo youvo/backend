@@ -1,0 +1,28 @@
+label: 'Project Lifecycle'
+type_settings:
+  states:
+    draft:
+      label: Draft
+    completed:
+      label: Completed
+    ongoing:
+      label: Ongoing
+    open:
+      label: Open
+    pending:
+      label: Pending
+    declined:
+      label: Declined
+  transitions:
+    decline:
+      label: 'Project Decline'
+    complete:
+      label: 'Project Complete'
+    mediate:
+      label: 'Project Mediate'
+    publish:
+      label: 'Project Publish'
+    reset:
+      label: 'Project Reset'
+    submit:
+      label: 'Project Submit'

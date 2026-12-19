@@ -3,6 +3,7 @@
 namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 
 use Drupal\Component\Plugin\Exception\PluginNotFoundException;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintMessageLink;
@@ -30,6 +31,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 class CampaignStatsTest extends ExistingSiteBase {
 
   use CampaignTestTrait;
+  use StringTranslationTrait;
 
   /**
    * The seconds of a day.
@@ -307,19 +309,27 @@ class CampaignStatsTest extends ExistingSiteBase {
 
     $this->drupalGet($path);
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('based on 2 tracked messages');
-    $this->assertSession()->pageTextContains('based on 1 tracked message');
+    foreach ([2, 1] as $count) {
+      $tracked = $this->formatPlural($count, 'based on 1 tracked message', 'based on @count tracked messages');
+      $this->assertSession()->pageTextContains((string) $tracked);
+    }
     $this->assertSession()->pageTextContains((string) $first->label());
-    $this->assertSession()->pageTextContains('until the campaign is closed');
-    $this->assertSession()->pageTextContains('Outcomes');
+    $open_note = (string) $this->t('The numbers change until the campaign is closed, 30 days after sending. Test messages never count.');
+    $this->assertSession()->pageTextContains($open_note);
+    $this->assertSession()->pageTextContains((string) $this->t('Outcomes'));
 
     $snapshot = $this->campaignStats->forCampaign($campaign);
     $campaign->close(time(), $snapshot)->save();
     $this->assertStringNotContainsString((string) $first->label(), serialize($campaign->getStats()));
     $this->drupalGet($path);
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('The numbers are final');
-    $this->assertSession()->pageTextNotContains('until the campaign is closed');
+    $closed_note = $this->t('The numbers are final: the campaign was closed on @date.', [
+      '@date' => $this->container
+        ->get('date.formatter')
+        ->format((int) $campaign->getClosedAt(), 'short'),
+    ]);
+    $this->assertSession()->pageTextContains((string) $closed_note);
+    $this->assertSession()->pageTextNotContains($open_note);
     $this->assertSession()->pageTextContains((string) $first->label());
     // A target that is gone falls back to its type and ID.
     $this->assertSession()->pageTextContains('user:' . $gone_id);

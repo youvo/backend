@@ -1,5 +1,5 @@
 uuid: c0e9d4f0-626d-46f4-991f-2df4c62f7527
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -32,7 +32,7 @@ id: paragraph.download.files
 field_name: files
 entity_type: paragraph
 bundle: download
-label: Files
+label: Dateien
 description: ''
 required: false
 translatable: true

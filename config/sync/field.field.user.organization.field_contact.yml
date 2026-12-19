@@ -1,5 +1,5 @@
 uuid: 5dd57fcf-9e92-47e7-8510-223bdd035478
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: user.organization.field_contact
 field_name: field_contact
 entity_type: user
 bundle: organization
-label: Contact
+label: Kontakt
 description: ''
 required: false
 translatable: false

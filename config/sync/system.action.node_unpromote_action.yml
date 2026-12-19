@@ -1,5 +1,5 @@
 uuid: 2af6268d-f3b4-43ee-b926-79a17aaf508c
-langcode: en
+langcode: de
 status: true
 dependencies:
   module:
@@ -7,7 +7,7 @@ dependencies:
 _core:
   default_config_hash: JBptjnfuOMtsdKygklXxoOgeOCTMtQxlkymjnnj-cC0
 id: node_unpromote_action
-label: 'Remove content from front page'
+label: 'Inhalt von der Startseite entfernen'
 type: node
 plugin: node_unpromote_action
 configuration: {  }

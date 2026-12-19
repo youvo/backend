@@ -3,6 +3,7 @@
 namespace Drupal\Tests\user_types\ExistingSite;
 
 use Behat\Mink\Driver\BrowserKitDriver;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
 use Drupal\organizations\Entity\Organization;
 use Drupal\user\OneTimeAuthentication;
@@ -18,6 +19,8 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
  */
 #[Group('user_types')]
 class PasswordResetFlowTest extends ExistingSiteBase {
+
+  use StringTranslationTrait;
 
   /**
    * A password the policies accept.
@@ -114,7 +117,7 @@ class PasswordResetFlowTest extends ExistingSiteBase {
       'password[pass1]' => static::SHORT,
       'password[pass2]' => static::SHORT,
     ], 'Passwort speichern');
-    $this->assertSession()->pageTextContains('at least 10 characters');
+    $this->assertSession()->pageTextContains((string) $this->formatPlural(10, 'Password length must be at least 1 character.', 'Password length must be at least @count characters.'));
     $this->assertTrue($this->checkPassword($user, 'password'));
 
     // A valid password leads to the frontend login, which opens the

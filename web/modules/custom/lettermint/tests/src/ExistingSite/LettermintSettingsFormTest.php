@@ -3,6 +3,7 @@
 namespace Drupal\Tests\lettermint\ExistingSite;
 
 use Drupal\Core\Config\Config;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
@@ -11,6 +12,8 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
  */
 #[Group('lettermint')]
 class LettermintSettingsFormTest extends ExistingSiteBase {
+
+  use StringTranslationTrait;
 
   /**
    * The settings before the test.
@@ -68,7 +71,8 @@ class LettermintSettingsFormTest extends ExistingSiteBase {
     $this->assertSession()->fieldDisabled('webhook[events][Engagement][message.opened]');
     $this->assertSession()->fieldEnabled('webhook[events][Delivery][message.sent]');
 
-    $this->submitForm(['webhook[events][Delivery][message.sent]' => TRUE], 'Save configuration');
+    $save = (string) $this->t('Save configuration');
+    $this->submitForm(['webhook[events][Delivery][message.sent]' => TRUE], $save);
     $events = $this->getSettings()->get('webhook.events');
     $this->assertContains('message.sent', $events);
     $this->assertContains('message.opened', $events);

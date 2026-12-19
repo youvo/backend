@@ -4,6 +4,7 @@ namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 
 use Drupal\Core\Entity\EntityStorageException;
 use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint_campaign\Entity\Campaign;
 use Drupal\lettermint_campaign\Entity\Subscription;
@@ -18,6 +19,8 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
  */
 #[Group('lettermint_campaign')]
 class TopicTest extends ExistingSiteBase {
+
+  use StringTranslationTrait;
 
   /**
    * The suffix that makes the IDs of this test unique.
@@ -194,7 +197,10 @@ class TopicTest extends ExistingSiteBase {
     $html = (string) $this->container
       ->get('renderer')
       ->renderInIsolation($form);
-    $this->assertStringContainsString('can not be deleted', $html);
+    $explanation = $this->t('%topic has subscriptions, which stay as proof of consent. A topic with subscriptions can not be deleted.', [
+      '%topic' => $topic->label(),
+    ]);
+    $this->assertStringContainsString((string) $explanation, $html);
   }
 
   /**
@@ -228,7 +234,10 @@ class TopicTest extends ExistingSiteBase {
     $html = (string) $this->container
       ->get('renderer')
       ->renderInIsolation($form);
-    $this->assertStringContainsString('has campaigns', $html);
+    $explanation = $this->t('%topic has campaigns, which stay as records. A topic with campaigns can not be deleted.', [
+      '%topic' => $topic->label(),
+    ]);
+    $this->assertStringContainsString((string) $explanation, $html);
   }
 
   /**

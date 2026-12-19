@@ -1,5 +1,5 @@
 uuid: ea56125d-2b61-464e-8a6f-40790464ed7f
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: user.organization.field_country
 field_name: field_country
 entity_type: user
 bundle: organization
-label: Country
+label: Land
 description: ''
 required: false
 translatable: false

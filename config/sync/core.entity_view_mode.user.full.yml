@@ -1,5 +1,5 @@
 uuid: 67647f5f-3b1b-4027-82f6-c61704ba3c17
-langcode: en
+langcode: de
 status: false
 dependencies:
   module:
@@ -7,7 +7,7 @@ dependencies:
 _core:
   default_config_hash: ZbXunWS_xAvMZXFfinyvClDAb_RCVLt7gAzE3v16E-Q
 id: user.full
-label: 'User account'
+label: Benutzerkonto
 description: ''
 targetEntityType: user
 cache: true

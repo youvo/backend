@@ -1,5 +1,5 @@
 uuid: 168ac346-4204-491c-9880-7a06d34e43ce
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.excursus.body
 field_name: body
 entity_type: paragraph
 bundle: excursus
-label: Body
+label: Textkörper
 description: ''
 required: false
 translatable: true

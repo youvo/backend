@@ -5,6 +5,7 @@ namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Form\FormState;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint_campaign\CampaignPromotionManager;
 use Drupal\lettermint_campaign\Entity\Campaign;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
@@ -22,6 +23,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 class CampaignAdminTest extends ExistingSiteBase {
 
   use CampaignTestTrait;
+  use StringTranslationTrait;
 
   /**
    * The path of the campaign list.
@@ -89,7 +91,7 @@ class CampaignAdminTest extends ExistingSiteBase {
       'preheader[0][value]' => 'What is new',
       'body[0][value]' => "Hello O'Neil & friends",
       'topic' => $this->topic->id(),
-    ], 'Save');
+    ], (string) $this->t('Save'));
     $campaign = $this->loadCampaignByLabel($label);
     $this->assertSame(CampaignInterface::STATUS_DRAFT, $campaign->getStatus());
     $this->assertSame("O'Neil's news", $campaign->getSubject());
@@ -102,14 +104,15 @@ class CampaignAdminTest extends ExistingSiteBase {
     $this->assertSame([], $campaign->getPromotions());
     $this->assertSession()->addressEquals(static::COLLECTION);
     $this->assertSession()->pageTextContains($label);
-    $this->assertSession()->elementTextContains('css', '.gin-status', 'Draft');
+    $this->assertSession()
+      ->elementTextContains('css', '.gin-status', (string) $this->t('Draft'));
 
     $this->drupalGet(static::COLLECTION . '/' . $campaign->id() . '/schedule');
     $date = date('Y-m-d', strtotime('+1 year'));
     $this->submitForm([
       'scheduled_at[date]' => $date,
       'scheduled_at[time]' => '12:00:00',
-    ], 'Schedule');
+    ], (string) $this->t('Schedule'));
     $campaign = $this->reloadCampaign($campaign);
     $this->assertSame(CampaignInterface::STATUS_SCHEDULED, $campaign->getStatus());
     $this->assertGreaterThan(time(), $campaign->getScheduledAt());
@@ -119,13 +122,13 @@ class CampaignAdminTest extends ExistingSiteBase {
     $this->assertSession()->statusCodeEquals(200);
 
     $this->drupalGet(static::COLLECTION . '/' . $campaign->id() . '/unschedule');
-    $this->submitForm([], 'Unschedule');
+    $this->submitForm([], (string) $this->t('Unschedule'));
     $campaign = $this->reloadCampaign($campaign);
     $this->assertSame(CampaignInterface::STATUS_DRAFT, $campaign->getStatus());
     $this->assertNull($campaign->getScheduledAt());
 
     $this->drupalGet(static::COLLECTION . '/' . $campaign->id() . '/cancel');
-    $this->submitForm([], 'Cancel campaign');
+    $this->submitForm([], (string) $this->t('Cancel campaign'));
     $campaign = $this->reloadCampaign($campaign);
     $this->assertSame(CampaignInterface::STATUS_CANCELED, $campaign->getStatus());
 
@@ -147,8 +150,9 @@ class CampaignAdminTest extends ExistingSiteBase {
     $this->submitForm([
       'scheduled_at[date]' => date('Y-m-d', strtotime('-1 day')),
       'scheduled_at[time]' => '12:00:00',
-    ], 'Schedule');
-    $this->assertSession()->pageTextContains('in the future');
+    ], (string) $this->t('Schedule'));
+    $past_message = $this->t('The time to send has to be in the future.');
+    $this->assertSession()->pageTextContains((string) $past_message);
     $campaign = $this->reloadCampaign($campaign);
     $this->assertSame(CampaignInterface::STATUS_DRAFT, $campaign->getStatus());
   }
@@ -206,7 +210,7 @@ class CampaignAdminTest extends ExistingSiteBase {
       'label' => [['value' => "O'Neil's stale edit"]],
       'subject' => [['value' => 'Stale subject']],
       'topic' => $this->topic->id(),
-      'op' => 'Save',
+      'op' => (string) $this->t('Save'),
     ]);
 
     $this->assertNotSame([], $form_state->getErrors());
@@ -232,7 +236,7 @@ class CampaignAdminTest extends ExistingSiteBase {
         'date' => date('Y-m-d', strtotime('+1 day')),
         'time' => '12:00:00',
       ],
-      'op' => 'Schedule',
+      'op' => (string) $this->t('Schedule'),
     ]);
     $draft_status = $this->reloadCampaign($draft)->getStatus();
     $this->assertSame(CampaignInterface::STATUS_SENDING, $draft_status);
@@ -243,7 +247,7 @@ class CampaignAdminTest extends ExistingSiteBase {
     $stale_scheduled = $this->reloadCampaign($scheduled);
     $this->startThroughSender($scheduled);
     $this->submitStaleForm($stale_scheduled, 'unschedule', [
-      'op' => 'Unschedule',
+      'op' => (string) $this->t('Unschedule'),
     ]);
     $scheduled_status = $this->reloadCampaign($scheduled)->getStatus();
     $this->assertSame(CampaignInterface::STATUS_SENDING, $scheduled_status);
@@ -417,7 +421,7 @@ class CampaignAdminTest extends ExistingSiteBase {
       'subject' => [['value' => 'Promoted subject']],
       'topic' => $this->topic->id(),
       'promotions' => $promotions,
-      'op' => 'Save',
+      'op' => (string) $this->t('Save'),
     ]);
     $this->container
       ->get('form_builder')

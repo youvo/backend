@@ -1,5 +1,5 @@
 uuid: d6d67d1b-b85c-4ee6-81ab-4678653cf7f7
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.illustration.body
 field_name: body
 entity_type: paragraph
 bundle: illustration
-label: Body
+label: Textkörper
 description: ''
 required: false
 translatable: true

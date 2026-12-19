@@ -1,5 +1,5 @@
 uuid: 55ed2b14-7800-45ec-aba7-7db5381d1b3c
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: taxonomy_term.skills.machine_name
 field_name: machine_name
 entity_type: taxonomy_term
 bundle: skills
-label: 'Machine name'
+label: Systemname
 description: ''
 required: true
 translatable: false
