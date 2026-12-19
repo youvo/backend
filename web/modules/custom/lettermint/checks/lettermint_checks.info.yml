@@ -7,3 +7,4 @@ dependencies:
   - lettermint:lettermint
   - lettermint:lettermint_broadcast
   - lettermint:lettermint_transactional
+'interface translation project': lettermint_checks

@@ -41,13 +41,15 @@ class CorrespondenceDeliveryTest extends MailerExistingSiteTestBase {
     $entry = $this->createMailEntry();
     $this->createMessage($entry, 'hard_bounced');
 
+    $not_delivered = (string) $this->t('Not delivered');
     $html = $this->renderEntry($entry);
-    $this->assertStringContainsString((string) $this->t('Not delivered'), $html);
+    $this->assertStringContainsString($not_delivered, $html);
     $this->assertStringContainsString('logbook-timeline-failed', $html);
 
     $failed_entry = $this->createMailEntry('failed');
     $this->createMessage($failed_entry, 'hard_bounced');
-    $this->assertSame(1, substr_count($this->renderEntry($failed_entry), 'Not delivered'));
+    $failed_html = $this->renderEntry($failed_entry);
+    $this->assertSame(1, substr_count($failed_html, $not_delivered));
   }
 
   /**

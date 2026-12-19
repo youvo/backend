@@ -3,6 +3,7 @@
 namespace Drupal\Tests\lettermint_checks\ExistingSite;
 
 use Drupal\Core\Site\Settings;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Event\LettermintWebhook;
@@ -26,6 +27,7 @@ class BroadcastScenariosTest extends ExistingSiteBase {
 
   use BroadcastTestTrait;
   use CheckRunTestTrait;
+  use StringTranslationTrait;
 
   /**
    * The ID of the temporary broadcast route.
@@ -202,7 +204,8 @@ class BroadcastScenariosTest extends ExistingSiteBase {
 
     $this->useTokens(NULL, 'lm_team_test');
     $requirements = array_map('strval', $scenario->requirements());
-    $this->assertContains('No sending token is configured.', $requirements);
+    $missing_token = (string) $this->t('No sending token is configured.');
+    $this->assertContains($missing_token, $requirements);
   }
 
   /**

@@ -375,10 +375,11 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
       $this->pickField(0) => $second->label() . ' (' . $second->id() . ')',
     ];
     $this->drupalGet('admin/content/lettermint/campaigns/add');
-    $this->submitForm($values, 'Add another pick');
+    $add_pick = (string) $this->t('Add another pick');
+    $this->submitForm($values, $add_pick);
     $this->submitForm([
       $this->pickField(1) => $first->label() . ' (' . $first->id() . ')',
-    ], 'Add another pick');
+    ], $add_pick);
     $this->submitForm([], (string) $this->t('Save'));
 
     $campaigns = $this->container

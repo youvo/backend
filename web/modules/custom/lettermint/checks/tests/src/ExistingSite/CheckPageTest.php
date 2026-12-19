@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\lettermint_checks\ExistingSite;
 
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint_checks\CheckExpectation;
@@ -18,6 +19,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 class CheckPageTest extends ExistingSiteBase {
 
   use CheckRunTestTrait;
+  use StringTranslationTrait;
 
   /**
    * The path of the checks page.
@@ -100,11 +102,11 @@ class CheckPageTest extends ExistingSiteBase {
     $assert = $this->assertSession();
     $xpath = '//details[contains(., "' . $label . '")]';
     $text = $assert->elementExists('xpath', $xpath)->getText();
-    $this->assertStringContainsString('Waiting', $text);
+    $this->assertStringContainsString((string) $this->t('Waiting'), $text);
     $this->assertStringContainsString($email, $text);
     $this->assertStringContainsString('Successfully delivered', $text);
     $assert->responseContains('http-equiv="refresh"');
-    $assert->pageTextContains('Waiting for cron');
+    $assert->pageTextContains((string) $this->t('Waiting for cron'));
   }
 
 }

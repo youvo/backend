@@ -1,0 +1,97 @@
+# German translation of youvo Lettermint.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: youvo_lettermint\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+
+msgid "Campaigns"
+msgstr "Kampagnen"
+
+msgid "Topics"
+msgstr "Themen"
+
+msgid "Mails to the organization do not arrive: @problem"
+msgstr "E-Mails an die Organisation kommen nicht an: @problem"
+
+msgid "Topic subscribers by user type"
+msgstr "Abonnenten des Themas nach Nutzertyp"
+
+msgid "User type"
+msgstr "Nutzertyp"
+
+msgid "All subscribers"
+msgstr "Alle Abonnenten"
+
+msgid "Creatives"
+msgstr "Kreative"
+
+msgid "Organizations"
+msgstr "Organisationen"
+
+msgid "Prospects"
+msgstr "Interessenten"
+
+msgid "Projects"
+msgstr "Projekte"
+
+msgid "How the projects are chosen"
+msgstr "So werden die Projekte ausgewählt"
+
+msgid "Each recipient gets up to the number of projects set below, filled in this order. Staff and test addresses skip the skill matches; organizations get no projects."
+msgstr "Jeder Empfänger bekommt bis zu der unten eingestellten Anzahl an Projekten, aufgefüllt in dieser Reihenfolge. Mitarbeitende und Testadressen überspringen die Skill-Treffer; Organisationen bekommen keine Projekte."
+
+msgid "Editorial picks: the projects chosen below, in their order. A pick is left out once it is no longer open, is archived or hidden."
+msgstr "Redaktionelle Auswahl: die unten gewählten Projekte, in ihrer Reihenfolge. Ein Projekt entfällt, sobald es nicht mehr offen ist, archiviert oder verborgen wird."
+
+msgid "Skill matches, for creatives only: the open projects that share the most skills with them, the newest first among equal matches."
+msgstr "Skill-Treffer, nur für Kreative: die offenen Projekte mit den meisten gemeinsamen Skills, bei gleich vielen Treffern die neuesten zuerst."
+
+msgid "The newest open projects fill the remaining slots."
+msgstr "Die neuesten offenen Projekte füllen die übrigen Plätze."
+
+msgid "Editorial picks"
+msgstr "Redaktionelle Auswahl"
+
+msgid "Leave empty to choose the projects by skills and age only."
+msgstr "Leer lassen, um die Projekte nur nach Skills und Alter auszuwählen."
+
+msgid "Pick @number"
+msgstr "Auswahl @number"
+
+msgid "Add another pick"
+msgstr "Weiteres Projekt auswählen"
+
+msgid "Number of projects"
+msgstr "Anzahl der Projekte"
+
+msgid "The most projects a recipient gets, picks included."
+msgstr "Die höchste Anzahl an Projekten, die ein Empfänger bekommt, die redaktionelle Auswahl eingeschlossen."
+
+msgid "Lettermint does not deliver mails to this address (@reason)."
+msgstr "Lettermint stellt keine E-Mails an diese Adresse zu (@reason)."
+
+msgid "The last mail to this address did not arrive."
+msgstr "Die letzte E-Mail an diese Adresse ist nicht angekommen."
+
+msgid "Newsletter"
+msgstr "Newsletter"
+
+msgid "Whether the user chose the newsletter topics."
+msgstr "Ob der Nutzer die Newsletter-Themen gewählt hat."
+
+msgid "Whether the user subscribed to a newsletter topic or awaits the confirmation."
+msgstr "Ob der Nutzer ein Newsletter-Thema abonniert hat oder dessen Bestätigung aussteht."
+
+msgid "Delivered"
+msgstr "Zugestellt"
+
+msgid "Delivery delayed"
+msgstr "Zustellung verzögert"
+
+msgid "Not delivered"
+msgstr "Nicht zugestellt"

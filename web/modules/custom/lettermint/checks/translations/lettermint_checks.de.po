@@ -1,0 +1,191 @@
+# German translation of Lettermint Checks.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: lettermint_checks\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgid "Checks"
+msgstr "Checks"
+
+msgid "Run Lettermint checks"
+msgstr "Lettermint-Checks ausführen"
+
+msgid "Run check scenarios, which send test mails from the live site, and see their results."
+msgstr "Check-Szenarien ausführen, die Test-E-Mails von der Live-Website senden, und ihre Ergebnisse ansehen."
+
+msgid "Lettermint checks"
+msgstr "Lettermint-Checks"
+
+msgid "Prove that sending and the webhooks work, with test mails."
+msgstr "Mit Test-E-Mails prüfen, ob der Versand und die Webhooks funktionieren."
+
+msgid "1 webhook event"
+msgid_plural "@count webhook events"
+msgstr[0] "1 Webhook-Ereignis"
+msgstr[1] "@count Webhook-Ereignisse"
+
+msgid "1 broadcast item"
+msgid_plural "@count broadcast items"
+msgstr[0] "1 Broadcast-Eintrag"
+msgstr[1] "@count Broadcast-Einträge"
+
+msgid "Broadcast route"
+msgstr "Broadcast-Route"
+
+msgid "The route the broadcast scenarios send through."
+msgstr "Die Route, über die die Broadcast-Szenarien senden."
+
+msgid "Staff inbox"
+msgstr "Postfach des Teams"
+
+msgid "The inbox the manual scenarios send to: your own address or a check recipient of the settings."
+msgstr "Das Postfach, an das die manuellen Szenarien senden: die eigene Adresse oder ein Prüfempfänger aus den Einstellungen."
+
+msgid "The check %label did not start: it misses requirements or would send to an address that is not allowed."
+msgstr "Der Check %label wurde nicht gestartet: Ihm fehlen Voraussetzungen oder er würde an eine nicht erlaubte Adresse senden."
+
+msgid "The check %label started. Its result shows below as the webhooks arrive."
+msgstr "Der Check %label wurde gestartet. Sein Ergebnis erscheint unten, sobald die Webhooks eintreffen."
+
+msgid "Missing requirements"
+msgstr "Fehlende Voraussetzungen"
+
+msgid "Scenarios"
+msgstr "Szenarien"
+
+msgid "Scenario"
+msgstr "Szenario"
+
+msgid "Run"
+msgstr "Starten"
+
+msgid "No check scenarios are available."
+msgstr "Es sind keine Check-Szenarien verfügbar."
+
+msgid "Runs"
+msgstr "Durchläufe"
+
+msgid "No check ran in the last 30 days."
+msgstr "In den letzten 30 Tagen lief kein Check."
+
+msgid "Started @time by @name."
+msgstr "Gestartet am @time von @name."
+
+msgid "a deleted user"
+msgstr "einem gelöschten Nutzer"
+
+msgid "@description (@time)"
+msgstr "@description (@time)"
+
+msgid "Deleted message"
+msgstr "Gelöschte Nachricht"
+
+msgid "Yes"
+msgstr "Ja"
+
+msgid "No"
+msgstr "Nein"
+
+msgid "Recipient"
+msgstr "Empfänger"
+
+msgid "Expected"
+msgstr "Erwartet"
+
+msgid "Received"
+msgstr "Empfangen"
+
+msgid "Met"
+msgstr "Erfüllt"
+
+msgid "or @events"
+msgstr "oder @events"
+
+msgid "Waiting for cron"
+msgstr "Wartet auf Cron"
+
+msgid "Cron sends the broadcast items and processes the webhook events. The page refreshes every 15 seconds while a run waits."
+msgstr "Cron versendet die Broadcast-Einträge und verarbeitet die Webhook-Ereignisse. Solange ein Durchlauf wartet, lädt die Seite alle 15 Sekunden neu."
+
+msgid "Passed"
+msgstr "Bestanden"
+
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+msgid "Waiting"
+msgstr "Wartet"
+
+msgid "Manual"
+msgstr "Manuell"
+
+msgid "Transactional: out-of-band bounce"
+msgstr "Transaktional: nachträglicher Bounce"
+
+msgid "Sends a mail through the mailer of the site to dsn@lettermint.dev. Passes once Lettermint reports the delivery, then the hard bounce, or on \"suppressed\" when an earlier run suppressed the address."
+msgstr "Sendet eine E-Mail über den Mailer der Website an dsn@lettermint.dev. Besteht, sobald Lettermint die Zustellung und danach den Hard Bounce meldet, oder bei „suppressed“, wenn ein früherer Durchlauf die Adresse gesperrt hat."
+
+msgid "Broadcast: engagement"
+msgstr "Broadcast: Interaktion"
+
+msgid "Sends a broadcast through the chosen route to the chosen staff inbox. Open the mail and click its link. The run lists the events as they arrive."
+msgstr "Sendet einen Broadcast über die gewählte Route an das gewählte Postfach des Teams. Die E-Mail öffnen und ihren Link anklicken. Der Durchlauf listet die Ereignisse, sobald sie eintreffen."
+
+msgid "No runtime team token is configured."
+msgstr "Es ist kein Team-Token für die Laufzeit eingerichtet."
+
+msgid "No webhook ID is configured."
+msgstr "Es ist keine Webhook-ID eingerichtet."
+
+msgid "Transactional: soft bounce"
+msgstr "Transaktional: Soft Bounce"
+
+msgid "Sends a mail through the mailer of the site to softbounce@lettermint.dev. Passes once Lettermint reports the soft bounce."
+msgstr "Sendet eine E-Mail über den Mailer der Website an softbounce@lettermint.dev. Besteht, sobald Lettermint den Soft Bounce meldet."
+
+msgid "No sending token is configured."
+msgstr "Es ist kein Sende-Token eingerichtet."
+
+msgid "No broadcast route exists."
+msgstr "Es gibt keine Broadcast-Route."
+
+msgid "Transactional: delivered"
+msgstr "Transaktional: zugestellt"
+
+msgid "Sends a mail through the mailer of the site to ok@lettermint.dev. Passes once Lettermint reports it created and delivered."
+msgstr "Sendet eine E-Mail über den Mailer der Website an ok@lettermint.dev. Besteht, sobald Lettermint sie als angenommen und zugestellt meldet."
+
+msgid "Broadcast: spam complaint"
+msgstr "Broadcast: Spam-Beschwerde"
+
+msgid "Sends a broadcast through the chosen route to spamcomplaint@lettermint.dev. Passes on the delivery and the spam complaint, or on \"suppressed\" when an earlier run suppressed the address."
+msgstr "Sendet einen Broadcast über die gewählte Route an spamcomplaint@lettermint.dev. Besteht bei Zustellung und Spam-Beschwerde, oder bei „suppressed“, wenn ein früherer Durchlauf die Adresse gesperrt hat."
+
+msgid "The check mail does not go through a Lettermint transport."
+msgstr "Die Check-E-Mail läuft nicht über einen Lettermint-Transport."
+
+msgid "No default transactional route exists."
+msgstr "Es gibt keine transaktionale Standard-Route."
+
+msgid "Transactional: hard bounce"
+msgstr "Transaktional: Hard Bounce"
+
+msgid "Sends a mail through the mailer of the site to hardbounce@lettermint.dev. Passes on the hard bounce and its suppression, or on \"suppressed\" when an earlier run suppressed the address."
+msgstr "Sendet eine E-Mail über den Mailer der Website an hardbounce@lettermint.dev. Besteht beim Hard Bounce und dessen Sperre, oder bei „suppressed“, wenn ein früherer Durchlauf die Adresse gesperrt hat."
+
+msgid "Broadcast: mixed batch"
+msgstr "Broadcast: gemischter Stapel"
+
+msgid "Sends one broadcast batch through the chosen route to all five Lettermint test addresses. Passes once each address reports its outcome, as in the transactional checks."
+msgstr "Sendet einen Broadcast-Stapel über die gewählte Route an alle fünf Lettermint-Testadressen. Besteht, sobald jede Adresse ihr Ergebnis meldet, wie in den transaktionalen Checks."
+
+msgid "Lettermint check"
+msgstr "Lettermint-Check"
