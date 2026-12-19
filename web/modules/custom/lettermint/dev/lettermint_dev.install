@@ -1,0 +1,84 @@
+<?php
+
+/**
+ * @file
+ * Install hooks of the Lettermint Dev module.
+ */
+
+/**
+ * Implements hook_schema().
+ */
+function lettermint_dev_schema(): array {
+  $schema['lettermint_dev_request'] = [
+    'description' => 'The logged webhook deliveries.',
+    'fields' => [
+      'id' => [
+        'type' => 'serial',
+        'not null' => TRUE,
+      ],
+      'created' => [
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+      'source' => [
+        'description' => 'incoming, compose or replay.',
+        'type' => 'varchar',
+        'length' => 16,
+        'not null' => TRUE,
+      ],
+      'envelope_id' => [
+        'type' => 'varchar',
+        'length' => 255,
+      ],
+      'event_type' => [
+        'type' => 'varchar',
+        'length' => 128,
+      ],
+      'status' => [
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+      'stored' => [
+        'description' => '1 when this delivery stored its event.',
+        'type' => 'int',
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'duration_ms' => [
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+      'headers' => [
+        'description' => 'JSON.',
+        'type' => 'text',
+        'not null' => TRUE,
+      ],
+      'body' => [
+        'type' => 'text',
+        'size' => 'big',
+        'not null' => TRUE,
+      ],
+      'verdict' => [
+        'description' => 'JSON.',
+        'type' => 'text',
+        'not null' => TRUE,
+      ],
+      'trace' => [
+        'description' => 'JSON.',
+        'type' => 'text',
+        'size' => 'big',
+      ],
+      'snapshots' => [
+        'description' => 'JSON.',
+        'type' => 'text',
+        'size' => 'big',
+      ],
+    ],
+    'primary key' => ['id'],
+    'indexes' => [
+      'envelope_id' => ['envelope_id'],
+      'created' => ['created'],
+    ],
+  ];
+  return $schema;
+}

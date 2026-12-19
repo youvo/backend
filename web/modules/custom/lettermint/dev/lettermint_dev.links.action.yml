@@ -1,0 +1,5 @@
+lettermint_dev.webhooks.compose:
+  title: 'Compose event'
+  route_name: lettermint_dev.webhooks.compose
+  appears_on:
+    - lettermint_dev.webhooks

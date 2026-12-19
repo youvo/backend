@@ -1,0 +1,11 @@
+lettermint_dev.overview:
+  title: 'Lettermint'
+  description: 'Inspect and send Lettermint webhook events.'
+  route_name: lettermint_dev.overview
+  parent: system.admin_config_development
+
+lettermint_dev.webhooks:
+  title: 'Webhooks'
+  description: 'The logged webhook deliveries and how the site processed them.'
+  route_name: lettermint_dev.webhooks
+  parent: lettermint_dev.overview

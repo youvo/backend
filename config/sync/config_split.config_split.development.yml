@@ -20,6 +20,7 @@ module:
   schemata: 0
   schemata_json_schema: 0
   postman_interface: 0
+  lettermint_dev: 0
   youvo_dummy: 1
   creatives_dummy: 2
   academy_dummy: 3

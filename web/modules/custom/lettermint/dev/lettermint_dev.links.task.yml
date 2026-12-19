@@ -1,0 +1,17 @@
+lettermint_dev.webhooks.request:
+  title: 'Request'
+  route_name: lettermint_dev.webhooks.request
+  base_route: lettermint_dev.webhooks.request
+  weight: 0
+
+lettermint_dev.webhooks.processing:
+  title: 'Processing'
+  route_name: lettermint_dev.webhooks.processing
+  base_route: lettermint_dev.webhooks.request
+  weight: 1
+
+lettermint_dev.webhooks.diff:
+  title: 'Diff'
+  route_name: lettermint_dev.webhooks.diff
+  base_route: lettermint_dev.webhooks.request
+  weight: 2
