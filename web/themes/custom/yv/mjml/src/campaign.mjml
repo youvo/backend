@@ -4,36 +4,46 @@
     <mj-preview>{{ preview }}</mj-preview>
     <mj-attributes>
       <mj-all font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" />
-      <mj-text font-size="16px" line-height="26px" color="#2a2a2a" padding="0" />
+      <mj-text font-size="16px" line-height="26px" color="#25283d" padding="0" />
     </mj-attributes>
     <mj-style>
       .yv-body { word-break: break-word; }
       .yv-body a { color: #15508e; text-decoration: underline; }
       .yv-body h1 { margin: 0 0 16px 0; font-size: 26px; line-height: 32px; font-weight: 700; }
-      .yv-items a { color: #2a2a2a; text-decoration: none; }
+      .yv-body h2 { margin: 28px 0 8px 0; font-size: 20px; line-height: 26px; font-weight: 700; }
+      .yv-body p { margin: 0 0 16px 0; }
+      .yv-body ul, .yv-body ol { margin: 0 0 16px 0; padding: 0 0 0 22px; }
+      .yv-body li { margin: 0 0 6px 0; }
+      .yv-items a { color: #25283d; text-decoration: none; }
+      @media only screen and (max-width: 640px) {
+        .yv-sheet > tbody > tr > td > div > table > tbody > tr > td { padding-left: 0 !important; padding-right: 0 !important; }
+        .yv-pad { padding-left: 20px !important; padding-right: 20px !important; }
+        .yv-card-media, .yv-card-text { display: block !important; max-width: 100% !important; }
+        .yv-card-media { padding: 16px 16px 0 16px !important; box-sizing: border-box !important; }
+      }
     </mj-style>
     <mj-raw>
       <meta name="color-scheme" content="light">
       <meta name="supported-color-schemes" content="light">
       <!--[if mso]><style type="text/css">
         body, table, td, div, p, a { font-family: 'Segoe UI', Arial, sans-serif !important; }
-        .yv-body p { margin: 16px 0 !important; }
+        .yv-body p { margin: 0 0 16px 0 !important; }
         .yv-body div, .yv-body p { mso-line-height-rule: exactly; }
         .yv-logo { width: 245px !important; height: 76px !important; }
       </style><![endif]-->
     </mj-raw>
   </mj-head>
-  <mj-body background-color="#f4f8ff">
-    <mj-section full-width="full-width" background-color="#3ec4c2" padding="28px 20px 0 20px">
+  <mj-body width="720px" background-color="#f4f8ff">
+    <mj-section css-class="yv-sheet" full-width="full-width" background-color="#3ec4c2" padding="28px 20px 0 20px">
       <mj-column>
-        <mj-text padding="0 32px 20px 32px" line-height="0"><a href="{{ website_url }}" target="_blank" style="color:#2a2a2a;"><img class="yv-logo" src="{{ url('<front>') }}assets/logo_email_v2.png" alt="youvo – You create. You volunteer." width="245" height="76" style="display:block;border:0;width:100%;max-width:245px;height:auto;color:#2a2a2a;" /></a></mj-text>
+        <mj-text css-class="yv-pad" padding="0 32px 20px 32px" line-height="0"><a href="{{ website_url }}" target="_blank" style="color:#2a2a2a;"><img class="yv-logo" src="{{ url('<front>') }}assets/logo_email_v2.png" alt="youvo – You create. You volunteer." width="245" height="76" style="display:block;border:0;width:100%;max-width:245px;height:auto;color:#2a2a2a;" /></a></mj-text>
         <mj-spacer height="24px" container-background-color="#ffffff" />
       </mj-column>
     </mj-section>
-    <mj-section full-width="full-width" padding="0 20px">
+    <mj-section css-class="yv-sheet" full-width="full-width" padding="0 20px">
       <mj-column>
-        <mj-text css-class="yv-body" padding="0 32px 24px 32px" container-background-color="#ffffff"><h1>{{ subject }}</h1>{{ body }}</mj-text>
-        <mj-text css-class="yv-items" padding="0 32px 32px 32px" container-background-color="#ffffff">{% for item in items %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin:0 0 12px 0;"><tr><td style="padding:14px 16px;border-left:4px solid #3ec4c2;background-color:#f4f8ff;border-radius:0 6px 6px 0;"><a href="{{ item.url }}" target="_blank" style="color:#2a2a2a;text-decoration:none;font-weight:700;">{{ item.label }}&nbsp;<span style="color:#d17645;">&rarr;</span></a></td></tr></table>{% endfor %}</mj-text>
+        <mj-text css-class="yv-body yv-pad" padding="0 32px 8px 32px" container-background-color="#ffffff"><h1>{{ subject }}</h1>{{ body }}</mj-text>
+        <mj-text css-class="yv-items yv-pad" padding="0 32px 12px 32px" container-background-color="#ffffff">{% if items %}<div style="margin:8px 0 16px 0;padding:24px 0 0 0;border-top:2px solid #e8ecf2;font-size:20px;line-height:26px;font-weight:700;">Offene Projekte</div>{% endif %}{% for item in items %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin:0 0 20px 0;background-color:#e8ecf2;border-radius:8px;"><tr><td style="padding:0;font-size:0;line-height:0;"><!--[if mso]><table role="presentation" width="616" cellpadding="0" cellspacing="0" border="0"><tr><td width="272" valign="middle"><![endif]-->{% if item.image_url %}<div class="yv-card-media" style="display:inline-block;width:100%;max-width:256px;padding:16px 0 16px 16px;vertical-align:middle;"><a href="{{ item.url }}" target="_blank"><img src="{{ item.image_url }}" alt="{{ item.label }}" width="256" style="display:block;border:0;width:100%;height:auto;border-radius:8px;" /></a></div>{% endif %}<!--[if mso]></td><td width="344" valign="middle"><![endif]--><div class="yv-card-text" style="display:inline-block;width:100%;max-width:344px;vertical-align:middle;"><div style="padding:16px 20px 18px 20px;font-size:15px;line-height:22px;color:#25283d;"><a href="{{ item.url }}" target="_blank" style="color:#25283d;text-decoration:none;font-weight:700;font-size:18px;line-height:24px;">{{ item.label }}</a>{% if item.subtitle %}<div style="margin:2px 0 0 0;font-size:14px;line-height:20px;color:#5c6a7e;">{{ item.subtitle }}</div>{% endif %}{% if item.description %}<div style="margin:8px 0 0 0;font-size:15px;line-height:22px;">{{ item.description }}</div>{% endif %}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 0 0;"><tr><td style="padding:0 0 3px 0;border-radius:6px;background-color:#d17645;"><a href="{{ item.url }}" target="_blank" style="display:block;padding:8px 14px;font-size:14px;line-height:18px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;color:#ffffff;text-decoration:none;background-color:#f79b6a;border-radius:6px;">Zum Projekt</a></td></tr></table></div></div><!--[if mso]></td></tr></table><![endif]--></td></tr></table>{% endfor %}</mj-text>
       </mj-column>
     </mj-section>
     <mj-section padding="24px 12px 32px 12px">

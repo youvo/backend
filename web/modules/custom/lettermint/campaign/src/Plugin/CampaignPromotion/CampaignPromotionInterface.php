@@ -47,6 +47,19 @@ interface CampaignPromotionInterface extends ConfigurableInterface, PluginFormIn
   public function url(EntityInterface $entity): string;
 
   /**
+   * Gets the teaser of an entity in the message.
+   *
+   * The message renders it with the label: a subtitle, such as who offers
+   * the entity, a short description and an image. The texts are plain text
+   * and the image URL is absolute.
+   *
+   * @return array{subtitle: string|null, description: string|null, image_url: string|null}
+   *   The subtitle, the description and the image URL, each NULL when there
+   *   is none.
+   */
+  public function teaser(EntityInterface $entity): array;
+
+  /**
    * Finds the entity of a clicked URL that matches no recorded link.
    *
    * @return \Drupal\Core\Entity\EntityInterface|null

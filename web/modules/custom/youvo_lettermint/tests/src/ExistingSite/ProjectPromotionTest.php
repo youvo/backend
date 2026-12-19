@@ -4,6 +4,7 @@ namespace Drupal\Tests\youvo_lettermint\ExistingSite;
 
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
+use Drupal\file\Entity\File;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\logbook\Entity\Log;
@@ -226,6 +227,48 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
     $this->assertNull($promotion->resolve($app_base . '/projects/not-a-uuid'));
     $unknown_uuid = $this->container->get('uuid')->generate();
     $this->assertNull($promotion->resolve($app_base . '/projects/' . $unknown_uuid));
+  }
+
+  /**
+   * The teaser has the organization, the description and the image.
+   *
+   * The description is the summary, else the shortened body.
+   */
+  public function testTeaser(): void {
+
+    $project = $this->createOpenProject([], time());
+    $project->set('body', [
+      'value' => '<p>The long body.</p>',
+      'summary' => '<p>Fish &amp; "chips"</p>',
+    ]);
+    $project->set('field_image', NULL);
+    $promotion = $this->promotion();
+
+    $teaser = $promotion->teaser($project);
+    $organization = $project->getOwner();
+    $this->assertSame($organization->getName(), $teaser['subtitle']);
+    $this->assertSame('Fish & "chips"', $teaser['description']);
+    $this->assertNull($teaser['image_url']);
+
+    // Without summary the body counts, without tags and cut at a word.
+    $words = str_repeat('Créative <em>work</em> &amp; more. ', 20);
+    $project->set('body', ['value' => "<p>{$words}</p>", 'summary' => '']);
+    $description = $promotion->teaser($project)['description'];
+    $this->assertStringStartsWith('Créative work & more. ', $description);
+    $this->assertStringEndsWith('…', $description);
+    $this->assertLessThanOrEqual(ProjectPromotion::DESCRIPTION_LENGTH, mb_strlen($description));
+
+    $uri = 'public://youvo_lettermint_teaser_' . $this->randomMachineName() . '.png';
+    copy(DRUPAL_ROOT . '/core/misc/druplicon.png', $uri);
+    $file = File::create(['uri' => $uri]);
+    $file->save();
+    $this->markEntityForCleanup($file);
+    $project->set('field_image', $file->id());
+
+    $image_url = $promotion->teaser($project)['image_url'];
+    $this->assertMatchesRegularExpression('#^https?://#', $image_url);
+    $path = '/styles/' . ProjectPromotion::IMAGE_STYLE . '/public/' . basename($uri);
+    $this->assertStringContainsString($path, $image_url);
   }
 
   /**

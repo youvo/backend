@@ -39,6 +39,13 @@ class TestCampaignPromotion extends CampaignPromotionBase {
   public array $resolvedEntities = [];
 
   /**
+   * The teasers that teaser() returns, keyed by entity ID.
+   *
+   * @var array<string|int, array{subtitle: string|null, description: string|null, image_url: string|null}>
+   */
+  public array $teasers = [];
+
+  /**
    * Whether select() throws instead of returning the items.
    */
   public bool $failsToSelect = FALSE;
@@ -103,6 +110,16 @@ class TestCampaignPromotion extends CampaignPromotionBase {
    */
   public function url(EntityInterface $entity): string {
     return $entity->toUrl()->setAbsolute()->toString();
+  }
+
+  /**
+   * Gets the teaser the test gave the entity, else none.
+   *
+   * @return array{subtitle: string|null, description: string|null, image_url: string|null}
+   *   The teaser.
+   */
+  public function teaser(EntityInterface $entity): array {
+    return $this->teasers[$entity->id()] ?? parent::teaser($entity);
   }
 
   /**

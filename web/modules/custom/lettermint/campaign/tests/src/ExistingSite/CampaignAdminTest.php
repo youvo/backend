@@ -71,11 +71,20 @@ class CampaignAdminTest extends ExistingSiteBase {
    */
   public function testWorkflowThroughForms(): void {
 
-    $staff = $this->createAwkwardUser([
+    // A site may limit the body to formats of its own, as with an editor.
+    $body_formats = $this->container
+      ->get('entity_field.manager')
+      ->getBaseFieldDefinitions('lettermint_campaign')['body']
+      ->getSetting('allowed_formats') ?: [];
+    $permissions = [
       'create lettermint campaigns',
       'edit lettermint campaigns',
       'send lettermint campaigns',
-    ]);
+    ];
+    foreach ($body_formats as $format) {
+      $permissions[] = 'use text format ' . $format;
+    }
+    $staff = $this->createAwkwardUser($permissions);
     $this->drupalLogin($staff);
 
     // Without a chosen promotion the campaign saves with the default

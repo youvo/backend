@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint_campaign\Plugin\CampaignPromotion;
 
+use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Plugin\PluginBase;
 
@@ -78,6 +79,20 @@ abstract class CampaignPromotionBase extends PluginBase implements CampaignPromo
    */
   public function defaultConfiguration(): array {
     return [];
+  }
+
+  /**
+   * Gets no teaser unless the plugin gives one.
+   *
+   * @return array{subtitle: string|null, description: string|null, image_url: string|null}
+   *   No texts and no image.
+   */
+  public function teaser(EntityInterface $entity): array {
+    return [
+      'subtitle' => NULL,
+      'description' => NULL,
+      'image_url' => NULL,
+    ];
   }
 
   /**

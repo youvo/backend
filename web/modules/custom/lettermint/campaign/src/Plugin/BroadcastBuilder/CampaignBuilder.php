@@ -231,18 +231,22 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
   /* Rendering. */
 
   /**
-   * Gets the label and the stored URL of each link.
+   * Gets the label, the stored URL and the teaser of each link.
    *
-   * The label comes from the target entity as it is now. A target that is
-   * gone shows its stored URL, so the message still renders the same links.
+   * The label and the teaser come from the target entity as it is now, the
+   * teaser from the promotion that selected it. A target that is gone shows
+   * its stored URL, so the message still renders the same links; it has no
+   * teaser, nor has a target whose promotion plugin is gone.
    *
    * @param \Drupal\lettermint\Entity\LettermintMessageLinkInterface[] $links
    *   The links in message order.
    *
-   * @return list<array{label: string, url: string}>
+   * @return list<array{label: string, url: string, subtitle: string|null, description: string|null, image_url: string|null}>
    *   The items of the template.
    */
   protected function renderItems(array $links): array {
+
+    $promotions = [];
     $items = [];
     foreach ($links as $link) {
       $url = $link->getDestinationUrl();
@@ -253,13 +257,38 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
           ->getStorage($target_type)
           ->load($link->getTargetId());
       }
+
+      $teaser = [
+        'subtitle' => NULL,
+        'description' => NULL,
+        'image_url' => NULL,
+      ];
+      $plugin_id = (string) $link->get('plugin')->value;
+      if ($target !== NULL) {
+        $promotions[$plugin_id] ??= $this->loadPromotion($plugin_id);
+        $teaser = $promotions[$plugin_id]?->teaser($target) ?? $teaser;
+      }
+
       $label = $target?->label();
       $items[] = [
         'label' => $label === NULL ? $url : (string) $label,
         'url' => $url,
-      ];
+      ] + $teaser;
     }
     return $items;
+  }
+
+  /**
+   * Loads a promotion plugin without settings, NULL when it is gone.
+   */
+  protected function loadPromotion(string $plugin_id): ?CampaignPromotionInterface {
+    try {
+      $plugin = $this->promotionManager->createInstance($plugin_id);
+    }
+    catch (PluginNotFoundException) {
+      return NULL;
+    }
+    return $plugin instanceof CampaignPromotionInterface ? $plugin : NULL;
   }
 
   /* Loading. */

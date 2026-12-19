@@ -10,6 +10,7 @@ module:
   charts: 0
   charts_chartjs: 0
   child_entities: 0
+  ckeditor5: 0
   config: 0
   config_ignore: 0
   config_split: 0
@@ -25,6 +26,7 @@ module:
   dblog: 0
   diff: 0
   dynamic_page_cache: 0
+  editor: 0
   entity: 0
   feedback: 0
   field: 0

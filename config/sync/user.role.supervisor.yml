@@ -3,6 +3,7 @@ langcode: de
 status: true
 dependencies:
   config:
+    - filter.format.campaign_html
     - rest.resource.organization.manage
     - rest.resource.progress.course.access
     - rest.resource.progress.lecture.access
@@ -26,6 +27,7 @@ dependencies:
     - correspondence
     - courses
     - feedback
+    - filter
     - lettermint
     - lettermint_campaign
     - lettermint_checks
@@ -95,6 +97,7 @@ permissions:
   - 'send project mails'
   - 'update any project'
   - 'upload project result files'
+  - 'use text format campaign_html'
   - 'view archived log'
   - 'view correspondence'
   - 'view courses'

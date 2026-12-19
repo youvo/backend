@@ -3,7 +3,9 @@
 namespace Drupal\youvo_lettermint\Plugin\CampaignPromotion;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Utility\Html;
 use Drupal\Component\Utility\NestedArray;
+use Drupal\Component\Utility\Unicode;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Component\Uuid\Uuid;
 use Drupal\Core\Cache\Cache;
@@ -15,11 +17,14 @@ use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\file\FileInterface;
+use Drupal\image\ImageStyleInterface;
 use Drupal\lettermint_campaign\Attribute\CampaignPromotion;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\lettermint_campaign\Plugin\CampaignPromotion\CampaignPromotionBase;
 use Drupal\lettermint_campaign\PromotionItem;
 use Drupal\mailer_door\HubUrls;
+use Drupal\organizations\Entity\Organization;
 use Drupal\projects\ProjectInterface;
 use Drupal\projects\ProjectState;
 use Drupal\user\UserInterface;
@@ -58,6 +63,16 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
    * The seconds the qualifying projects are used from the memory cache.
    */
   const int CACHE_LIFETIME = 300;
+
+  /**
+   * The most characters of a project's description in the message.
+   */
+  const int DESCRIPTION_LENGTH = 120;
+
+  /**
+   * The image style of a project's image in the message.
+   */
+  const string IMAGE_STYLE = 'teaser';
 
   /**
    * The log type of an application.
@@ -143,10 +158,28 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
     $rows = $form_state->get(static::PICK_ROWS) ?? max(count($picks), 1);
     $form_state->set(static::PICK_ROWS, $rows);
 
+    $form['selection'] = [
+      '#type' => 'item',
+      '#title' => $this->t('How the projects are chosen'),
+      'intro' => [
+        '#type' => 'html_tag',
+        '#tag' => 'p',
+        '#value' => $this->t('Each recipient gets up to the number of projects set below, filled in this order. Staff and test addresses skip the skill matches; organizations get no projects.'),
+      ],
+      'steps' => [
+        '#theme' => 'item_list',
+        '#list_type' => 'ol',
+        '#items' => [
+          $this->t('Editorial picks: the projects chosen below, in their order. A pick is left out once it is no longer open, is archived or hidden.'),
+          $this->t('Skill matches, for creatives only: the open projects that share the most skills with them, the newest first among equal matches.'),
+          $this->t('The newest open projects fill the remaining slots.'),
+        ],
+      ],
+    ];
     $form['picks'] = [
       '#type' => 'fieldset',
       '#title' => $this->t('Editorial picks'),
-      '#description' => $this->t('Shown first, in this order. A pick that is no longer open, is archived or hidden is left out.'),
+      '#description' => $this->t('Leave empty to choose the projects by skills and age only.'),
       '#tree' => TRUE,
       '#prefix' => '<div id="project-promotion-picks">',
       '#suffix' => '</div>',
@@ -296,6 +329,49 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
    */
   public function url(EntityInterface $entity): string {
     return $this->hubUrls->appBase() . '/projects/' . $entity->uuid();
+  }
+
+  /**
+   * Gets the organization, the summary and the image of a project.
+   *
+   * The description is the summary of the project, else its shortened body.
+   *
+   * @return array{subtitle: string|null, description: string|null, image_url: string|null}
+   *   The organization's name, the description and the image URL, each NULL
+   *   when there is none.
+   */
+  public function teaser(EntityInterface $entity): array {
+
+    $teaser = [
+      'subtitle' => NULL,
+      'description' => NULL,
+      'image_url' => NULL,
+    ];
+    if (!$entity instanceof ProjectInterface) {
+      return $teaser;
+    }
+
+    $owner = $entity->get('uid')->entity;
+    if ($owner instanceof Organization) {
+      $teaser['subtitle'] = $owner->getName();
+    }
+
+    $body = $entity->get('body');
+    $text = $body->summary ?: $body->value;
+    $text = Html::decodeEntities(strip_tags((string) $text));
+    $text = trim(preg_replace('/\s+/', ' ', $text));
+    if ($text !== '') {
+      $teaser['description'] = Unicode::truncate($text, static::DESCRIPTION_LENGTH, TRUE, TRUE);
+    }
+
+    $file = $entity->get('field_image')->entity;
+    $style = $this->entityTypeManager
+      ->getStorage('image_style')
+      ->load(static::IMAGE_STYLE);
+    if ($file instanceof FileInterface && $style instanceof ImageStyleInterface) {
+      $teaser['image_url'] = $style->buildUrl($file->getFileUri());
+    }
+    return $teaser;
   }
 
   /**
