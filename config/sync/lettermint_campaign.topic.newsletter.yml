@@ -1,12 +1,12 @@
 uuid: dbe7b05a-f4b7-4d21-a3a3-7c91bf51bd1a
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
     - lettermint.lettermint_route.newsletter
 id: newsletter
 label: Newsletter
-description: 'News, projects and stories from youvo.'
+description: 'Neuigkeiten, Projekte und Geschichten von youvo.'
 route: newsletter
 from_name: youvo
 from_address: newsletter@news.youvo.org

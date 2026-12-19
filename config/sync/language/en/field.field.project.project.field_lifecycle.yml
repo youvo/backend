@@ -1,0 +1,4 @@
+label: Lifecycle
+default_value:
+  -
+    value: draft

@@ -53,6 +53,7 @@ module:
   lettermint_transactional: 0
   lifecycle: 0
   link: 0
+  locale: 0
   logbook: 0
   mail_login: 0
   mailer: 0

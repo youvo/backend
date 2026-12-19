@@ -1,11 +1,11 @@
 uuid: 0e63076c-068f-4fbc-bd73-39946476bbf6
-langcode: en
+langcode: de
 status: true
 dependencies: {  }
 _core:
   default_config_hash: Cm0mFjwDKfGyVCV8fqkFgXTQDDVsgIJFqdrO27AygpQ
 name: content
-label: Content
+label: Inhalt
 effects:
   728e5e0d-f08e-4f23-b234-ae9217c2b775:
     uuid: 728e5e0d-f08e-4f23-b234-ae9217c2b775

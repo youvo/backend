@@ -1,0 +1,4 @@
+label: 'Public Profile'
+settings:
+  on_label: 'On'
+  off_label: 'Off'

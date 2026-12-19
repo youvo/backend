@@ -1,5 +1,5 @@
 uuid: ea3caf9f-a9a2-428f-aade-78abd06072bb
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.stats.list
 field_name: list
 entity_type: paragraph
 bundle: stats
-label: Stats
+label: Statistik
 description: ''
 required: false
 translatable: true

@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\user_types\ExistingSite;
 
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\views\ViewExecutable;
 use Drupal\views\Views;
 use PHPUnit\Framework\Attributes\Group;
@@ -14,6 +15,8 @@ use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
  */
 #[Group('user_types')]
 class CreativesModeTest extends CreativesTestBase {
+
+  use StringTranslationTrait;
 
   /**
    * The shared name prefix of the created creatives.
@@ -86,11 +89,15 @@ class CreativesModeTest extends CreativesTestBase {
 
     $this->drupalGet('creatives', ['query' => ['name' => $this->prefix]]);
     $session->elementExists('xpath', '//table//th[normalize-space() = "Operations"]');
-    $views = $this->getSession()->getPage()->findAll('xpath', '//table//td//a[normalize-space() = "View"]');
+    $view_label = (string) $this->t('View');
+    $view_links = '//table//td//a[normalize-space() = "' . $view_label . '"]';
+    $views = $this->getSession()
+      ->getPage()
+      ->findAll('xpath', $view_links);
     $this->assertCount(3, $views);
     $this->assertMatchesRegularExpression('#/user/\d+(\?|$)#', (string) $views[0]->getAttribute('href'));
-    $session->elementNotExists('xpath', '//table//td//a[normalize-space() = "Edit"]');
-    $session->elementNotExists('xpath', '//table//td//a[normalize-space() = "Delete"]');
+    $session->elementNotExists('xpath', '//table//td//a[normalize-space() = "' . $this->t('Edit') . '"]');
+    $session->elementNotExists('xpath', '//table//td//a[normalize-space() = "' . $this->t('Delete') . '"]');
   }
 
   /**
@@ -113,7 +120,7 @@ class CreativesModeTest extends CreativesTestBase {
     $this->drupalGet('creatives', ['query' => ['name' => $this->prefix, 'page' => 1]]);
     $page = $this->getSession()->getPage();
 
-    $profiles = $page->findLink('Profiles');
+    $profiles = $page->findLink((string) $this->t('Profiles'));
     $this->assertNotNull($profiles);
     $href = (string) $profiles->getAttribute('href');
     $this->assertStringContainsString('name=' . $this->prefix, $href);
@@ -121,7 +128,7 @@ class CreativesModeTest extends CreativesTestBase {
     $this->assertStringNotContainsString('page=', $href);
     $this->assertFalse($profiles->hasAttribute('aria-current'));
 
-    $table = $page->findLink('Table');
+    $table = $page->findLink((string) $this->t('Table'));
     $this->assertNotNull($table);
     $href = (string) $table->getAttribute('href');
     $this->assertStringContainsString('name=' . $this->prefix, $href);

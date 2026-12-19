@@ -27,3 +27,6 @@ node_modules/
 # Database dumps and content exports.
 /*.sql
 /*.sql.gz
+
+# JavaScript translations that locale generates.
+/web/assets/languages/

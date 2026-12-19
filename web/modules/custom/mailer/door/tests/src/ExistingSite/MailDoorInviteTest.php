@@ -3,6 +3,7 @@
 namespace Drupal\Tests\mailer_door\ExistingSite;
 
 use Behat\Mink\Driver\BrowserKitDriver;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\correspondence\Entity\Correspondence;
 use Drupal\creatives\Entity\Creative;
 use Drupal\logbook\Entity\Log;
@@ -31,6 +32,7 @@ class MailDoorInviteTest extends ExistingSiteBase {
   use DoorTokenTrait;
   use MailInterceptTrait;
   use RequestTrait;
+  use StringTranslationTrait;
 
   /**
    * The button text of the password form.
@@ -345,7 +347,7 @@ class MailDoorInviteTest extends ExistingSiteBase {
     $this->submitPassword('Kurz-1');
 
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('at least 10 characters');
+    $this->assertSession()->pageTextContains((string) $this->formatPlural(10, 'Password length must be at least 1 character.', 'Password length must be at least @count characters.'));
     $this->assertSession()->fieldExists('password[pass1]');
     $this->assertUntouched($project);
   }

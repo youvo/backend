@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\youvo_lettermint\ExistingSite;
 
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
@@ -19,6 +20,7 @@ class PublicFormsTest extends ExistingSiteBase {
 
   use CampaignTestTrait;
   use MailInterceptTrait;
+  use StringTranslationTrait;
 
   /**
    * Starts intercepting the mails.
@@ -40,11 +42,12 @@ class PublicFormsTest extends ExistingSiteBase {
     $email = (string) $user->getEmail();
     $confirm_token = $tokens->confirmation($subscription, $email);
     $this->drupalGet('/lettermint/confirm/' . $confirm_token);
-    $this->assertSession()->buttonExists('Confirm subscription');
+    $this->assertSession()
+      ->buttonExists((string) $this->t('Confirm subscription'));
     $this->assertNoStickyActions();
 
     $this->drupalGet('/lettermint/preferences/' . $tokens->preferences($user));
-    $this->assertSession()->buttonExists('Save');
+    $this->assertSession()->buttonExists((string) $this->t('Save'));
     $this->assertNoStickyActions();
   }
 
@@ -64,9 +67,12 @@ class PublicFormsTest extends ExistingSiteBase {
 
     $this->drupalLogin($staff);
     $this->drupalGet('/lettermint/confirm/' . $token);
-    $this->submitForm([], 'Confirm subscription');
+    $this->submitForm([], (string) $this->t('Confirm subscription'));
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('is confirmed');
+    $confirmed = $this->t('Your subscription to %topic is confirmed.', [
+      '%topic' => $subscription->getTopic()->label(),
+    ]);
+    $this->assertSession()->pageTextContains(strip_tags((string) $confirmed));
   }
 
   /**

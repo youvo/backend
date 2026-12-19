@@ -1,5 +1,5 @@
 uuid: 5a151b44-c63c-47b5-b38b-ae1fa34de180
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -14,8 +14,8 @@ id: user.user.field_pending_expire_sent
 field_name: field_pending_expire_sent
 entity_type: user
 bundle: user
-label: 'Pending Expiration Mail Count'
-description: 'Whether an email notifying of a pending password expiration has been sent'
+label: 'Anzahl der E-Mailbenachrichtigungen zu ablaufenden Passwörtern'
+description: 'Ob eine E-Mail mit einer Benachrichtigung über den Ablauf des Passworts gesendet wurde'
 required: false
 translatable: false
 default_value:

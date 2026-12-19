@@ -9,6 +9,7 @@ use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\Core\Site\Settings;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\LettermintSync;
 use Drupal\lettermint_campaign\Entity\Subscription;
@@ -40,6 +41,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
 
   use MailInterceptTrait;
   use RequestTrait;
+  use StringTranslationTrait;
 
   /**
    * The path of the subscription collection.
@@ -216,7 +218,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $response = $this->confirmPage($token);
     $content = (string) $response->getContent();
     $this->assertSame(200, $response->getStatusCode());
-    $this->assertStringContainsString('Confirm subscription', $content);
+    $this->assertStringContainsString($this->confirmButton(), $content);
     $this->assertStringContainsString($topic->label(), $content);
     $robots = (string) $response->headers->get('X-Robots-Tag');
     $this->assertStringContainsString('noindex', $robots);
@@ -228,8 +230,8 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $response = $this->confirmPage($token, 'POST');
     $content = (string) $response->getContent();
     $this->assertSame(200, $response->getStatusCode());
-    $this->assertStringContainsString('is confirmed', $content);
-    $this->assertStringNotContainsString('Confirm subscription', $content);
+    $this->assertStringContainsString($this->confirmedText($topic), $content);
+    $this->assertStringNotContainsString($this->confirmButton(), $content);
     $this->assertSame([], $response->headers->getCookies());
     $this->assertSame($cached_forms, $this->cachedFormCount());
     $subscription = $this->reload($subscription);
@@ -241,8 +243,8 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     foreach ([$this->confirmPage($token), $this->confirmPage($token, 'POST')] as $response) {
       $content = (string) $response->getContent();
       $this->assertSame(200, $response->getStatusCode());
-      $this->assertStringContainsString('already confirmed', $content);
-      $this->assertStringNotContainsString('Confirm subscription', $content);
+      $this->assertStringContainsString($this->confirmedText($topic, TRUE), $content);
+      $this->assertStringNotContainsString($this->confirmButton(), $content);
     }
     $stored = $this->reload($subscription);
     $this->assertSame($confirmed_at, $stored->getConfirmedAt());
@@ -288,10 +290,10 @@ class SubscriptionManagerTest extends ExistingSiteBase {
       $response = $this->confirmPage($invalid_token, 'POST');
       $content = (string) $response->getContent();
       $this->assertSame(200, $response->getStatusCode(), $label);
-      $this->assertStringNotContainsString('Confirm subscription', $content, $label);
+      $this->assertStringNotContainsString($this->confirmButton(), $content, $label);
       $response = $this->confirmPage($invalid_token);
       $this->assertSame(200, $response->getStatusCode(), $label);
-      $this->assertStringContainsString('This link is no longer valid.', (string) $response->getContent(), $label);
+      $this->assertStringContainsString($this->invalidLinkText(), (string) $response->getContent(), $label);
       $robots = (string) $response->headers->get('X-Robots-Tag');
       $this->assertStringContainsString('noindex', $robots, $label);
     }
@@ -301,7 +303,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $manager->unsubscribe($user, $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
     $response = $this->confirmPage($token);
     $this->assertSame(200, $response->getStatusCode());
-    $this->assertStringContainsString('This link is no longer valid.', (string) $response->getContent());
+    $this->assertStringContainsString($this->invalidLinkText(), (string) $response->getContent());
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $this->statusOf($subscription));
   }
 
@@ -321,7 +323,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $earlier_token = $earlier_tokens
       ->confirmation($subscription, (string) $user->getEmail());
     $content = (string) $this->confirmPage($earlier_token)->getContent();
-    $this->assertStringContainsString('Confirm subscription', $content);
+    $this->assertStringContainsString($this->confirmButton(), $content);
 
     // A new round after an unsubscribe makes the earlier link invalid.
     $manager->unsubscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
@@ -334,8 +336,8 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     foreach ($earlier_responses as $response) {
       $content = (string) $response->getContent();
       $this->assertSame(200, $response->getStatusCode());
-      $this->assertStringContainsString('This link is no longer valid.', $content);
-      $this->assertStringNotContainsString('Confirm subscription', $content);
+      $this->assertStringContainsString($this->invalidLinkText(), $content);
+      $this->assertStringNotContainsString($this->confirmButton(), $content);
     }
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
 
@@ -343,7 +345,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $mails = $this->mailsTo($user);
     $this->assertCount(1, $mails);
     $response = $this->confirmPage($this->confirmToken($mails[0]['html']), 'POST');
-    $this->assertStringContainsString('is confirmed', (string) $response->getContent());
+    $this->assertStringContainsString($this->confirmedText($topic), (string) $response->getContent());
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscription));
   }
 
@@ -366,15 +368,15 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     foreach ([$this->confirmPage($token), $this->confirmPage($token, 'POST')] as $response) {
       $content = (string) $response->getContent();
       $this->assertSame(200, $response->getStatusCode());
-      $this->assertStringContainsString('This link is no longer valid.', $content);
-      $this->assertStringNotContainsString('Confirm subscription', $content);
+      $this->assertStringContainsString($this->invalidLinkText(), $content);
+      $this->assertStringNotContainsString($this->confirmButton(), $content);
     }
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
 
     // Changing back, in another case, makes it valid again.
     $user->setEmail(mb_strtoupper($original_email))->save();
     $content = (string) $this->confirmPage($token)->getContent();
-    $this->assertStringContainsString('Confirm subscription', $content);
+    $this->assertStringContainsString($this->confirmButton(), $content);
 
     // A resend after a change mails a link for the new address.
     $changed_email = "Changed+O'Neil" . $this->randomMachineName(8) . '@Example.com';
@@ -386,7 +388,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertCount(1, $mails);
     $new_token = $this->confirmToken($mails[0]['html']);
     $response = $this->confirmPage($new_token, 'POST');
-    $this->assertStringContainsString('is confirmed', (string) $response->getContent());
+    $this->assertStringContainsString($this->confirmedText($topic), (string) $response->getContent());
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscription));
   }
 
@@ -406,8 +408,8 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     foreach ([$this->confirmPage($token), $this->confirmPage($token, 'POST')] as $response) {
       $content = (string) $response->getContent();
       $this->assertSame(200, $response->getStatusCode());
-      $this->assertStringContainsString('This link is no longer valid.', $content);
-      $this->assertStringNotContainsString('Confirm subscription', $content);
+      $this->assertStringContainsString($this->invalidLinkText(), $content);
+      $this->assertStringNotContainsString($this->confirmButton(), $content);
     }
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
   }
@@ -641,7 +643,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertTrue($this->hasSuppression($unsubscribe_id));
 
     $response = $this->confirmPage($this->confirmToken($mails[0]['html']), 'POST');
-    $this->assertStringContainsString('is confirmed', (string) $response->getContent());
+    $this->assertStringContainsString($this->confirmedText($direct_topic), (string) $response->getContent());
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscription));
     $this->assertCount(1, $this->history);
     $request = $this->history[0]['request'];
@@ -1293,7 +1295,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     if ($method === 'POST') {
       $parameters = [
         'form_id' => 'lettermint_campaign_confirm_subscription',
-        'op' => 'Confirm subscription',
+        'op' => $this->confirmButton(),
       ];
     }
     $request = Request::create('/lettermint/confirm/' . $token, $method, $parameters);
@@ -1495,6 +1497,36 @@ class SubscriptionManagerTest extends ExistingSiteBase {
       }
     }
     return $messages;
+  }
+
+  /**
+   * Returns the label of the confirm button in the site's language.
+   */
+  protected function confirmButton(): string {
+    return (string) $this->t('Confirm subscription');
+  }
+
+  /**
+   * Returns the message of a confirmed subscription to a topic.
+   *
+   * @param \Drupal\lettermint_campaign\Entity\TopicInterface $topic
+   *   The topic.
+   * @param bool $already
+   *   Whether the subscription was confirmed before.
+   */
+  protected function confirmedText(TopicInterface $topic, bool $already = FALSE): string {
+    $args = ['%topic' => $topic->label()];
+    if ($already) {
+      return (string) $this->t('Your subscription to %topic is already confirmed.', $args);
+    }
+    return (string) $this->t('Your subscription to %topic is confirmed.', $args);
+  }
+
+  /**
+   * Returns the message of an invalid link in the site's language.
+   */
+  protected function invalidLinkText(): string {
+    return (string) $this->t('This link is no longer valid.');
   }
 
 }

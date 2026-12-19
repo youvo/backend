@@ -8,6 +8,7 @@ use Drupal\Core\Form\FormState;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\correspondence\CorrespondenceInterface;
 use Drupal\correspondence\Entity\Correspondence;
 use Drupal\creatives\Entity\Creative;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\Attributes\Group;
 class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
 
   use ContextPaneRequestTrait;
+  use StringTranslationTrait;
 
   /**
    * The project under test.
@@ -62,8 +64,8 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
    * @return array<string, mixed>
    *   The values.
    */
-  protected function notePost(string $html, string $subject, string $body, string $date = '2026-03-04', string $op = 'Save', string $time = '10:30:00'): array {
-    return ['subject' => $subject, 'body' => $body, 'occurred' => ['date' => $date, 'time' => $time]] + $this->hiddenValues($html, $op);
+  protected function notePost(string $html, string $subject, string $body, string $date = '2026-03-04', ?string $op = NULL, string $time = '10:30:00'): array {
+    return ['subject' => $subject, 'body' => $body, 'occurred' => ['date' => $date, 'time' => $time]] + $this->hiddenValues($html, $op ?? (string) $this->t('Save'));
   }
 
   /**
@@ -147,7 +149,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $this->assertStringContainsString('data-pane-view="index"', $html);
     $this->assertStringNotContainsString('form_token_placeholder', $html);
     $this->assertStringNotContainsString('form_action_p_', $html);
-    $this->hiddenValues($html, 'Save');
+    $this->hiddenValues($html, (string) $this->t('Save'));
     $this->assertMessengerEmpty();
     $this->assertSame([], $this->notes($this->project));
   }
@@ -160,7 +162,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $query = ['view' => 'note_add'];
     $post = $this->notePost($this->logbook($query), 'Anruf <b>1</b>', "Rückruf <script>x</script>\nzweite Zeile");
     $html = $this->logbook($query, $post);
-    $this->assertStringContainsString('The note was saved.', $html);
+    $this->assertStringContainsString((string) $this->t('The note was saved.'), $html);
     // A compact notice instead of the Drupal status message, and the saved
     // note is the one row marked for the highlight.
     $this->assertStringContainsString('pane-message-status', $html);
@@ -198,7 +200,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
       $this->assertStringContainsString('manager-pane-field-error', $html);
       $this->assertStringNotContainsString('pane-message-error', $html);
       $this->assertStringContainsString('aria-invalid="true"', $html);
-      $this->assertStringNotContainsString('The note was saved.', $html);
+      $this->assertStringNotContainsString((string) $this->t('The note was saved.'), $html);
       $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
       $this->assertMessengerEmpty();
       if ($post['subject'] === '') {
@@ -225,18 +227,18 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
       'long title' => $this->notePost($form, str_repeat('a', 300), 'x'),
       'blank note' => $this->notePost($form, 'ok', " \n "),
       'no date' => ['occurred' => ['date' => '', 'time' => '']] + $this->notePost($form, 'ok', 'x'),
-      'first day' => $this->notePost($form, 'ok', 'x', '1970-01-01', 'Save', '00:00:00'),
+      'first day' => $this->notePost($form, 'ok', 'x', '1970-01-01', (string) $this->t('Save'), '00:00:00'),
       'far future' => $this->notePost($form, 'ok', 'x', '9999-12-31'),
     ] as $label => $post) {
       $html = $this->logbook($query, $post);
       $this->assertStringContainsString('manager-pane-field-error', $html, $label);
-      $this->assertStringNotContainsString('The note was saved.', $html, $label);
+      $this->assertStringNotContainsString((string) $this->t('The note was saved.'), $html, $label);
     }
     $this->assertSame([], $this->notes($this->project));
 
     foreach (['1970-01-02', '2037-12-31'] as $date) {
       $html = $this->logbook($query, $this->notePost($this->logbook($query), 'ok', 'x', $date));
-      $this->assertStringContainsString('The note was saved.', $html, $date);
+      $this->assertStringContainsString((string) $this->t('The note was saved.'), $html, $date);
     }
     $this->assertCount(2, $this->notes($this->project));
     $this->assertMessengerEmpty();
@@ -254,7 +256,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
         $html = $this->logbook($query, $body);
         $this->assertStringNotContainsString('<form', $html, $label);
         $this->assertStringNotContainsString('data-pane-view', $html, $label);
-        $this->assertStringNotContainsString('The note was saved.', $html, $label);
+        $this->assertStringNotContainsString((string) $this->t('The note was saved.'), $html, $label);
         $this->assertMessengerEmpty();
       }
     }
@@ -273,7 +275,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     foreach ([$missing, $wrong] as $body) {
       $html = $this->logbook($query, $body);
       $this->assertStringContainsString('<form', $html);
-      $this->assertStringNotContainsString('The note was saved.', $html);
+      $this->assertStringNotContainsString((string) $this->t('The note was saved.'), $html);
       $this->assertMessengerEmpty();
     }
     $this->assertSame([], $this->notes($this->project));
@@ -285,10 +287,10 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
   public function testReplayedAddCreatesOneNote(): void {
     $query = ['view' => 'note_add'];
     $post = $this->notePost($this->logbook($query), 'S', 'B');
-    $this->assertStringContainsString('The note was saved.', $this->logbook($query, $post));
+    $this->assertStringContainsString((string) $this->t('The note was saved.'), $this->logbook($query, $post));
     $html = $this->logbook($query, $post);
-    $this->assertStringContainsString('This form was already submitted.', $html);
-    $this->assertStringNotContainsString('The note was saved.', $html);
+    $this->assertStringContainsString((string) $this->t('This form was already submitted.'), $html);
+    $this->assertStringNotContainsString((string) $this->t('The note was saved.'), $html);
     $this->assertCount(1, $this->notes($this->project));
     $this->assertMessengerEmpty();
   }
@@ -306,14 +308,14 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $posts = [
       [$add, $add_post],
       [$edit, $this->notePost($this->logbook($edit), 'Changed', 'x')],
-      [$delete, $this->hiddenValues($this->logbook($delete), 'Delete')],
+      [$delete, $this->hiddenValues($this->logbook($delete), (string) $this->t('Delete'))],
     ];
     foreach ($posts as [$query, $post]) {
       $missing = $post;
       unset($missing['form_build_id']);
       foreach ([$missing, ['form_build_id' => ''] + $post, ['form_build_id' => 'junk'] + $post] as $body) {
         $html = $this->logbook($query, $body);
-        $this->assertStringContainsString('This form was already submitted.', $html, $query['view']);
+        $this->assertStringContainsString((string) $this->t('This form was already submitted.'), $html, $query['view']);
         $this->assertStringNotContainsString('The note was', $html, $query['view']);
         $this->assertMessengerEmpty();
       }
@@ -322,7 +324,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $this->assertCount(1, $notes);
     $this->assertSame('Anruf', $notes[0]->get('subject')->value);
     // The untouched POST still works: nothing was claimed by the failures.
-    $this->assertStringContainsString('The note was saved.', $this->logbook($add, $add_post));
+    $this->assertStringContainsString((string) $this->t('The note was saved.'), $this->logbook($add, $add_post));
   }
 
   /**
@@ -335,7 +337,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $query = ['view' => 'note_add'];
     $post = ['form_build_id' => $this->cachedBuildId(ProjectNoteForm::class, [$x, NULL])] + $this->notePost($this->logbook($query, NULL, $x), 'S', 'B');
     $html = $this->logbook($query, $post, $y);
-    $this->assertStringNotContainsString('The note was saved.', $html);
+    $this->assertStringNotContainsString((string) $this->t('The note was saved.'), $html);
     $this->assertSame([], $this->notes($x));
     $this->assertSame([], $this->notes($y));
     $this->assertMessengerEmpty();
@@ -359,7 +361,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $this->assertStringContainsString('logbook-timeline-form" data-row-key="note-' . $note->id() . '"', $html);
     $this->assertSame(1, substr_count($html, '<form'));
     $this->assertStringContainsString('data-initial=', $html);
-    $this->hiddenValues($html, 'Save');
+    $this->hiddenValues($html, (string) $this->t('Save'));
     $this->assertMessengerEmpty();
   }
 
@@ -372,7 +374,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $query = ['view' => 'note_edit', 'id' => $note->id()];
     $post = $this->notePost($this->logbook($query), 'Neu <b>', '<script>y</script>', '2026-04-05');
     $html = $this->logbook($query, $post);
-    $this->assertStringContainsString('The note was saved.', $html);
+    $this->assertStringContainsString((string) $this->t('The note was saved.'), $html);
     $this->assertStringContainsString('logbook-timeline-flex', $html);
     $this->assertStringNotContainsString('<form', $html);
     $this->assertStringContainsString('Neu &lt;b&gt;', $html);
@@ -403,7 +405,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
     $html = $this->logbook($query, $this->notePost($form, '', 'Typed body survives'));
     $this->assertStringContainsString('Typed body survives', $html);
-    $this->assertStringNotContainsString('The note was saved.', $html);
+    $this->assertStringNotContainsString((string) $this->t('The note was saved.'), $html);
     $this->assertMessengerEmpty();
     $this->assertSame('Anruf', $this->reload($note)->get('subject')->value);
   }
@@ -426,7 +428,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     // Even a supervisor gets nothing for a note of another project.
     foreach ([$this->manager, $this->createSupervisor()] as $account) {
       $this->actAs($account);
-      foreach (['note_edit' => 'Save', 'note_delete' => 'Delete'] as $view => $op) {
+      foreach (['note_edit' => (string) $this->t('Save'), 'note_delete' => (string) $this->t('Delete')] as $view => $op) {
         foreach ([$foreign->id(), $mail->id(), $gone_id, 'abc', '1e3', '', '-1', '0'] as $id) {
           $query = ['view' => $view, 'id' => $id];
           foreach ([NULL, $this->notePost($own_form, 'Hacked', 'Hacked', '2026-03-04', $op)] as $body) {
@@ -453,7 +455,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $edit = ['view' => 'note_edit', 'id' => $note->id()];
     $delete = ['view' => 'note_delete', 'id' => $note->id()];
     $edit_post = $this->notePost($this->logbook($edit), 'Hacked', 'Hacked');
-    $delete_post = $this->hiddenValues($this->logbook($delete), 'Delete');
+    $delete_post = $this->hiddenValues($this->logbook($delete), (string) $this->t('Delete'));
     foreach ($this->deniedAccounts() as $label => $account) {
       $this->actAs($account);
       foreach ([[$edit, $edit_post], [$delete, $delete_post]] as [$query, $post]) {
@@ -493,7 +495,7 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $first = $this->createNote($this->project, 'First', 'x');
     $second = $this->createNote($this->project, 'Second', 'x');
     $post = ['form_build_id' => $this->cachedBuildId(ProjectNoteDeleteForm::class, [$this->project, $first])]
-      + $this->hiddenValues($this->logbook(['view' => 'note_delete', 'id' => $first->id()]), 'Delete');
+      + $this->hiddenValues($this->logbook(['view' => 'note_delete', 'id' => $first->id()]), (string) $this->t('Delete'));
     $html = $this->logbook(['view' => 'note_delete', 'id' => $second->id()], $post);
     $this->assertStringNotContainsString('was deleted', $html);
     $this->assertNotNull($this->reload($second));
@@ -508,11 +510,11 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $note = $this->createNote($this->project);
     $query = ['view' => 'note_edit', 'id' => $note->id()];
     $post = $this->notePost($this->logbook($query), 'First save', 'x');
-    $this->assertStringContainsString('The note was saved.', $this->logbook($query, $post));
+    $this->assertStringContainsString((string) $this->t('The note was saved.'), $this->logbook($query, $post));
     $changed = $this->notePost($this->logbook($query), 'Other', 'x');
     $this->logbook($query, $changed);
     $html = $this->logbook($query, $post);
-    $this->assertStringContainsString('This form was already submitted.', $html);
+    $this->assertStringContainsString((string) $this->t('This form was already submitted.'), $html);
     $this->assertSame('Other', $this->reload($note)->get('subject')->value);
     $this->assertMessengerEmpty();
   }
@@ -523,14 +525,14 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
   public function testDeleteViewIsConfirmationStep(): void {
     $note = $this->createNote($this->project, 'Titel <i>x</i>');
     $html = $this->logbook(['view' => 'note_delete', 'id' => $note->id()]);
-    $this->assertStringContainsString('Delete this note?', $html);
+    $this->assertStringContainsString((string) $this->t('Delete this note? This cannot be undone.'), $html);
     // The row keeps the text of the note, so it is clear which one it is.
     $this->assertStringContainsString('is-deleting', $html);
     $this->assertStringContainsString('Titel &lt;i&gt;x&lt;/i&gt;', $html);
     $this->assertStringNotContainsString('<i>x</i>', $html);
     $this->assertStringContainsString('data-pane-row="note-' . $note->id() . '"', $html);
     $this->assertStringContainsString('data-pane-view="index"', $html);
-    $this->assertStringContainsString('value="Delete"', $html);
+    $this->assertStringContainsString('value="' . $this->t('Delete') . '"', $html);
     $this->assertNotNull($this->reload($note));
     $this->assertMessengerEmpty();
   }
@@ -543,9 +545,9 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $note = $this->createNote($this->project, 'Weg damit');
     $keep = $this->createNote($this->project, 'Bleibt');
     $query = ['view' => 'note_delete', 'id' => $note->id()];
-    $post = $this->hiddenValues($this->logbook($query), 'Delete');
+    $post = $this->hiddenValues($this->logbook($query), (string) $this->t('Delete'));
     $html = $this->logbook($query, $post);
-    $this->assertStringContainsString('The note was deleted.', $html);
+    $this->assertStringContainsString((string) $this->t('The note was deleted.'), $html);
     $this->assertStringContainsString('logbook-timeline-flex', $html);
     $this->assertStringNotContainsString('<form', $html);
     $this->assertStringNotContainsString('Weg damit', $html);
@@ -570,15 +572,15 @@ class ContextPaneNoteViewTest extends ManagerExistingSiteTestBase {
     $this->actAs($this->createSupervisor());
 
     $edit = ['view' => 'note_edit', 'id' => $note->id()];
-    $this->assertStringContainsString('The note was saved.', $this->logbook($edit, $this->notePost($this->logbook($edit), 'Supervisor edit', 'y')));
+    $this->assertStringContainsString((string) $this->t('The note was saved.'), $this->logbook($edit, $this->notePost($this->logbook($edit), 'Supervisor edit', 'y')));
     $this->assertSame('Supervisor edit', $this->reload($note)->get('subject')->value);
 
     $add = ['view' => 'note_add'];
-    $this->assertStringContainsString('The note was saved.', $this->logbook($add, $this->notePost($this->logbook($add), 'Supervisor add', 'y')));
+    $this->assertStringContainsString((string) $this->t('The note was saved.'), $this->logbook($add, $this->notePost($this->logbook($add), 'Supervisor add', 'y')));
     $this->assertCount(2, $this->notes($this->project));
 
     $delete = ['view' => 'note_delete', 'id' => $note->id()];
-    $this->assertStringContainsString('The note was deleted.', $this->logbook($delete, $this->hiddenValues($this->logbook($delete), 'Delete')));
+    $this->assertStringContainsString((string) $this->t('The note was deleted.'), $this->logbook($delete, $this->hiddenValues($this->logbook($delete), (string) $this->t('Delete'))));
     $this->assertNull($this->reload($note));
     $this->assertCount(1, $this->notes($this->project));
   }

@@ -1,5 +1,5 @@
 uuid: 231d67cc-cd62-488d-a8fc-fc427c961032
-langcode: en
+langcode: de
 status: true
 dependencies:
   enforced:
@@ -8,6 +8,6 @@ dependencies:
 _core:
   default_config_hash: nqVwm91Uyib_rvFaNPF1MdYqHlmZ38w5rsOVVy4uWDw
 id: content
-label: Content
+label: Inhalt
 description: 'Content task links'
 locked: true

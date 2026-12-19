@@ -1,5 +1,5 @@
 uuid: d8ace931-b1cb-4efa-aef8-2f4b5c0d127d
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.checklist.list
 field_name: list
 entity_type: paragraph
 bundle: checklist
-label: List
+label: Liste
 description: ''
 required: false
 translatable: true

@@ -1,5 +1,5 @@
 uuid: 2f5a0fd4-596c-4a6a-8e42-284b7391f785
-langcode: en
+langcode: de
 status: true
 dependencies:
   module:
@@ -13,7 +13,7 @@ type_settings:
   initial_state: draft
   states:
     draft:
-      label: Draft
+      label: Entwurf
       weight: 0
     completed:
       label: Completed

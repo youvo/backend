@@ -1,5 +1,5 @@
 uuid: dd3dcaad-ea5d-4b4d-84da-c65b8e52d4f9
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -18,6 +18,6 @@ translatable: false
 default_value: {  }
 default_value_callback: ''
 settings:
-  on_label: 'On'
-  off_label: 'Off'
+  on_label: An
+  off_label: Aus
 field_type: boolean

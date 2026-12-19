@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\youvo_lettermint\ExistingSite;
 
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\Attributes\Group;
 class ProjectPromotionTest extends ProjectResourceTestBase {
 
   use CampaignTestTrait;
+  use StringTranslationTrait;
 
   /**
    * Deletes the topics after their campaigns.
@@ -334,7 +336,7 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
     $this->submitForm([
       $this->pickField(1) => $first->label() . ' (' . $first->id() . ')',
     ], 'Add another pick');
-    $this->submitForm([], 'Save');
+    $this->submitForm([], (string) $this->t('Save'));
 
     $campaigns = $this->container
       ->get('entity_type.manager')

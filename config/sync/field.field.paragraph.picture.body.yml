@@ -1,5 +1,5 @@
 uuid: e9dcf885-fd40-4f14-945d-747d66abc8a4
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.picture.body
 field_name: body
 entity_type: paragraph
 bundle: picture
-label: Body
+label: Textkörper
 description: ''
 required: false
 translatable: true

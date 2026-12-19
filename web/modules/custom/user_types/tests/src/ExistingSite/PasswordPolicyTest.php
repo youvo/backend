@@ -3,6 +3,7 @@
 namespace Drupal\Tests\user_types\ExistingSite;
 
 use Drupal\Component\Serialization\Json;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
 use Drupal\Tests\youvo\Traits\RequestTrait;
 use Drupal\user\OneTimeAuthentication;
@@ -18,6 +19,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 class PasswordPolicyTest extends ExistingSiteBase {
 
   use RequestTrait;
+  use StringTranslationTrait;
 
   /**
    * A password the policies accept.
@@ -92,7 +94,7 @@ class PasswordPolicyTest extends ExistingSiteBase {
     $page->fillField('password[pass2]', static::SHORT);
     $page->pressButton('Passwort speichern und weiter');
 
-    $this->assertSession()->pageTextContains('at least 10 characters');
+    $this->assertSession()->pageTextContains((string) $this->formatPlural(10, 'Password length must be at least 1 character.', 'Password length must be at least @count characters.'));
     $this->assertTrue($this->checkPassword($creative, 'password'));
   }
 

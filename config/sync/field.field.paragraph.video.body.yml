@@ -1,5 +1,5 @@
 uuid: ca7d4cf1-421d-447d-b1b4-c5365e676b63
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: paragraph.video.body
 field_name: body
 entity_type: paragraph
 bundle: video
-label: Body
+label: Textkörper
 description: ''
 required: false
 translatable: true

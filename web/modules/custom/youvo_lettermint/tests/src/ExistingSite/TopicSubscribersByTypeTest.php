@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\youvo_lettermint\ExistingSite;
 
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
@@ -19,6 +20,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 class TopicSubscribersByTypeTest extends ExistingSiteBase {
 
   use CampaignTestTrait;
+  use StringTranslationTrait;
 
   /**
    * Deletes the topics after their campaigns and subscriptions.
@@ -110,7 +112,7 @@ class TopicSubscribersByTypeTest extends ExistingSiteBase {
       'topic' => $topic->id(),
       'audience[plugin_id]' => 'topic_subscribers_by_type',
       'audience[settings][topic_subscribers_by_type][user_type]' => 'creative',
-    ], 'Save');
+    ], (string) $this->t('Save'));
 
     $campaigns = $this->container
       ->get('entity_type.manager')

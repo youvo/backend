@@ -3,6 +3,7 @@
 namespace Drupal\Tests\user_types\ExistingSite;
 
 use Behat\Mink\Element\NodeElement;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -11,10 +12,7 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('user_types')]
 class CreativesFormTest extends CreativesTestBase {
 
-  /**
-   * The summaries of the filter groups, in their order.
-   */
-  const array GROUPS = ['Activity', 'Profile'];
+  use StringTranslationTrait;
 
   /**
    * Logs in a manager.
@@ -36,8 +34,9 @@ class CreativesFormTest extends CreativesTestBase {
       fn (NodeElement $summary): string => trim($summary->getText()),
       $this->getSession()->getPage()->findAll('css', 'form.views-exposed-form details > summary'),
     );
-    $this->assertSame(static::GROUPS, $summaries);
-    foreach (static::GROUPS as $group) {
+    $groups = [(string) $this->t('Activity'), (string) $this->t('Profile')];
+    $this->assertSame($groups, $summaries);
+    foreach ($groups as $group) {
       $this->assertFalse($this->group($group)->hasAttribute('open'), $group);
     }
     foreach (['name', 'mail', 'city'] as $name) {
@@ -45,21 +44,26 @@ class CreativesFormTest extends CreativesTestBase {
       $session->elementNotExists('css', 'form.views-exposed-form details [name="' . $name . '"]');
     }
     foreach (['registered', 'last_access'] as $date) {
-      $session->elementExists('xpath', $this->groupXpath('Activity') . '//input[@name="' . $date . '[value]" and @type="date"]');
+      $session->elementExists('xpath', $this->groupXpath((string) $this->t('Activity')) . '//input[@name="' . $date . '[value]" and @type="date"]');
       $this->assertSame(['after', 'before'], $this->radioLabels($date . '_op'));
     }
-    $session->elementExists('xpath', $this->groupXpath('Profile') . '//*[@name="newsletter"]');
-    $session->elementExists('xpath', $this->groupXpath('Profile') . '//legend[normalize-space() = "Newsletter"]');
-    $session->elementExists('xpath', $this->groupXpath('Activity') . '//legend[normalize-space() = "Registered"]');
+    $session->elementExists('xpath', $this->groupXpath((string) $this->t('Profile')) . '//*[@name="newsletter"]');
+    $session->elementExists('xpath', $this->groupXpath((string) $this->t('Profile')) . '//legend[normalize-space() = "Newsletter"]');
+    $session->elementExists('xpath', $this->groupXpath((string) $this->t('Activity')) . '//legend[normalize-space() = "Registered"]');
 
     $session->elementNotExists('css', 'form.views-exposed-form [name="city_op"]');
+    // The grouped filters of the view take the labels of Yes and No from the
+    // view configuration, the others from Views.
+    $configured = ['accessed', 'has_avatar'];
     foreach (['applied', 'participated', 'returned', 'accessed', 'has_avatar', 'jobs', 'newsletter'] as $name) {
-      $this->assertSame(['Any', 'Yes', 'No'], $this->radioLabels($name), $name);
+      $yes = in_array($name, $configured, TRUE) ? 'Yes' : (string) $this->t('Yes');
+      $no = in_array($name, $configured, TRUE) ? 'No' : (string) $this->t('No');
+      $this->assertSame([(string) $this->t('Any'), $yes, $no], $this->radioLabels($name), $name);
     }
     $session->elementNotExists('css', 'form.views-exposed-form [name="skills_op"]');
     $session->elementExists('css', 'form.views-exposed-form label > span.skill[data-skill="design"][title="Design"]');
     $session->elementNotExists('css', 'form.views-exposed-form details .creatives-skills');
-    $session->elementExists('xpath', $this->groupXpath('Profile') . '//input[@name="tags" and contains(@class, "creatives-tags")]');
+    $session->elementExists('xpath', $this->groupXpath((string) $this->t('Profile')) . '//input[@name="tags" and contains(@class, "creatives-tags")]');
     $session->elementNotExists('css', 'form.views-exposed-form [name="tags_not"]');
   }
 
@@ -88,7 +92,7 @@ class CreativesFormTest extends CreativesTestBase {
     $session->elementNotExists('css', 'form.views-exposed-form input[type="submit"][value="Reset"].button--primary');
 
     foreach (['Avatar', 'About text', 'Portfolio', 'Open to jobs'] as $label) {
-      $session->elementExists('xpath', $this->groupXpath('Profile') . '//legend[normalize-space() = "' . $label . '"]');
+      $session->elementExists('xpath', $this->groupXpath((string) $this->t('Profile')) . '//legend[normalize-space() = "' . $label . '"]');
     }
   }
 
@@ -106,14 +110,14 @@ class CreativesFormTest extends CreativesTestBase {
     ]);
     $session = $this->assertSession();
 
-    $profile = $this->group('Profile');
+    $profile = $this->group((string) $this->t('Profile'));
     $this->assertTrue($profile->hasAttribute('open'));
     $this->assertStringContainsString('creatives-filter-group--active', (string) $profile->getAttribute('class'));
-    $session->elementTextEquals('xpath', $this->groupXpath('Profile') . '/summary//span[contains(@class, "creatives-filter-count")]', '2 active');
+    $session->elementTextEquals('xpath', $this->groupXpath((string) $this->t('Profile')) . '/summary//span[contains(@class, "creatives-filter-count")]', '2 active');
 
-    $activity = $this->group('Activity');
+    $activity = $this->group((string) $this->t('Activity'));
     $this->assertFalse($activity->hasAttribute('open'));
-    $session->elementNotExists('xpath', $this->groupXpath('Activity') . '/summary//span[contains(@class, "creatives-filter-count")]');
+    $session->elementNotExists('xpath', $this->groupXpath((string) $this->t('Activity')) . '/summary//span[contains(@class, "creatives-filter-count")]');
   }
 
   /**

@@ -1,5 +1,5 @@
 uuid: a7f7a9a3-eec9-4b51-9a8d-dc052ed2f47c
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -11,7 +11,7 @@ id: question.radios.options
 field_name: options
 entity_type: question
 bundle: radios
-label: Options
+label: Optionen
 description: ''
 required: false
 translatable: true

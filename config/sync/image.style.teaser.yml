@@ -1,11 +1,11 @@
 uuid: 825e7439-550d-40d7-9fe9-74280677ded6
-langcode: en
+langcode: de
 status: true
 dependencies: {  }
 _core:
   default_config_hash: YLp0IzxrKp5XjHX8zKTIPClB_3LT11uQGeMYDARs6kc
 name: teaser
-label: Teaser
+label: Anrisstext
 effects:
   2c617fcb-7654-4c66-9a77-b41bd14f4fc6:
     uuid: 2c617fcb-7654-4c66-9a77-b41bd14f4fc6

@@ -1,5 +1,5 @@
 uuid: a9f1587f-dbbe-4241-bb40-654995a70b8a
-langcode: en
+langcode: de
 status: true
 dependencies:
   module:
@@ -7,7 +7,7 @@ dependencies:
 _core:
   default_config_hash: 2B9uF8NL5gutNKSdPRAhhAsDWFZZG1PJOBmx0aBGd_0
 id: node_publish_action
-label: 'Publish content'
+label: 'Inhalt veröffentlichen'
 type: node
 plugin: 'entity:publish_action:node'
 configuration: {  }

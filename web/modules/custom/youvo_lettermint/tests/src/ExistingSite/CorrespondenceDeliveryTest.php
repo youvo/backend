@@ -3,6 +3,7 @@
 namespace Drupal\Tests\youvo_lettermint\ExistingSite;
 
 use Drupal\Core\Render\RenderContext;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\correspondence\CorrespondenceInterface;
 use Drupal\correspondence\Entity\Correspondence;
 use Drupal\lettermint\Entity\LettermintMessage;
@@ -17,6 +18,8 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('youvo_lettermint')]
 class CorrespondenceDeliveryTest extends MailerExistingSiteTestBase {
 
+  use StringTranslationTrait;
+
   /**
    * A delivered mail says so.
    */
@@ -26,7 +29,7 @@ class CorrespondenceDeliveryTest extends MailerExistingSiteTestBase {
     $this->createMessage($entry, 'delivered');
 
     $html = $this->renderEntry($entry);
-    $this->assertStringContainsString('Delivered', $html);
+    $this->assertStringContainsString((string) $this->t('Delivered'), $html);
     $this->assertStringNotContainsString('logbook-timeline-failed', $html);
   }
 
@@ -39,7 +42,7 @@ class CorrespondenceDeliveryTest extends MailerExistingSiteTestBase {
     $this->createMessage($entry, 'hard_bounced');
 
     $html = $this->renderEntry($entry);
-    $this->assertStringContainsString('Not delivered', $html);
+    $this->assertStringContainsString((string) $this->t('Not delivered'), $html);
     $this->assertStringContainsString('logbook-timeline-failed', $html);
 
     $failed_entry = $this->createMailEntry('failed');
@@ -72,7 +75,7 @@ class CorrespondenceDeliveryTest extends MailerExistingSiteTestBase {
     $renderer = $this->container->get('renderer');
     $context = new RenderContext();
     $html = (string) $renderer->executeInRenderContext($context, static fn () => $renderer->render($build));
-    $this->assertStringContainsString('Delivery delayed', $html);
+    $this->assertStringContainsString((string) $this->t('Delivery delayed'), $html);
     $this->assertContains($message->getCacheTags()[0], $context->pop()->getCacheTags());
   }
 

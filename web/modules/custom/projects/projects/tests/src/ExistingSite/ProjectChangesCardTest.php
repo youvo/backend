@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\projects\ExistingSite;
 
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\projects\ProjectInterface;
 use Drupal\projects\ProjectState;
 use Drupal\Tests\projects\ExistingSite\Resource\ProjectResourceTestBase;
@@ -12,6 +13,8 @@ use PHPUnit\Framework\Attributes\Group;
  */
 #[Group('projects')]
 class ProjectChangesCardTest extends ProjectResourceTestBase {
+
+  use StringTranslationTrait;
 
   /**
    * Creates a project with title changes by its organization.
@@ -45,7 +48,7 @@ class ProjectChangesCardTest extends ProjectResourceTestBase {
 
     // Entries read like the logbook rows: a type pill and the author with a
     // link, without repeating the log text.
-    $session->elementTextEquals('css', '#revision-' . $revision_id . ' .project-changes-type', 'Change');
+    $session->elementTextEquals('css', '#revision-' . $revision_id . ' .project-changes-type', (string) $this->t('Change'));
     $session->elementExists('css', '#revision-' . $revision_id . ' .project-changes-author a[href$="/user/' . $project->getOwner()->id() . '"]');
     $session->elementTextNotContains('css', '#revision-' . $revision_id . ' .project-changes-author', 'Organisation');
     $session->elementTextNotContains('css', '#revision-' . $revision_id, 'bearbeitet');

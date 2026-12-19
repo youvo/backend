@@ -1,5 +1,5 @@
 uuid: d42dc0dd-cb62-4ad4-9cba-f96ee74faa1c
-langcode: en
+langcode: de
 status: true
 dependencies:
   config:
@@ -12,7 +12,7 @@ id: project.project.field_contact
 field_name: field_contact
 entity_type: project
 bundle: project
-label: Contact
+label: Kontakt
 description: ''
 required: false
 translatable: false
