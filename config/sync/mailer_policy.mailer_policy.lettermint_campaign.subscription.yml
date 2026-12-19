@@ -1,5 +1,5 @@
 uuid: aad7620d-b5c1-4339-b216-13faf2b407f4
-langcode: en
+langcode: de
 status: true
 dependencies:
   module:
@@ -13,8 +13,8 @@ _core:
 id: lettermint_campaign.subscription
 configuration:
   email_subject:
-    value: '{% if reminder %}Reminder: please{% else %}Please{% endif %} confirm your subscription to {{ topic }}'
+    value: '{% if reminder %}Erinnerung: {% endif %}Bitte bestätige Deine Anmeldung: {{ topic }}'
   email_body:
     content:
-      value: '<p>{% if reminder %}You have not confirmed your subscription to {{ topic }} yet.{% else %}Thank you for subscribing to {{ topic }}.{% endif %} Please confirm it with this link:</p><p><a href="{{ confirm_url }}">Confirm the subscription</a></p><p>The link is valid for 7 days. If you did not subscribe, ignore this mail.</p>'
+      value: '<p>Hallo,</p><p>{% if reminder %}Du hast Deine Anmeldung für {{ topic }} noch nicht bestätigt.{% else %}schön, dass Du Dich für {{ topic }} angemeldet hast.{% endif %} Bitte bestätige Deine Anmeldung mit diesem Link:</p><p><a href="{{ confirm_url }}">Anmeldung bestätigen</a></p><p>Der Link ist 7 Tage gültig. Wenn Du Dich nicht angemeldet hast, kannst Du diese E-Mail einfach ignorieren.</p><p>Liebe Grüße<br>Dein youvo-Team</p>'
       format: email_html

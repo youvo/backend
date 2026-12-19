@@ -1,14 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import mjml from 'mjml';
 
-const { html: compiled, errors } = await mjml(readFileSync('src/layout.mjml', 'utf8'), {
-  minify: true,
-  validationLevel: 'strict',
-});
-if (errors.length) {
-  throw new Error(errors.map((e) => e.formattedMessage).join('\n'));
-}
-
 // Every section has one full-width column, so this strips MJML output that is
 // redundant or unsupported there. Every step must match, so that a change in
 // the MJML output fails the build.
@@ -34,24 +26,44 @@ const strip = [
   // Merge the two head style blocks.
   [/<\/style>(<!--\[if mso\]>[\s\S]*?<!\[endif\]-->)<style type="text\/css">([^<]*)<\/style>/, '$2</style>$1'],
 ];
-let html = compiled;
-for (const [pattern, replacement] of strip) {
-  if (!html.match(pattern)) {
-    throw new Error(`Post-processing step did not match: ${pattern}`);
+// Compiles a source and applies the post-processing steps.
+async function compile(source) {
+  const { html: compiled, errors } = await mjml(readFileSync(`src/${source}`, 'utf8'), {
+    minify: true,
+    validationLevel: 'strict',
+  });
+  if (errors.length) {
+    throw new Error(errors.map((e) => e.formattedMessage).join('\n'));
   }
-  html = html.replace(pattern, replacement);
+  let html = compiled;
+  for (const [pattern, replacement] of strip) {
+    if (!html.match(pattern)) {
+      throw new Error(`Post-processing step did not match in ${source}: ${pattern}`);
+    }
+    html = html.replace(pattern, replacement);
+  }
+  return html;
 }
 
-const twig = `{#
+// The header of a compiled template.
+const header = (source) => `{#
 /**
  * @file
- * Compiled from mjml/src/layout.mjml. Do not edit; run "npm run build" in mjml/.
+ * Compiled from mjml/src/${source}. Do not edit; run "npm run build" in mjml/.
  */
 #}
-{% if is_html %}
-${html}
+`;
+
+// The wrap of the transactional mails, which also renders their plain text.
+const layout = await compile('layout.mjml');
+writeFileSync('../templates/email-wrap--mailer.html.twig', `${header('layout.mjml')}{% if is_html %}
+${layout}
 {% else %}
 {{ body }}
 {% endif %}
-`;
-writeFileSync('../templates/email-wrap--mailer.html.twig', twig);
+`);
+
+// The campaign mail of lettermint_campaign, a whole HTML document.
+const campaign = await compile('campaign.mjml');
+writeFileSync('../templates/lettermint-campaign-message.html.twig', `${header('campaign.mjml')}${campaign}
+`);
