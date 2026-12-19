@@ -60,6 +60,8 @@ function yv_public_page_routes(): array {
     'creatives.register' => TRUE,
     'creatives.register.form' => TRUE,
     'mailer_door.go' => FALSE,
+    'lettermint_campaign.confirm' => TRUE,
+    'lettermint_campaign.preferences' => TRUE,
   ];
 }
 

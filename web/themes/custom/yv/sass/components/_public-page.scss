@@ -2,9 +2,10 @@
 // PUBLIC PAGES (page--public.html.twig)
 // =============================================================================
 // The pages visitors meet without the admin toolbar, the login, password
-// reset, registration and the page behind a link in a mail, look like the
-// mails: the turquoise band with the logo, one card that overlaps it, and the
-// orange button of the website, with white text as there.
+// reset, registration, the page behind a link in a mail and the newsletter's
+// confirm and preference pages, look like the mails: the turquoise band with
+// the logo, one card that overlaps it, and the orange button of the website,
+// with white text as there.
 
 @use "../abstracts/functions.scss" as *;
 @use "../abstracts/mixins.scss" as *;
@@ -146,6 +147,22 @@ $public-teal: color-mix(in srgb, #{$color-turquoise-dark} 75%, #000);
     &:focus-visible {
       outline: to-rem(3) solid $color-blue;
       outline-offset: to-rem(2);
+    }
+
+    // A second button, such as „Unsubscribe from all“ on the preference page,
+    // steps back behind the first one.
+    ~ .form-submit {
+      margin-block-start: var(--gin-spacing-xs);
+      border-bottom: 0 !important;
+      background: none;
+      color: $public-teal;
+      font-size: var(--gin-font-size-s);
+
+      &:hover,
+      &:focus {
+        background: none;
+        color: var(--yv-ink);
+      }
     }
   }
 }

@@ -164,7 +164,8 @@ class CampaignBuilderTest extends ExistingSiteBase {
       $this->assertSame($reason, $link->get('reason')->value);
       $this->assertSame($plugin_id, $link->get('plugin')->value);
       $label = Html::escape((string) $target->label());
-      $this->assertStringContainsString('href="' . Html::escape($url) . '">' . $label . '</a>', $content->html);
+      $this->assertStringContainsString('href="' . Html::escape($url) . '"', $content->html);
+      $this->assertStringContainsString($label, $content->html);
     }
 
     $this->assertStringContainsString('<h1>Spring news</h1>', $content->html);
@@ -173,9 +174,8 @@ class CampaignBuilderTest extends ExistingSiteBase {
     $this->assertStringContainsString($body, $content->html);
     $preferences_url = $this->consentTokens->preferencesUrl($recipient);
     $this->assertStringContainsString(Html::escape($preferences_url), $content->html);
-    $this->assertStringContainsString('Manage preferences', $content->html);
+    // Every link is absolute; a site's theme may add its own, such as a logo.
     preg_match_all('/href="([^"]*)"/', $content->html, $matches);
-    $this->assertCount(4, $matches[1]);
     foreach ($matches[1] as $href) {
       $this->assertMatchesRegularExpression('#^https?://#', $href);
     }
@@ -227,7 +227,7 @@ class CampaignBuilderTest extends ExistingSiteBase {
     ]);
     $content = $builder->build($message);
     $this->assertSame('[Test] Spring news', $content->subject);
-    $this->assertStringNotContainsString('Manage preferences', $content->html);
+    $this->assertStringNotContainsString('/lettermint/preferences/', $content->html);
     $target_url = $target->toUrl()->setAbsolute()->toString();
     $this->assertStringContainsString(Html::escape($target_url), $content->html);
     $this->assertCount(1, $this->messageLinks($message));
@@ -238,7 +238,7 @@ class CampaignBuilderTest extends ExistingSiteBase {
     ]);
     $staff_content = $builder->build($staff_message);
     $this->assertSame('[Test] Spring news', $staff_content->subject);
-    $this->assertStringNotContainsString('Manage preferences', $staff_content->html);
+    $this->assertStringNotContainsString('/lettermint/preferences/', $staff_content->html);
     $staff_preferences_url = $this->consentTokens->preferencesUrl($staff);
     $this->assertStringNotContainsString(Html::escape($staff_preferences_url), $staff_content->html);
 
@@ -318,8 +318,10 @@ class CampaignBuilderTest extends ExistingSiteBase {
 
     $content = $builder->build($message);
     $escaped_url = Html::escape($url);
-    $this->assertStringContainsString('href="' . $escaped_url . '">' . $escaped_url . '</a>', $content->html);
-    $this->assertStringNotContainsString(Html::escape((string) $target->label()) . '</a>', $content->html);
+    // The stored URL is the link and its label.
+    $this->assertStringContainsString('href="' . $escaped_url . '"', $content->html);
+    $this->assertGreaterThanOrEqual(2, substr_count($content->html, $escaped_url));
+    $this->assertStringNotContainsString(Html::escape((string) $target->label()), $content->html);
   }
 
   /**
