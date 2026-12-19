@@ -7,3 +7,4 @@ core_version_requirement: ^11
 dependencies:
   - drupal:options
   - drupal:user
+'interface translation project': lettermint

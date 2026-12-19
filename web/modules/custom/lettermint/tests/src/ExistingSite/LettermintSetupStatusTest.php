@@ -65,16 +65,18 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
     $this->setWebhookSecret(NULL);
     $this->setWebhookId(NULL);
 
+    $secret_missing = (string) $this->t('Secret missing');
+    $health_check_off = (string) $this->t('Health check off');
     $title = $this->setupTitle();
-    $this->assertStringContainsString('Secret missing', $title);
-    $this->assertStringContainsString('Health check off', $title);
+    $this->assertStringContainsString($secret_missing, $title);
+    $this->assertStringContainsString($health_check_off, $title);
     $this->assertFalse($this->buildForm()['setup']['run_health_check']['#access']);
 
     // The status report shows the same states, as warnings.
     $requirements = $this->requirements();
-    $this->assertSame('Secret missing', (string) $requirements['lettermint_webhook_receiving']['value']);
+    $this->assertSame($secret_missing, (string) $requirements['lettermint_webhook_receiving']['value']);
     $this->assertSame(RequirementSeverity::Warning, $requirements['lettermint_webhook_receiving']['severity']);
-    $this->assertSame('Health check off', (string) $requirements['lettermint_webhook_health']['value']);
+    $this->assertSame($health_check_off, (string) $requirements['lettermint_webhook_health']['value']);
     $this->assertSame(RequirementSeverity::Warning, $requirements['lettermint_webhook_health']['severity']);
   }
 
@@ -89,7 +91,8 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
     $state = \Drupal::state();
 
     $state->delete(WebhookHealth::STATE);
-    $this->assertStringContainsString('Waiting for health check', $this->setupTitle());
+    $waiting = (string) $this->t('Waiting for health check');
+    $this->assertStringContainsString($waiting, $this->setupTitle());
     $form = $this->buildForm();
     $this->assertTrue($form['setup']['run_health_check']['#access']);
     $this->assertTrue($form['setup']['#open']);
@@ -101,7 +104,7 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
       'failed_deliveries' => [],
     ]);
     $title = $this->setupTitle();
-    $this->assertStringContainsString('>Healthy<', $title);
+    $this->assertStringContainsString('>' . $this->t('Healthy') . '<', $title);
     $checked = $this->t('Checked @ago ago', [
       '@ago' => $this->container
         ->get('date.formatter')
@@ -115,12 +118,13 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
       'failed_deliveries' => [],
     ]);
     $form = $this->buildForm();
-    $this->assertStringContainsString('1 health problem', (string) $form['setup']['#title']);
+    $one_problem = (string) $this->formatPlural(1, '1 health problem', '@count health problems');
+    $this->assertStringContainsString($one_problem, (string) $form['setup']['#title']);
     $this->assertTrue($form['setup']['problems']['#access']);
     $this->assertSame(['Webhook disabled'], $form['setup']['problems']['#message_list']['warning']);
 
     $health = $this->requirements()['lettermint_webhook_health'];
-    $this->assertSame('1 health problem', (string) $health['value']);
+    $this->assertSame($one_problem, (string) $health['value']);
     $this->assertSame(RequirementSeverity::Error, $health['severity']);
     $this->assertSame(['Webhook disabled'], $health['description']['#items']);
   }
@@ -142,7 +146,12 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
       'webhook_id' => 'wh-test',
       'webhook_name' => 'Test webhook',
     ]);
-    $this->assertStringContainsString('Test received', $this->setupTitle());
+    // A test received in the future is 0 seconds ago.
+    $date_formatter = $this->container->get('date.formatter');
+    $test_received = $this->t('Test received @ago ago', [
+      '@ago' => $date_formatter->formatTimeDiffSince(time() + 60),
+    ]);
+    $this->assertStringContainsString((string) $test_received, $this->setupTitle());
 
     // A test from another webhook means the configured ID is wrong.
     $state->set(WebhookStatus::TEST_STATE, [
@@ -151,7 +160,8 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
       'webhook_name' => 'Other webhook',
     ]);
     $form = $this->buildForm();
-    $this->assertStringContainsString('Webhook ID mismatch', (string) $form['setup']['#title']);
+    $mismatch = (string) $this->t('Webhook ID mismatch');
+    $this->assertStringContainsString($mismatch, (string) $form['setup']['#title']);
     $this->assertTrue($form['setup']['problems']['#access']);
     $health = $this->requirements()['lettermint_webhook_health'];
     $this->assertSame(RequirementSeverity::Warning, $health['severity']);
@@ -165,7 +175,8 @@ class LettermintSetupStatusTest extends ExistingSiteBase {
       'failed_deliveries' => [],
     ]);
     $health = $this->requirements()['lettermint_webhook_health'];
-    $this->assertSame('2 health problems', (string) $health['value']);
+    $two_problems = $this->formatPlural(2, '1 health problem', '@count health problems');
+    $this->assertSame((string) $two_problems, (string) $health['value']);
     $this->assertSame(RequirementSeverity::Error, $health['severity']);
     $this->assertSame('Webhook disabled', $health['description']['#items'][0]);
     $this->assertStringContainsString('wh-other', (string) $health['description']['#items'][1]);
