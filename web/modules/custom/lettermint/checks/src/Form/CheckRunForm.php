@@ -75,7 +75,22 @@ class CheckRunForm extends FormBase {
       ]);
     ksort($routes);
     $route_options = array_map(static fn ($route) => $route->label(), $routes);
-    $form['route'] = [
+    // Side by side in the half columns of core's admin layout.
+    $form['options'] = [
+      '#type' => 'container',
+      '#attributes' => ['class' => ['layout-row', 'clearfix']],
+      '#attached' => ['library' => ['system/admin']],
+    ];
+    $half = ['class' => ['layout-column', 'layout-column--half']];
+    $form['options']['route_column'] = [
+      '#type' => 'container',
+      '#attributes' => $half,
+    ];
+    $form['options']['recipient_column'] = [
+      '#type' => 'container',
+      '#attributes' => $half,
+    ];
+    $form['options']['route_column']['route'] = [
       '#type' => 'select',
       '#title' => $this->t('Broadcast route'),
       '#description' => $this->t('The route the broadcast scenarios send through.'),
@@ -84,7 +99,7 @@ class CheckRunForm extends FormBase {
     ];
 
     $inboxes = $this->checkRuns->staffInboxes();
-    $form['recipient'] = [
+    $form['options']['recipient_column']['recipient'] = [
       '#type' => 'select',
       '#title' => $this->t('Staff inbox'),
       '#description' => $this->t('The inbox the manual scenarios send to: your own address or a check recipient of the settings.'),
@@ -129,7 +144,10 @@ class CheckRunForm extends FormBase {
   /* Scenarios. */
 
   /**
-   * Builds the table of the scenarios, with what each misses or its button.
+   * Builds the table of the scenarios, each with what it misses and a button.
+   *
+   * Requirements that every scenario misses show once above the table, so
+   * the rows only list what is special to them.
    */
   protected function buildScenarios(): array {
 
@@ -142,49 +160,67 @@ class CheckRunForm extends FormBase {
       (string) $b['label'],
     ]);
 
-    $table = [
-      '#type' => 'table',
-      '#caption' => $this->t('Scenarios'),
-      '#header' => [
-        $this->t('Scenario'),
-        $this->t('Description'),
-        $this->t('Run'),
-      ],
-      '#empty' => $this->t('No check scenarios are available.'),
-    ];
-    foreach ($definitions as $plugin_id => $definition) {
+    $scenarios = [];
+    $requirements = [];
+    foreach (array_keys($definitions) as $plugin_id) {
       $scenario = $this->scenarioManager->createInstance($plugin_id);
-      if (!$scenario instanceof LettermintCheckScenarioInterface) {
-        continue;
+      if ($scenario instanceof LettermintCheckScenarioInterface) {
+        $scenarios[$plugin_id] = $scenario;
+        $requirements[$plugin_id] = array_map('strval', $scenario->requirements());
       }
-      $requirements = $scenario->requirements();
-      $table[$plugin_id] = [
-        'label' => ['#plain_text' => $scenario->label()],
-        'description' => ['#markup' => $definition['description'] ?? ''],
-        'run' => [
-          'missing' => [
-            '#markup' => $this->badge(
-              $this->t('Missing requirements'),
-              'gin-status--warning',
-            ),
-            '#access' => (bool) $requirements,
+    }
+    $shared = $requirements ? array_intersect(...array_values($requirements)) : [];
+
+    $element = [
+      'shared' => [
+        '#theme' => 'status_messages',
+        '#message_list' => ['warning' => array_values($shared)],
+        '#status_headings' => [
+          'warning' => $this->t('Missing requirements'),
+        ],
+        '#access' => (bool) $shared,
+      ],
+      'table' => [
+        '#type' => 'table',
+        '#caption' => $this->t('Scenarios'),
+        '#header' => [
+          $this->t('Scenario'),
+          $this->t('Run'),
+        ],
+        '#empty' => $this->t('No check scenarios are available.'),
+      ],
+    ];
+    foreach ($scenarios as $plugin_id => $scenario) {
+      $missing = $requirements[$plugin_id];
+      $own = array_values(array_diff($missing, $shared));
+      $element['table'][$plugin_id] = [
+        'scenario' => [
+          'label' => [
+            '#markup' => '<strong>' . Html::escape($scenario->label()) . '</strong>',
+          ],
+          'description' => [
+            '#type' => 'html_tag',
+            '#tag' => 'p',
+            '#value' => $definitions[$plugin_id]['description'] ?? '',
           ],
           'requirements' => [
             '#theme' => 'item_list',
-            '#items' => $requirements,
-            '#access' => (bool) $requirements,
+            '#items' => $own,
+            '#access' => (bool) $own,
           ],
-          'button' => [
-            '#type' => 'submit',
-            '#value' => $this->t('Run'),
-            '#name' => 'run_' . $plugin_id,
-            '#scenario' => $plugin_id,
-            '#disabled' => (bool) $requirements,
-          ],
+        ],
+        'button' => [
+          '#type' => 'submit',
+          '#value' => $this->t('Run'),
+          '#name' => 'run_' . $plugin_id,
+          '#scenario' => $plugin_id,
+          '#disabled' => (bool) $missing,
+          '#button_type' => $missing ? 'default' : 'primary',
+          '#attributes' => ['class' => ['button--small']],
         ],
       ];
     }
-    return $table;
+    return $element;
   }
 
   /* Runs. */

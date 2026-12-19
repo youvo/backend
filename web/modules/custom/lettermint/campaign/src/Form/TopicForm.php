@@ -64,8 +64,15 @@ class TopicForm extends EntityForm {
       '#title' => $this->t('Description'),
       '#default_value' => $topic->getDescription(),
       '#description' => $this->t('Tells people what they get when they subscribe.'),
+      '#rows' => 3,
     ];
-    $form['route'] = [
+
+    // Fieldsets only group the form; the values stay at the top level.
+    $form['sending'] = [
+      '#type' => 'fieldset',
+      '#title' => $this->t('Route and sender'),
+    ];
+    $form['sending']['route'] = [
       '#type' => 'select',
       '#title' => $this->t('Route'),
       '#options' => $route_options,
@@ -74,28 +81,33 @@ class TopicForm extends EntityForm {
       '#required' => TRUE,
       '#description' => $this->t('The broadcast route that sends the campaigns of this topic.'),
     ];
-    $form['from_name'] = [
+    $form['sending']['from_name'] = [
       '#type' => 'textfield',
       '#title' => $this->t('From name'),
       '#default_value' => $topic->getFromName(),
       '#maxlength' => 255,
     ];
-    $form['from_address'] = [
+    $form['sending']['from_address'] = [
       '#type' => 'email',
       '#title' => $this->t('From address'),
       '#default_value' => $topic->getFromAddress(),
       '#required' => TRUE,
     ];
-    $form['double_opt_in'] = [
+    $form['consent'] = [
+      '#type' => 'fieldset',
+      '#title' => $this->t('Consent'),
+    ];
+    $form['consent']['double_opt_in'] = [
       '#type' => 'checkbox',
       '#title' => $this->t('Double opt-in'),
       '#default_value' => $topic->needsDoubleOptIn(),
       '#description' => $this->t('Subscribers have to confirm their subscription by mail.'),
     ];
-    $form['consent_text'] = [
+    $form['consent']['consent_text'] = [
       '#type' => 'textarea',
       '#title' => $this->t('Consent text'),
       '#default_value' => $topic->getConsentText(),
+      '#rows' => 3,
       '#description' => $this->t('Changing the text raises the consent version. Current version: @version.', [
         '@version' => $topic->getConsentVersion(),
       ]),
