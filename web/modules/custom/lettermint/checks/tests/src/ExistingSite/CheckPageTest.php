@@ -104,7 +104,8 @@ class CheckPageTest extends ExistingSiteBase {
     $text = $assert->elementExists('xpath', $xpath)->getText();
     $this->assertStringContainsString((string) $this->t('Waiting'), $text);
     $this->assertStringContainsString($email, $text);
-    $this->assertStringContainsString('Successfully delivered', $text);
+    $delivered = (string) $this->t('Successfully delivered');
+    $this->assertStringContainsString($delivered, $text);
     $assert->responseContains('http-equiv="refresh"');
     $assert->pageTextContains((string) $this->t('Waiting for cron'));
   }

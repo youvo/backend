@@ -1,0 +1,470 @@
+# German translation of Lettermint.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: lettermint\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+
+msgid "Lettermint"
+msgstr "Lettermint"
+
+msgid "Configure the Lettermint webhook."
+msgstr "Den Lettermint-Webhook einrichten."
+
+msgid "Administer Lettermint"
+msgstr "Lettermint verwalten"
+
+msgid "Configure the Lettermint integration."
+msgstr "Die Lettermint-Anbindung einrichten."
+
+msgid "View Lettermint messages"
+msgstr "Lettermint-Nachrichten ansehen"
+
+msgid "View messages and events tracked by Lettermint."
+msgstr "Die von Lettermint verfolgten Nachrichten und Ereignisse ansehen."
+
+msgid "View Lettermint stats"
+msgstr "Lettermint-Statistiken ansehen"
+
+msgid "View the counts and rates of messages tracked by Lettermint."
+msgstr "Anzahlen und Quoten der von Lettermint verfolgten Nachrichten ansehen."
+
+msgid "The health check found 1 problem."
+msgid_plural "The health check found @count problems."
+msgstr[0] "Die Statusprüfung hat 1 Problem gefunden."
+msgstr[1] "Die Statusprüfung hat @count Probleme gefunden."
+
+msgid "Webhook"
+msgstr "Webhook"
+
+msgid "Accept webhook requests"
+msgstr "Webhook-Anfragen annehmen"
+
+msgid "Process webhook events"
+msgstr "Webhook-Ereignisse verarbeiten"
+
+msgid "Switch this off during deploys and migrations to store incoming events without dispatching them."
+msgstr "Während Deployments und Migrationen ausschalten, um eingehende Ereignisse zu speichern, ohne sie weiterzugeben."
+
+msgid "The health check needs a team token and a webhook ID."
+msgstr "Die Statusprüfung braucht ein Team-Token und eine Webhook-ID."
+
+msgid "The health check found no problems."
+msgstr "Die Statusprüfung hat keine Probleme gefunden."
+
+msgid "Webhook events"
+msgstr "Webhook-Ereignisse"
+
+msgid "Required events keep this module working. The others are optional: the module turns every received event into a Drupal event, so extensions can react to it."
+msgstr "Erforderliche Ereignisse halten dieses Modul am Laufen. Die anderen sind optional: Das Modul macht aus jedem empfangenen Ereignis ein Drupal-Ereignis, auf das Erweiterungen reagieren können."
+
+msgid "On"
+msgstr "An"
+
+msgid "Event"
+msgstr "Ereignis"
+
+msgid "Tells"
+msgstr "Bedeutet"
+
+msgid "Required"
+msgstr "Erforderlich"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Endpoint URL"
+msgstr "Endpunkt-URL"
+
+msgid "Applies to"
+msgstr "Gilt für"
+
+msgid "The project of this site"
+msgstr "Das Projekt dieser Website"
+
+msgid "Enabled"
+msgstr "Aktiviert"
+
+msgid "Include machine events"
+msgstr "Maschinelle Ereignisse einschließen"
+
+msgid "Off"
+msgstr "Aus"
+
+msgid "Events"
+msgstr "Ereignisse"
+
+msgid "The webhook events checked below"
+msgstr "Die unten angehakten Webhook-Ereignisse"
+
+msgid "Delivery mode"
+msgstr "Zustellmodus"
+
+msgid "Live"
+msgstr "Live"
+
+msgid "In the Lettermint dashboard, open Webhooks and create a webhook with the settings above. Lettermint only delivers to public HTTPS URLs."
+msgstr "Im Lettermint-Dashboard „Webhooks“ öffnen und einen Webhook mit den obigen Einstellungen anlegen. Lettermint stellt nur an öffentliche HTTPS-URLs zu."
+
+msgid "Copy its signing secret and ID into <code>@webhook_secret</code> and <code>@webhook_id</code> in settings.php. The ID is the UUID in the URL path of the webhook page in the dashboard."
+msgstr "Sein Signing Secret und seine ID in <code>@webhook_secret</code> und <code>@webhook_id</code> in der settings.php eintragen. Die ID ist die UUID im URL-Pfad der Webhook-Seite im Dashboard."
+
+msgid "For the health check, the suppression sync and lifting an unsubscribe once someone confirms a new subscription, open Manage team, then API tokens, and click Create API token. Turn on Webhooks: Read, Suppressions: Read and Write, and leave everything else off. Copy the token into <code>@team_token</code>."
+msgstr "Für die Statusprüfung, den Abgleich der Sperrliste und das Aufheben einer Abmeldung, sobald jemand ein neues Abonnement bestätigt: „Manage team“, dann „API tokens“ öffnen und „Create API token“ anklicken. „Webhooks: Read“ sowie „Suppressions: Read“ und „Write“ einschalten, alles andere aus lassen. Das Token in <code>@team_token</code> eintragen."
+
+msgid "Click Send test event. The site answers the test without storing it."
+msgstr "„Send test event“ anklicken. Die Website beantwortet den Test, ohne ihn zu speichern."
+
+msgid "Setup"
+msgstr "Einrichtung"
+
+msgid "Problems"
+msgstr "Probleme"
+
+msgid "Webhook in Lettermint"
+msgstr "Webhook in Lettermint"
+
+msgid "Setting"
+msgstr "Einstellung"
+
+msgid "Value"
+msgstr "Wert"
+
+msgid "Steps"
+msgstr "Schritte"
+
+msgid "Run health check"
+msgstr "Statusprüfung ausführen"
+
+msgid "Lettermint suppression"
+msgstr "Lettermint-Sperre"
+
+msgid "Lettermint suppressions"
+msgstr "Lettermint-Sperren"
+
+msgid "Suppression ID"
+msgstr "Sperr-ID"
+
+msgid "The ID of the suppression at Lettermint."
+msgstr "Die ID der Sperre bei Lettermint."
+
+msgid "Type"
+msgstr "Typ"
+
+msgid "Email, domain or extension."
+msgstr "E-Mail, Domain oder Endung."
+
+msgid "The suppressed address, domain or extension, lowercased."
+msgstr "Die gesperrte Adresse, Domain oder Endung, in Kleinbuchstaben."
+
+msgid "Scope"
+msgstr "Anwendungsbereich"
+
+msgid "Route ID"
+msgstr "Routen-ID"
+
+msgid "Reason"
+msgstr "Grund"
+
+msgid "Created at Lettermint"
+msgstr "Bei Lettermint erstellt"
+
+msgid "Lettermint message"
+msgstr "Lettermint-Nachricht"
+
+msgid "Lettermint messages"
+msgstr "Lettermint-Nachrichten"
+
+msgid "Message type"
+msgstr "Nachrichtentyp"
+
+msgid "Route"
+msgstr "Route"
+
+msgid "The ID of the Lettermint route."
+msgstr "Die ID der Lettermint-Route."
+
+msgid "Recipient"
+msgstr "Empfänger"
+
+msgid "Email"
+msgstr "E-Mail"
+
+msgid "The recipient address at send time."
+msgstr "Die Empfängeradresse zum Zeitpunkt des Versands."
+
+msgid "Lettermint message ID"
+msgstr "Lettermint-Nachrichten-ID"
+
+msgid "Idempotency key"
+msgstr "Idempotenzschlüssel"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Delivery status"
+msgstr "Zustellstatus"
+
+msgid "Created"
+msgstr "Erstellt"
+
+msgid "Attempted"
+msgstr "Versucht"
+
+msgid "Accepted"
+msgstr "Angenommen"
+
+msgid "Outcome unknown"
+msgstr "Ergebnis unbekannt"
+
+msgid "Delivered"
+msgstr "Zugestellt"
+
+msgid "Hard bounced"
+msgstr "Hard Bounce"
+
+msgid "Spam complaint"
+msgstr "Spam-Beschwerde"
+
+msgid "Unsubscribed"
+msgstr "Abgemeldet"
+
+msgid "Opened"
+msgstr "Geöffnet"
+
+msgid "Clicked"
+msgstr "Geklickt"
+
+msgid "Privacy proxy opened"
+msgstr "Von Datenschutz-Proxy geöffnet"
+
+msgid "Open count"
+msgstr "Anzahl Öffnungen"
+
+msgid "Click count"
+msgstr "Anzahl Klicks"
+
+msgid "Bounce reason"
+msgstr "Bounce-Grund"
+
+msgid "Track opens"
+msgstr "Öffnungen verfolgen"
+
+msgid "Track clicks"
+msgstr "Klicks verfolgen"
+
+msgid "Tags"
+msgstr "Tags"
+
+msgid "Test"
+msgstr "Test"
+
+msgid "Lettermint event"
+msgstr "Lettermint-Ereignis"
+
+msgid "Lettermint events"
+msgstr "Lettermint-Ereignisse"
+
+msgid "Event ID"
+msgstr "Ereignis-ID"
+
+msgid "The ID of the webhook envelope."
+msgstr "Die ID des Webhook-Umschlags."
+
+msgid "Message"
+msgstr "Benachrichtigung"
+
+msgid "Occurred"
+msgstr "Eingetreten"
+
+msgid "Tracking event ID"
+msgstr "Tracking-Ereignis-ID"
+
+msgid "Classification revision"
+msgstr "Klassifizierungsrevision"
+
+msgid "Classification"
+msgstr "Klassifizierung"
+
+msgid "Counts for metrics"
+msgstr "Zählt für Kennzahlen"
+
+msgid "Destination URL"
+msgstr "Ziel-URL"
+
+msgid "Link index"
+msgstr "Link-Index"
+
+msgid "Anchor text"
+msgstr "Linktext"
+
+msgid "First click"
+msgstr "Erster Klick"
+
+msgid "Link"
+msgstr "Link"
+
+msgid "Device type"
+msgstr "Gerätetyp"
+
+msgid "Client name"
+msgstr "Client-Name"
+
+msgid "User agent"
+msgstr "User-Agent"
+
+msgid "Payload"
+msgstr "Nutzdaten"
+
+msgid "The webhook envelope as JSON."
+msgstr "Der Webhook-Umschlag als JSON."
+
+msgid "Processed"
+msgstr "Verarbeitet"
+
+msgid "Lettermint message link"
+msgstr "Lettermint-Nachrichtenlink"
+
+msgid "Lettermint message links"
+msgstr "Lettermint-Nachrichtenlinks"
+
+msgid "The exact link in the message."
+msgstr "Der genaue Link in der Nachricht."
+
+msgid "Target entity type"
+msgstr "Ziel-Entitätstyp"
+
+msgid "Target entity ID"
+msgstr "Ziel-Entitäts-ID"
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Plugin"
+msgstr "Plugin"
+
+msgid "Lettermint route"
+msgstr "Lettermint-Route"
+
+msgid "Lettermint routes"
+msgstr "Lettermint-Routen"
+
+msgid "Lettermint tag"
+msgstr "Lettermint-Tag"
+
+msgid "A tag of a Lettermint message, a name and a value."
+msgstr "Ein Tag einer Lettermint-Nachricht, aus Name und Wert."
+
+msgid "1 health problem"
+msgid_plural "@count health problems"
+msgstr[0] "1 Statusproblem"
+msgstr[1] "@count Statusprobleme"
+
+msgid "Secret missing"
+msgstr "Secret fehlt"
+
+msgid "Waiting for events"
+msgstr "Wartet auf Ereignisse"
+
+msgid "Test received @ago ago"
+msgstr "Test vor @ago empfangen"
+
+msgid "Last event @ago ago"
+msgstr "Letztes Ereignis vor @ago"
+
+msgid "The latest test came from the webhook @name (@id), but settings.php has the webhook ID @configured."
+msgstr "Der letzte Test kam vom Webhook @name (@id), aber in der settings.php steht die Webhook-ID @configured."
+
+msgid "Webhook ID mismatch"
+msgstr "Webhook-ID stimmt nicht überein"
+
+msgid "Health check off"
+msgstr "Statusprüfung aus"
+
+msgid "Waiting for health check"
+msgstr "Wartet auf Statusprüfung"
+
+msgid "Checked @ago ago"
+msgstr "Vor @ago geprüft"
+
+msgid "Healthy"
+msgstr "In Ordnung"
+
+msgid "Delivery"
+msgstr "Zustellung"
+
+msgid "Engagement"
+msgstr "Interaktion"
+
+msgid "Suppressions"
+msgstr "Sperren"
+
+msgid "Message accepted by Lettermint"
+msgstr "Nachricht von Lettermint angenommen"
+
+msgid "Handed off to destination server"
+msgstr "An den Zielserver übergeben"
+
+msgid "Successfully delivered"
+msgstr "Erfolgreich zugestellt"
+
+msgid "Recipient sent an automatic reply"
+msgstr "Empfänger hat automatisch geantwortet"
+
+msgid "Permanently bounced"
+msgstr "Dauerhaft unzustellbar"
+
+msgid "Temporarily bounced"
+msgstr "Vorübergehend unzustellbar"
+
+msgid "Sending failed"
+msgstr "Versand fehlgeschlagen"
+
+msgid "Blocked by suppression list"
+msgstr "Von der Sperrliste blockiert"
+
+msgid "Rejected by policy"
+msgstr "Durch Richtlinie abgelehnt"
+
+msgid "Recipient opened the email"
+msgstr "Empfänger hat die E-Mail geöffnet"
+
+msgid "Recipient clicked a link"
+msgstr "Empfänger hat einen Link angeklickt"
+
+msgid "Recipient unsubscribed"
+msgstr "Empfänger hat sich abgemeldet"
+
+msgid "Marked as spam"
+msgstr "Als Spam markiert"
+
+msgid "Suppression affecting this route added"
+msgstr "Sperre für diese Route hinzugefügt"
+
+msgid "Suppression affecting this route removed"
+msgstr "Sperre für diese Route entfernt"
+
+msgid "Webhook requests are not accepted; Lettermint events are lost."
+msgstr "Webhook-Anfragen werden nicht angenommen; Lettermint-Ereignisse gehen verloren."
+
+msgid "Webhook events are stored but not processed."
+msgstr "Webhook-Ereignisse werden gespeichert, aber nicht verarbeitet."
+
+msgid "Lettermint webhook"
+msgstr "Lettermint-Webhook"
+
+msgid "Paused"
+msgstr "Pausiert"
+
+msgid "See the setup on the <a href=\":url\">Lettermint settings</a> page."
+msgstr "Siehe die Einrichtung auf der Seite <a href=\":url\">Lettermint-Einstellungen</a>."
+
+msgid "Lettermint webhook health"
+msgstr "Zustand des Lettermint-Webhooks"
+
+msgid "Lettermint webhook receiving"
+msgstr "Empfang des Lettermint-Webhooks"

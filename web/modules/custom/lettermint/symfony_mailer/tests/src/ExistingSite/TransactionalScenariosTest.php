@@ -4,6 +4,7 @@ namespace Drupal\Tests\lettermint_symfony_mailer\ExistingSite;
 
 use Drupal\Core\Form\FormState;
 use Drupal\Core\Site\Settings;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Event\LettermintWebhook;
@@ -25,6 +26,7 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 class TransactionalScenariosTest extends ExistingSiteBase {
 
   use CheckRunTestTrait;
+  use StringTranslationTrait;
 
   /**
    * The default transport override from before the test, if any.
@@ -175,7 +177,8 @@ class TransactionalScenariosTest extends ExistingSiteBase {
 
     $this->overrideDefaultTransport('sendmail');
     $requirements = array_map('strval', $scenario->requirements());
-    $this->assertContains('The check mail does not go through a Lettermint transport.', $requirements);
+    $no_transport = $this->t('The check mail does not go through a Lettermint transport.');
+    $this->assertContains((string) $no_transport, $requirements);
   }
 
   /**
@@ -188,7 +191,9 @@ class TransactionalScenariosTest extends ExistingSiteBase {
 
     $before = array_column($this->checkRuns()->recent(100), 'id');
     $form_state = new FormState();
-    $form_state->setValues(['run_transactional_delivered' => 'Run']);
+    $form_state->setValues([
+      'run_transactional_delivered' => (string) $this->t('Run'),
+    ]);
     \Drupal::formBuilder()->submitForm(CheckRunForm::class, $form_state);
     $this->assertSame([], $form_state->getErrors());
 
@@ -207,7 +212,8 @@ class TransactionalScenariosTest extends ExistingSiteBase {
 
     $this->drupalLogin($this->createUser(['run lettermint checks']));
     $this->drupalGet('admin/config/services/lettermint/checks');
-    $xpath = '//details[contains(., "Transactional: delivered")]';
+    $label = $this->t('Transactional: delivered');
+    $xpath = '//details[contains(., "' . $label . '")]';
     $text = $this->assertSession()->elementExists('xpath', $xpath)->getText();
     $this->assertStringContainsString(LettermintCheckScenarioInterface::OK, $text);
   }
