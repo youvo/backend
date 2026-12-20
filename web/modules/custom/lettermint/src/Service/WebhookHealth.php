@@ -5,6 +5,7 @@ namespace Drupal\lettermint\Service;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\State\StateInterface;
+use Drupal\Core\Utility\Error;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintRouteInterface;
 use Drupal\lettermint\Event\WebhookHealthEvent;
@@ -53,7 +54,13 @@ class WebhookHealth {
   /**
    * The delivery statuses that count as failed.
    */
-  const array FAILED_STATUSES = ['failed', 'timeout', 'server_error'];
+  const array FAILED_STATUSES = [
+    'failed',
+    'client_error',
+    'server_error',
+    'timeout',
+    'connection_error',
+  ];
 
   public function __construct(
     protected LettermintClientFactory $clientFactory,
@@ -69,17 +76,18 @@ class WebhookHealth {
    *
    * The check runs only with a team token and a webhook ID. The broadcast
    * check also needs a sending token, because without one the broadcast
-   * queue waits by design. An error of the Lettermint API becomes a problem;
-   * the local checks still run.
+   * queue waits by design. An error of the Lettermint API becomes a problem
+   * with a fixed text and is logged; the local checks still run.
    *
    * @param int $now
    *   The current time.
    * @param int $since
    *   The start of the failed deliveries, usually the time of the last check.
    *
-   * @return array{problems: string[], failed_deliveries: list<array{id: string, event_type: string, status: string, created_at: string}>}|null
-   *   The problems and the failed deliveries, or NULL without a team token
-   *   or a webhook ID.
+   * @return array{problems: string[], failed_deliveries: list<array{id: string, event_type: string, status: string, created_at: string}>, deliveries_since: int}|null
+   *   The problems, the failed deliveries and the start of the failed
+   *   deliveries for the next check: $now, or $since again when the API
+   *   failed. NULL without a team token or a webhook ID.
    */
   public function check(int $now, int $since): ?array {
 
@@ -91,6 +99,7 @@ class WebhookHealth {
 
     $problems = [];
     $failed_deliveries = [];
+    $deliveries_since = $since;
     try {
       $webhook = $client->webhooks->retrieve($webhook_id);
       if (!$webhook->enabled) {
@@ -108,10 +117,12 @@ class WebhookHealth {
       if (!empty($failed_deliveries)) {
         $problems[] = 'Failed deliveries: Lettermint could not deliver events to this site since the last check.';
       }
+      $deliveries_since = $now;
     }
     catch (LettermintException $e) {
-      $class = (new \ReflectionClass($e))->getShortName();
-      $problems[] = 'Lettermint API error: ' . $class . ': ' . $e->getMessage();
+      // The message changes from run to run, so it is logged, not compared.
+      Error::logException($this->logger, $e);
+      $problems[] = 'Lettermint API error: the webhook and its deliveries could not be checked.';
     }
 
     if ($this->webhookConfig->processes() && $this->hasStuckEvents($now)) {
@@ -121,7 +132,11 @@ class WebhookHealth {
       $problems[] = 'Broadcast stalled: broadcast messages wait for sending with none accepted for more than two hours, or their outcome became unknown in the last seven days.';
     }
 
-    return ['problems' => $problems, 'failed_deliveries' => $failed_deliveries];
+    return [
+      'problems' => $problems,
+      'failed_deliveries' => $failed_deliveries,
+      'deliveries_since' => $deliveries_since,
+    ];
   }
 
   /**
@@ -130,7 +145,7 @@ class WebhookHealth {
    * Logs an error while there are problems, and dispatches a
    * WebhookHealthEvent only when the problems differ from the last check.
    *
-   * @param array{problems: string[], failed_deliveries: list<array{id: string, event_type: string, status: string, created_at: string}>} $result
+   * @param array{problems: string[], failed_deliveries: list<array{id: string, event_type: string, status: string, created_at: string}>, deliveries_since: int} $result
    *   The result of check().
    * @param int $now
    *   The time of the check.
@@ -140,6 +155,7 @@ class WebhookHealth {
     $previous = $this->state->get(static::STATE);
     $this->state->set(static::STATE, [
       'checked_at' => $now,
+      'deliveries_since' => $result['deliveries_since'],
       'problems' => $result['problems'],
       'failed_deliveries' => $result['failed_deliveries'],
     ]);
@@ -161,15 +177,15 @@ class WebhookHealth {
   /**
    * Checks the webhook and reports the result.
    *
-   * Failed deliveries count since the latest check, or since the last
-   * DELAY seconds before the first one.
+   * Failed deliveries count since the latest check whose API calls
+   * succeeded, or since the last DELAY seconds before the first one.
    *
-   * @return array{problems: string[], failed_deliveries: array<int, array<string, string>>}|null
+   * @return array{problems: string[], failed_deliveries: array<int, array<string, string>>, deliveries_since: int}|null
    *   The result, or NULL without a team token or a webhook ID.
    */
   public function run(int $now): ?array {
 
-    $since = $this->lastResult()['checked_at'] ?? $now - static::DELAY;
+    $since = $this->lastResult()['deliveries_since'] ?? $now - static::DELAY;
     $result = $this->check($now, $since);
     if ($result !== NULL) {
       $this->report($result, $now);
@@ -181,7 +197,7 @@ class WebhookHealth {
   /**
    * Gets the result of the latest check.
    *
-   * @return array{checked_at: int, problems: string[], failed_deliveries: array<int, array<string, string>>}|null
+   * @return array{checked_at: int, deliveries_since: int, problems: string[], failed_deliveries: array<int, array<string, string>>}|null
    *   The result, or NULL before the first check.
    */
   public function lastResult(): ?array {

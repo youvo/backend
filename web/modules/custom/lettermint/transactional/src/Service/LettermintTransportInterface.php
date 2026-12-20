@@ -23,7 +23,9 @@ interface LettermintTransportInterface {
   public function sendsThroughLettermint(string $module, string $key): bool;
 
   /**
-   * Checks whether a transport DSN has its host on Lettermint's domain.
+   * Checks whether a transport DSN sends its mails through Lettermint.
+   *
+   * @see \Drupal\lettermint_transactional\Service\LettermintDomainTrait::isLettermintDsn()
    */
   public function isLettermintDsn(string $dsn): bool;
 

@@ -124,7 +124,8 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
     $stored = FALSE;
     // Without a valid signature the controller neither stores nor checks.
     if ($verdict['signature']['valid'] ?? FALSE) {
-      if ($event_type === 'webhook.test') {
+      // The controller drops every test delivery, of any event type.
+      if ($event_type === 'webhook.test' || ($envelope['test'] ?? NULL) === TRUE) {
         $verdict['test'] = TRUE;
       }
       else {

@@ -63,6 +63,7 @@ class PreferencesController implements ContainerInjectionInterface {
     }
 
     $page['#attached']['http_header'][] = ['X-Robots-Tag', 'noindex'];
+    $page['#attached']['http_header'][] = ['Referrer-Policy', 'no-referrer'];
     $page['#cache']['max-age'] = 0;
     return $page;
   }

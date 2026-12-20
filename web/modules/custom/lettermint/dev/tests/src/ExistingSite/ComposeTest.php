@@ -183,7 +183,13 @@ class ComposeTest extends ExistingSiteBase {
     $this->assertSame('ok@lettermint.dev', $kept['data']['recipient']);
 
     $this->assertSame(
-      ['message.clicked', 'message.delivered', 'message.hard_bounced', 'suppression.added'],
+      [
+        'message.clicked',
+        'message.delivered',
+        'message.hard_bounced',
+        'suppression.added',
+        'suppression.removed',
+      ],
       array_keys($fixtures->list()),
     );
     $clicked = $fixtures->load('message.clicked');

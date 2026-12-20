@@ -22,10 +22,10 @@ class EventStore {
   const int EVENT_ID_LENGTH = 64;
 
   public function __construct(
-    protected EntityTypeManagerInterface $entityTypeManager,
     protected Connection $database,
-    protected TimeInterface $time,
+    protected EntityTypeManagerInterface $entityTypeManager,
     protected LoggerInterface $logger,
+    protected TimeInterface $time,
   ) {}
 
   /**
@@ -109,11 +109,18 @@ class EventStore {
     $data = is_array($envelope['data'] ?? NULL) ? $envelope['data'] : [];
     $bot = is_array($data['bot'] ?? NULL) ? $data['bot'] : [];
 
+    // A suppression of an email address names the address as its value.
+    $recipient = $data['recipient'] ?? NULL;
+    $type = $this->string($envelope['event'] ?? NULL, 64);
+    if (str_starts_with((string) $type, 'suppression.') && ($data['type'] ?? NULL) === 'email') {
+      $recipient = $data['value'] ?? NULL;
+    }
+
     return [
       'event_id' => $envelope['id'],
-      'type' => $this->string($envelope['event'] ?? NULL, 64),
+      'type' => $type,
       'message_id' => $this->string($data['message_id'] ?? NULL, 64),
-      'recipient' => $this->string($data['recipient'] ?? NULL, 254),
+      'recipient' => $this->string($recipient, 254),
       'occurred_at' => $this->occurredAt($envelope, $data),
       'tracking_event_id' => $this->string($data['tracking_event_id'] ?? NULL, 64),
       'classification_revision' => $this->integer($data['classification_revision'] ?? NULL),

@@ -65,10 +65,10 @@ class EventStoreTest extends ExistingSiteBase {
     $logger = $this->createMock(LoggerInterface::class);
     $logger->expects($this->once())->method('warning');
     $store = new EventStore(
-      \Drupal::entityTypeManager(),
       \Drupal::database(),
-      \Drupal::time(),
+      \Drupal::entityTypeManager(),
       $logger,
+      \Drupal::time(),
     );
     $this->assertNull($store->storeOnce([
       'event' => 'message.delivered',

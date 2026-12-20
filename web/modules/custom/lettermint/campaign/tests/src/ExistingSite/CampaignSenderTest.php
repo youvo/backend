@@ -459,7 +459,7 @@ class CampaignSenderTest extends ExistingSiteBase {
     $module_handler_double = $this->createMock(ModuleHandlerInterface::class);
     $module_handler_double->method('alter')->willReturnCallback($alter);
     $entity_type_manager = $this->container->get('entity_type.manager');
-    $tracking_policy = new TrackingPolicy($module_handler_double, $entity_type_manager);
+    $tracking_policy = new TrackingPolicy($entity_type_manager, $module_handler_double);
 
     $worker = new CampaignRecipientsWorker(
       [],

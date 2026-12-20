@@ -4,23 +4,33 @@ namespace Drupal\lettermint\Event;
 
 /**
  * Dispatched for a suppression.removed webhook.
+ *
+ * The data holds the suppression; its scope and route are in the envelope
+ * context, and the envelope time is the time it was removed.
  */
 class SuppressionRemovedEvent extends LettermintWebhookEventBase {
 
   use PersonEventTrait;
 
   /**
-   * Gets the suppressed email address.
+   * Gets what is suppressed: an email address, a domain or an extension.
    */
-  public function getEmail(): ?string {
-    return $this->getDataString('email');
+  public function getSuppressionType(): ?string {
+    return $this->getDataString('type');
   }
 
   /**
-   * Gets the scope of the suppression.
+   * Gets the suppressed address, domain or extension.
    */
-  public function getScope(): ?string {
-    return $this->getDataString('scope');
+  public function getValue(): ?string {
+    return $this->getDataString('value');
+  }
+
+  /**
+   * Gets the suppressed email address, if an address is suppressed.
+   */
+  public function getEmail(): ?string {
+    return $this->getSuppressionType() === 'email' ? $this->getValue() : NULL;
   }
 
   /**
@@ -41,7 +51,7 @@ class SuppressionRemovedEvent extends LettermintWebhookEventBase {
    * Gets the ID of the suppression at Lettermint.
    */
   public function getSuppressionId(): ?string {
-    return $this->getDataString('id');
+    return $this->getDataString('suppression_id');
   }
 
   /**

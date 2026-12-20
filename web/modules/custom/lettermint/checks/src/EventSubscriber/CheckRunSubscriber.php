@@ -57,15 +57,11 @@ class CheckRunSubscriber implements EventSubscriberInterface {
   }
 
   /**
-   * Records a suppression on the check messages of its address.
-   *
-   * The address is under "value" or "email", like the suppression mirror
-   * reads it.
+   * Records an email suppression on the check messages of its address.
    */
   public function onSuppressionAdded(SuppressionAddedEvent $event): void {
 
-    $data = $event->getData();
-    $email = mb_strtolower((string) ($data['value'] ?? $data['email'] ?? ''));
+    $email = mb_strtolower((string) $event->getEmail());
     if ($email === '') {
       return;
     }

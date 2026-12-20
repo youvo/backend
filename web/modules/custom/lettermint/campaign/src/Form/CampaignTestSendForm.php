@@ -83,7 +83,8 @@ class CampaignTestSendForm extends ContentEntityConfirmFormBase {
    * Gets the question.
    */
   public function getQuestion(): TranslatableMarkup {
-    return $this->t('Send a test of %label?', ['%label' => $this->entity->label()]);
+    $label = $this->entity->label();
+    return $this->t('Send a test of %label?', ['%label' => $label]);
   }
 
   /**
@@ -140,8 +141,8 @@ class CampaignTestSendForm extends ContentEntityConfirmFormBase {
       return;
     }
 
-    $this->messenger()
-      ->addStatus($this->formatPlural(count($message_ids), 'The test mail goes out with the next cron run.', 'The @count test mails go out with the next cron run.'));
+    $message = $this->formatPlural(count($message_ids), 'The test mail goes out with the next cron run.', 'The @count test mails go out with the next cron run.');
+    $this->messenger()->addStatus($message);
     $form_state->setRedirectUrl($this->getCancelUrl());
   }
 

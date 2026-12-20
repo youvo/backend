@@ -9,6 +9,7 @@ use Drupal\lettermint\Service\SuppressionMirror;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Lettermint\Exceptions\ServerException;
 use Lettermint\Lettermint;
@@ -27,6 +28,13 @@ class SuppressionSyncTest extends ExistingSiteBase {
    * @var string[]
    */
   protected array $suppressionIds = [];
+
+  /**
+   * The requests the mirror sent, with their responses.
+   *
+   * @var array<int, array{request: \Psr\Http\Message\RequestInterface}>
+   */
+  protected array $requests = [];
 
   /**
    * Deletes the suppressions the test used.
@@ -110,6 +118,15 @@ class SuppressionSyncTest extends ExistingSiteBase {
     $this->assertInstanceOf(ServerException::class, $caught);
     $this->assertNotNull($this->load($first_page_id));
     $this->assertNotNull($this->load($suppression_id));
+
+    // Every page asks for the most rows Lettermint allows.
+    $this->assertCount(2, $this->requests);
+    foreach ($this->requests as $transaction) {
+      $query = $transaction['request']->getUri()->getQuery();
+      $this->assertStringContainsString('page%5Bsize%5D=100', $query);
+    }
+    $second_query = $this->requests[1]['request']->getUri()->getQuery();
+    $this->assertStringContainsString('page%5Bcursor%5D=c2', $second_query);
   }
 
   /**
@@ -129,9 +146,11 @@ class SuppressionSyncTest extends ExistingSiteBase {
    *   The responses of the Lettermint API.
    */
   protected function mirror(array $responses): SuppressionMirror {
+    $handler = HandlerStack::create(new MockHandler($responses));
+    $handler->push(Middleware::history($this->requests));
     $client = new Lettermint(
       teamToken: 'lm_team_test',
-      httpClient: new Client(['handler' => HandlerStack::create(new MockHandler($responses))]),
+      httpClient: new Client(['handler' => $handler]),
     );
     $factory = $this->createMock(LettermintClientFactory::class);
     $factory->method('get')->willReturn($client);

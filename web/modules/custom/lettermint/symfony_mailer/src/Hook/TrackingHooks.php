@@ -95,8 +95,7 @@ class TrackingHooks {
    *
    * Resolves the transport like MultiTransport::send(): the header holds a
    * DSN when it contains a colon, otherwise the ID of a transport, and no
-   * header means the default transport. A DSN counts as Lettermint when its
-   * host is on Lettermint's domain.
+   * header means the default transport.
    *
    * @see \Drupal\mailer_transport\MultiTransport::send()
    */

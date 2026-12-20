@@ -13,8 +13,8 @@ use Drupal\lettermint\Entity\LettermintRouteInterface;
 class TrackingPolicy {
 
   public function __construct(
-    protected ModuleHandlerInterface $moduleHandler,
     protected EntityTypeManagerInterface $entityTypeManager,
+    protected ModuleHandlerInterface $moduleHandler,
   ) {}
 
   /**

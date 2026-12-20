@@ -225,7 +225,7 @@ class CheckRunsTest extends ExistingSiteBase {
     $run = $store->get($run_id);
     $run['started_at'] = $now - 3600;
     $store->setWithExpire($run_id, $run, CheckRuns::EXPIRE);
-    $this->deliverSuppression(LettermintCheckScenarioBase::HARD_BOUNCE, [], $now - 2400);
+    $this->deliverSuppression(LettermintCheckScenarioBase::HARD_BOUNCE, $now - 2400);
     $this->assertCount(1, $this->recorded($run_id, (int) $message->id()));
 
     // A suppression that occurred before the message doesn't belong to it.
@@ -233,19 +233,15 @@ class CheckRunsTest extends ExistingSiteBase {
       LettermintCheckScenarioBase::HARD_BOUNCE => $expectation,
     ]);
     $before = $this->runMessages($before_id)[0];
-    $this->deliverSuppression(LettermintCheckScenarioBase::HARD_BOUNCE, [], $now - 600);
+    $this->deliverSuppression(LettermintCheckScenarioBase::HARD_BOUNCE, $now - 600);
     $this->assertSame([], $this->recorded($before_id, (int) $before->id()));
 
-    // The address may come as "value", in any case.
+    // The address may come in any case.
     $value_run_id = $this->start([
       LettermintCheckScenarioBase::HARD_BOUNCE => $expectation,
     ]);
     $value_message = $this->runMessages($value_run_id)[0];
-    $data = [
-      'email' => NULL,
-      'value' => mb_strtoupper(LettermintCheckScenarioBase::HARD_BOUNCE),
-    ];
-    $this->deliverSuppression('', $data);
+    $this->deliverSuppression(mb_strtoupper(LettermintCheckScenarioBase::HARD_BOUNCE));
     $recorded = $this->recorded($value_run_id, (int) $value_message->id());
     $this->assertCount(1, $recorded);
   }

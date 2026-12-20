@@ -96,7 +96,41 @@ class WebhookHealthTest extends ExistingSiteBase {
 
     $this->assertNotNull($result);
     $this->assertSame($now, $health->lastResult()['checked_at']);
+    $this->assertSame($now, $health->lastResult()['deliveries_since']);
     $this->assertSame($result['problems'], $health->lastResult()['problems']);
+  }
+
+  /**
+   * Tests that a run whose API calls fail keeps the window of deliveries.
+   *
+   * The failed deliveries of the window are listed by the next run whose API
+   * calls succeed, and a repeated failure dispatches no new event.
+   */
+  public function testFailedRunKeepsDeliveryWindow(): void {
+
+    $now = time();
+    \Drupal::state()->set(WebhookHealth::STATE, [
+      'checked_at' => $now - 3600,
+      'deliveries_since' => $now - 3600,
+      'problems' => [],
+      'failed_deliveries' => [],
+    ]);
+    $event_dispatcher = new EventDispatcher();
+    $event_dispatcher->addListener(WebhookHealthEvent::class, function (WebhookHealthEvent $event): void {
+      $this->dispatchedProblems[] = $event->getProblems();
+    });
+
+    // The error message differs from run to run, the problem doesn't.
+    foreach ([$now, $now + 3600] as $run_at) {
+      $body = Json::encode(['message' => 'Unauthenticated at ' . $run_at . '.']);
+      $unauthenticated = new Response(401, [], $body);
+      $health = $this->health([$unauthenticated], event_dispatcher: $event_dispatcher);
+      $health->run($run_at);
+      $last_result = \Drupal::state()->get(WebhookHealth::STATE);
+      $this->assertSame($run_at, $last_result['checked_at']);
+      $this->assertSame($now - 3600, $last_result['deliveries_since']);
+    }
+    $this->assertCount(1, $this->dispatchedProblems);
   }
 
   /**
@@ -118,21 +152,22 @@ class WebhookHealthTest extends ExistingSiteBase {
       'id' => 'del-test-1',
       'webhook_id' => 'wh-test',
       'event_type' => 'message.delivered',
-      'status' => 'failed',
+      'status' => 'client_error',
       'sandbox' => FALSE,
-      'attempt_number' => 3,
-      'http_status_code' => 500,
+      'attempt_number' => 1,
+      'http_status_code' => 401,
       'created_at' => gmdate('Y-m-d\TH:i:s\Z', $now - 600),
     ];
+    // The pages of the statuses failed and client_error, then the others.
     $health = $this->health([
       $this->webhook([
         'enabled' => FALSE,
         'events' => $events,
         'last_called_at' => NULL,
       ]),
+      $this->deliveries([]),
       $this->deliveries([$failed_delivery]),
-      $this->deliveries([]),
-      $this->deliveries([]),
+      ...array_slice($this->noDeliveries(), 2),
     ]);
     $result = $health->check($now, $now - 3600);
 
@@ -147,7 +182,7 @@ class WebhookHealthTest extends ExistingSiteBase {
       [
         'id' => 'del-test-1',
         'event_type' => 'message.delivered',
-        'status' => 'failed',
+        'status' => 'client_error',
         'created_at' => $failed_delivery['created_at'],
       ],
     ], $result['failed_deliveries']);
@@ -227,7 +262,7 @@ class WebhookHealthTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that an API error becomes a problem instead of an exception.
+   * Tests that an API error becomes a fixed problem instead of an exception.
    */
   public function testApiError(): void {
 
@@ -238,9 +273,11 @@ class WebhookHealthTest extends ExistingSiteBase {
     $result = $health->check($now, $now - 3600);
 
     $this->assertNotNull($result);
-    $api_problems = $this->problems($result, 'Lettermint API error:');
-    $this->assertCount(1, $api_problems);
-    $this->assertStringContainsString('AuthenticationException', $api_problems[0]);
+    $this->assertSame(
+      ['Lettermint API error: the webhook and its deliveries could not be checked.'],
+      $this->problems($result, 'Lettermint API error:'),
+    );
+    $this->assertSame($now - 3600, $result['deliveries_since']);
   }
 
   /**
@@ -264,6 +301,7 @@ class WebhookHealthTest extends ExistingSiteBase {
     $now = time();
     \Drupal::state()->set(WebhookHealth::STATE, [
       'checked_at' => $now - 7200,
+      'deliveries_since' => $now - 7200,
       'problems' => [],
       'failed_deliveries' => [],
     ]);
@@ -283,16 +321,22 @@ class WebhookHealthTest extends ExistingSiteBase {
     $disabled = [
       'problems' => ['Webhook disabled: test.'],
       'failed_deliveries' => [],
+      'deliveries_since' => $now,
     ];
     $health->report($disabled, $now - 3600);
     $health->report($disabled, $now);
     $this->assertCount(1, $this->dispatchedProblems);
 
-    $resolved = ['problems' => [], 'failed_deliveries' => []];
+    $resolved = [
+      'problems' => [],
+      'failed_deliveries' => [],
+      'deliveries_since' => $now,
+    ];
     $health->report($resolved, $now);
     $this->assertSame([['Webhook disabled: test.'], []], $this->dispatchedProblems);
     $this->assertSame([
       'checked_at' => $now,
+      'deliveries_since' => $now,
       'problems' => [],
       'failed_deliveries' => [],
     ], \Drupal::state()->get(WebhookHealth::STATE));
@@ -305,8 +349,10 @@ class WebhookHealthTest extends ExistingSiteBase {
    *   The responses of the Lettermint API, in the order of the requests.
    * @param bool $sending_token
    *   Whether the site also has a sending token.
+   * @param \Symfony\Contracts\EventDispatcher\EventDispatcherInterface|null $event_dispatcher
+   *   The event dispatcher, if the test listens to the events.
    */
-  protected function health(array $responses, bool $sending_token = FALSE): WebhookHealth {
+  protected function health(array $responses, bool $sending_token = FALSE, ?EventDispatcherInterface $event_dispatcher = NULL): WebhookHealth {
     $client = new Lettermint(
       teamToken: 'lm_team_test',
       httpClient: new Client(['handler' => HandlerStack::create(new MockHandler($responses))]),
@@ -316,7 +362,7 @@ class WebhookHealthTest extends ExistingSiteBase {
     $factory->method('hasTeamToken')->willReturn(TRUE);
     $factory->method('hasSendingToken')->willReturn($sending_token);
     $factory->method('getWebhookId')->willReturn('wh-test');
-    return $this->build($factory);
+    return $this->build($factory, $event_dispatcher);
   }
 
   /**
@@ -415,17 +461,13 @@ class WebhookHealthTest extends ExistingSiteBase {
   }
 
   /**
-   * Builds the empty delivery pages of the three failed statuses.
+   * Builds an empty delivery page for each failed status.
    *
    * @return \GuzzleHttp\Psr7\Response[]
    *   The responses.
    */
   protected function noDeliveries(): array {
-    return [
-      $this->deliveries([]),
-      $this->deliveries([]),
-      $this->deliveries([]),
-    ];
+    return array_map(fn (): Response => $this->deliveries([]), WebhookHealth::FAILED_STATUSES);
   }
 
   /**

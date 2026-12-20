@@ -99,8 +99,9 @@ class SubscriptionStatusConstraintValidator extends ConstraintValidator implemen
     $can_subscribe = $this->subscriptionManager
       ->canSubscribe($account, $topic, $source);
     if (!$can_subscribe) {
+      $arguments = ['%topic' => $topic->label()];
       $this->context
-        ->buildViolation($constraint->refusedMessage, ['%topic' => $topic->label()])
+        ->buildViolation($constraint->refusedMessage, $arguments)
         ->atPath('status')
         ->addViolation();
     }

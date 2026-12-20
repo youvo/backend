@@ -155,6 +155,12 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $headers = $this->recordedMail()['headers'];
     $this->assertSame($accepted_message->uuid(), $headers[TransactionalMessages::METADATA_HEADER]);
     $this->assertSame('mail=lettermint_transactional_test-notice', $headers[TransactionalMessages::TAGS_HEADER]);
+    $this->assertNotSame('', $accepted_message->getRouteId());
+    $this->assertSame($accepted_message->getRouteId(), $headers[TransactionalMessages::ROUTE_HEADER]);
+    $track_opens = $headers[TransactionalMessages::TRACK_OPENS_HEADER] ?? NULL;
+    $this->assertSame($accepted_message->tracksOpens() ? NULL : 'false', $track_opens);
+    $track_clicks = $headers[TransactionalMessages::TRACK_CLICKS_HEADER] ?? NULL;
+    $this->assertSame($accepted_message->tracksClicks() ? NULL : 'false', $track_clicks);
 
     // The check mail is tracked as a test message with the check tags.
     $check_mailer = $container->get('lettermint_checks.check_mailer');

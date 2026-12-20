@@ -30,8 +30,7 @@ class CorrespondenceHooks {
   public function preprocessCorrespondence(array &$variables): void {
 
     $entry = $variables['elements']['#correspondence'];
-    assert($entry instanceof CorrespondenceInterface);
-    if ($entry->isNote()) {
+    if (!$entry instanceof CorrespondenceInterface || $entry->isNote()) {
       return;
     }
 

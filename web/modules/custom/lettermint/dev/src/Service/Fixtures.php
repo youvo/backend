@@ -20,8 +20,8 @@ class Fixtures {
   /**
    * Prepares an envelope for sending.
    *
-   * The recipient of the message is set only when the envelope has one and is
-   * never printed anywhere.
+   * The address of the message is set only when the envelope has a
+   * recipient, or is an email suppression, and is never printed anywhere.
    *
    * @param array<string, mixed> $envelope
    *   The envelope.
@@ -41,19 +41,30 @@ class Fixtures {
     $now = $this->time->getCurrentTime();
     $envelope['timestamp'] = gmdate('Y-m-d\TH:i:s\Z', $now);
 
-    if ($message !== NULL) {
-      $data = is_array($envelope['data'] ?? NULL) ? $envelope['data'] : [];
+    if ($message === NULL) {
+      return $envelope;
+    }
+
+    $data = is_array($envelope['data'] ?? NULL) ? $envelope['data'] : [];
+    $email = (string) $message->get('email')->value;
+    // A suppression names its address as the value and carries no metadata.
+    if (str_starts_with((string) ($envelope['event'] ?? ''), 'suppression.')) {
+      if (($data['type'] ?? NULL) === 'email') {
+        $data['value'] = $email;
+      }
+    }
+    else {
       $metadata = is_array($data['metadata'] ?? NULL) ? $data['metadata'] : [];
       $metadata['message'] = $message->uuid();
       $data['metadata'] = $metadata;
       if (array_key_exists('recipient', $data)) {
-        $data['recipient'] = (string) $message->get('email')->value;
+        $data['recipient'] = $email;
       }
       if (array_key_exists('message_id', $data) && $message->getMessageId() !== NULL) {
         $data['message_id'] = $message->getMessageId();
       }
-      $envelope['data'] = $data;
     }
+    $envelope['data'] = $data;
     return $envelope;
   }
 

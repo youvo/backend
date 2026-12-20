@@ -17,6 +17,11 @@ class SuppressionMirrorTest extends ExistingSiteBase {
   use LettermintWebhookTrait;
 
   /**
+   * The time of the suppression events.
+   */
+  const string TIMESTAMP = '2026-07-29T08:15:30.000000Z';
+
+  /**
    * The suppression IDs the test used.
    *
    * @var string[]
@@ -118,27 +123,46 @@ class SuppressionMirrorTest extends ExistingSiteBase {
 
   /**
    * Tests that the suppression webhooks keep the mirror up to date.
+   *
+   * The webhooks carry the scope and the route in the envelope context, and
+   * the creation time as the envelope time.
    */
   public function testWebhookKeepsMirror(): void {
 
     $suppression_id = $this->suppressionId();
     $data = [
-      'id' => $suppression_id,
-      'email' => 'Webhook@Example.org',
-      'scope' => 'team',
-      'applies_to' => 'all',
+      'suppression_id' => $suppression_id,
+      'type' => 'email',
+      'value' => 'Webhook@Example.org',
       'reason' => 'spam_complaint',
+      'applies_to' => 'broadcast',
     ];
     $processor = \Drupal::service('lettermint.event_processor');
 
-    $processor->process($this->store('suppression.added', $data));
+    $added = $this->store('suppression.added', $data);
+    $this->assertSame('Webhook@Example.org', $added->get('recipient')->value);
+    $this->assertSame(strtotime(static::TIMESTAMP), $added->getOccurredAt());
+    $processor->process($added);
     $stored = $this->load($suppression_id);
     $this->assertNotNull($stored);
-    $this->assertSame('webhook@example.org', $stored->getValue());
     $this->assertSame('email', $stored->getType());
+    $this->assertSame('webhook@example.org', $stored->getValue());
+    $this->assertSame('route', $stored->getScope());
+    $this->assertSame('route-test', $stored->getRouteId());
+    $this->assertSame('broadcast', $stored->getAppliesTo());
+    $this->assertSame('spam_complaint', $stored->getReason());
+    $this->assertSame(strtotime(static::TIMESTAMP), $stored->getCreatedAt());
 
     $processor->process($this->store('suppression.removed', $data));
     $this->assertSame(0, $this->countStored($suppression_id));
+
+    // A domain suppression names no recipient.
+    $domain = $this->store('suppression.added', [
+      'suppression_id' => $this->suppressionId(),
+      'type' => 'domain',
+      'value' => 'example.org',
+    ] + $data);
+    $this->assertNull($domain->get('recipient')->value);
   }
 
   /**
@@ -195,7 +219,7 @@ class SuppressionMirrorTest extends ExistingSiteBase {
   }
 
   /**
-   * Stores an event of a type and marks it for cleanup.
+   * Stores a route suppression event of a type and marks it for cleanup.
    *
    * @param string $type
    *   The event type.
@@ -206,7 +230,16 @@ class SuppressionMirrorTest extends ExistingSiteBase {
    *   The stored event.
    */
   protected function store(string $type, array $data): LettermintEventInterface {
-    $event = \Drupal::service('lettermint.event_store')->storeOnce($this->envelope($type, $data));
+    $envelope = [
+      'timestamp' => static::TIMESTAMP,
+      'context' => [
+        'scope' => 'route',
+        'team_id' => 'team-test',
+        'project_id' => 'project-test',
+        'route_id' => 'route-test',
+      ],
+    ] + $this->envelope($type, $data);
+    $event = \Drupal::service('lettermint.event_store')->storeOnce($envelope);
     $this->assertNotNull($event);
     $this->markEntityForCleanup($event);
     return $event;

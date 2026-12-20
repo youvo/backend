@@ -22,6 +22,11 @@ use Symfony\Component\HttpFoundation\Response;
  * The route is public, so the signature is the only protection. The
  * controller answers every request itself and never throws: the blocker mode
  * turns kernel exceptions into a 403, which Lettermint doesn't retry.
+ *
+ * Lettermint retries only some answers, such as 5xx, and gives up a delivery
+ * on any other 4xx. A failed signature check therefore answers 503: after a
+ * rotated secret, clock drift or a proxy that drops a header, the deliveries
+ * arrive again once the cause is fixed.
  */
 class WebhookController implements ContainerInjectionInterface {
 
@@ -85,15 +90,20 @@ class WebhookController implements ContainerInjectionInterface {
 
     try {
       $payload = (new Webhook($secret, tolerance: static::TOLERANCE))->verify($body, $request->headers);
+      $envelope = $payload->toArray();
       // A test proves that receiving works, but is no event of a message.
       if ($payload->event === 'webhook.test') {
-        $this->webhookStatus->recordTest($payload->toArray()['data'] ?? []);
+        $this->webhookStatus->recordTest($envelope['data'] ?? []);
+        return new Response('', 200);
+      }
+      // Lettermint can send a test of any event type, with fake data.
+      if (($envelope['test'] ?? NULL) === TRUE) {
         return new Response('', 200);
       }
       if (!$this->webhookConfig->accepts($payload->event)) {
         return new Response('', 200);
       }
-      $event = $this->eventStore->storeOnce($payload->toArray());
+      $event = $this->eventStore->storeOnce($envelope);
       if ($event !== NULL) {
         $this->queueFactory->get(static::QUEUE)->createItem(['event' => (int) $event->id()]);
       }
@@ -101,7 +111,7 @@ class WebhookController implements ContainerInjectionInterface {
     catch (WebhookVerificationException $e) {
       // The reason only; the body and headers may hold personal data.
       $this->logger->warning('Rejected a Lettermint webhook: @reason.', ['@reason' => $e->reason]);
-      return new Response('', 401);
+      return new Response('', 503);
     }
     catch (\Throwable $e) {
       // A 500 makes Lettermint retry the delivery.

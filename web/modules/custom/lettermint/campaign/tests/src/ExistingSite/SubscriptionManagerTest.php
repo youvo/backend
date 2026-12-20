@@ -222,6 +222,8 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertStringContainsString($topic->label(), $content);
     $robots = (string) $response->headers->get('X-Robots-Tag');
     $this->assertStringContainsString('noindex', $robots);
+    $referrer_policy = $response->headers->get('Referrer-Policy');
+    $this->assertSame('no-referrer', $referrer_policy);
     $this->assertSame([], $response->headers->getCookies());
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
 
@@ -232,6 +234,8 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertSame(200, $response->getStatusCode());
     $this->assertStringContainsString($this->confirmedText($topic), $content);
     $this->assertStringNotContainsString($this->confirmButton(), $content);
+    $referrer_policy = $response->headers->get('Referrer-Policy');
+    $this->assertSame('no-referrer', $referrer_policy);
     $this->assertSame([], $response->headers->getCookies());
     $this->assertSame($cached_forms, $this->cachedFormCount());
     $subscription = $this->reload($subscription);

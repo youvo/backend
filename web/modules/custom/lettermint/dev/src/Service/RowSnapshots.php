@@ -107,7 +107,8 @@ class RowSnapshots {
   /**
    * Gets the lowercased address the envelope names.
    *
-   * Message events name it as the recipient, suppression events as email.
+   * The stored event holds it as its recipient: the recipient of a message
+   * event or the address of an email suppression.
    */
   protected function address(LettermintWebhookEventBase $event): ?string {
 
@@ -119,8 +120,7 @@ class RowSnapshots {
       return NULL;
     }
 
-    $data = $stored_event->getData();
-    $address = $data['recipient'] ?? $data['email'] ?? NULL;
+    $address = $stored_event->get('recipient')->value;
     return is_string($address) && $address !== '' ? mb_strtolower($address) : NULL;
   }
 
