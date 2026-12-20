@@ -1,6 +1,6 @@
 <?php
 
-namespace Drupal\lettermint_checks\Hook;
+namespace Drupal\lettermint_symfony_mailer\Hook;
 
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\Hook\Attribute\Hook;
@@ -8,7 +8,7 @@ use Drupal\Core\Hook\Attribute\Hook;
 /**
  * Hook implementations that let the locale module import our translations.
  */
-class LocaleHooks {
+class SymfonyLocaleHooks {
 
   public function __construct(
     protected ModuleExtensionList $moduleExtensionList,
@@ -22,9 +22,9 @@ class LocaleHooks {
    */
   #[Hook('locale_translation_projects_alter')]
   public function localeTranslationProjectsAlter(array &$projects): void {
-    $path = $this->moduleExtensionList->getPath('lettermint_checks');
+    $path = $this->moduleExtensionList->getPath('lettermint_symfony_mailer');
     $pattern = $path . '/translations/%project.%language.po';
-    $projects['lettermint_checks']['info']['interface translation server pattern'] = $pattern;
+    $projects['lettermint_symfony_mailer']['info']['interface translation server pattern'] = $pattern;
   }
 
 }
