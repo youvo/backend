@@ -133,12 +133,12 @@ class CheckRunForm extends FormBase {
       $this->checkRuns->start($scenario, $options);
     }
     catch (CheckRefusedException) {
-      $this->messenger()
-        ->addError($this->t('The check %label did not start: it misses requirements or would send to an address that is not allowed.', $arguments));
+      $message = $this->t('The check %label did not start: it misses requirements or would send to an address that is not allowed.', $arguments);
+      $this->messenger()->addError($message);
       return;
     }
-    $this->messenger()
-      ->addStatus($this->t('The check %label started. Its result shows below as the webhooks arrive.', $arguments));
+    $message = $this->t('The check %label started. Its result shows below as the webhooks arrive.', $arguments);
+    $this->messenger()->addStatus($message);
   }
 
   /* Scenarios. */
