@@ -32,14 +32,26 @@ class SuppressionMirrorSubscriber implements EventSubscriberInterface {
   /**
    * Mirrors an added suppression.
    *
-   * A payload without an ID can't be mirrored. The event time stands in for
-   * a missing creation time.
+   * The webhook is mapped to the shape of the Team API list, which the mirror
+   * stores. A payload without an ID can't be mirrored.
    */
   public function onAdded(SuppressionAddedEvent $event): void {
-    if ($event->getSuppressionId() === NULL) {
+
+    $suppression_id = $event->getSuppressionId();
+    if ($suppression_id === NULL) {
       return;
     }
-    $this->suppressionMirror->upsert($event->getData() + ['created_at' => $event->getOccurredAt()]);
+
+    $this->suppressionMirror->upsert([
+      'id' => $suppression_id,
+      'type' => $event->getSuppressionType(),
+      'value' => $event->getValue(),
+      'reason' => $event->getReason(),
+      'scope' => $event->getScope(),
+      'applies_to' => $event->getAppliesTo(),
+      'route_id' => $event->getRouteId(),
+      'created_at' => $event->getOccurredAt(),
+    ]);
   }
 
   /**

@@ -50,6 +50,14 @@ abstract class LettermintWebhookEventBase extends Event {
   }
 
   /**
+   * Gets the scope of the event: team, project or route.
+   */
+  public function getScope(): ?string {
+    $scope = $this->storedEvent->getPayload()['context']['scope'] ?? NULL;
+    return is_string($scope) ? $scope : NULL;
+  }
+
+  /**
    * Gets the ID of the route the message went through.
    */
   public function getRouteId(): ?string {

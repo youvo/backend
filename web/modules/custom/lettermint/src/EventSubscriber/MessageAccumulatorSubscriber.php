@@ -33,8 +33,8 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 class MessageAccumulatorSubscriber implements EventSubscriberInterface {
 
   public function __construct(
-    protected EntityTypeManagerInterface $entityTypeManager,
     protected Connection $database,
+    protected EntityTypeManagerInterface $entityTypeManager,
     protected TrackingPolicy $trackingPolicy,
   ) {}
 
@@ -179,11 +179,13 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
       return;
     }
 
-    if (!$this->isSuperseded($event)) {
-      $field = $event->isPrivacyProxy() ? 'privacy_opened_at' : 'opened_at';
-      $this->setEarliest($message, $field, $event->getOccurredAt());
+    $is_privacy_open = $event->countsForMetrics() && $event->isPrivacyProxy();
+    if ($is_privacy_open && !$this->isSuperseded($event)) {
+      $this->setEarliest($message, 'privacy_opened_at', $event->getOccurredAt());
     }
-    $message->set('open_count', $this->countHuman($event, 'message', (int) $message->id()));
+    $opens = $this->humanEngagement($event, 'message', (int) $message->id());
+    $message->set('open_count', $opens['count']);
+    $message->set('opened_at', $opens['first']);
     $message->save();
   }
 
@@ -197,11 +199,9 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
       return;
     }
 
-    $superseded = $this->isSuperseded($event);
-    if (!$superseded) {
-      $this->setEarliest($message, 'clicked_at', $event->getOccurredAt());
-    }
-    $message->set('click_count', $this->countHuman($event, 'message', (int) $message->id()));
+    $clicks = $this->humanEngagement($event, 'message', (int) $message->id());
+    $message->set('click_count', $clicks['count']);
+    $message->set('clicked_at', $clicks['first']);
     $message->save();
 
     $link_id = $event->getLinkId();
@@ -212,10 +212,9 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     if (!$link instanceof LettermintMessageLinkInterface) {
       return;
     }
-    if (!$superseded) {
-      $this->setEarliest($link, 'clicked_at', $event->getOccurredAt());
-    }
-    $link->set('click_count', $this->countHuman($event, 'link', $link_id));
+    $link_clicks = $this->humanEngagement($event, 'link', $link_id);
+    $link->set('click_count', $link_clicks['count']);
+    $link->set('clicked_at', $link_clicks['first']);
     $link->save();
   }
 
@@ -241,11 +240,12 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    *
    * @return \Drupal\lettermint\Entity\LettermintMessageInterface|null
    *   The message, or NULL when the event doesn't count or the message
-   *   doesn't track this kind.
+   *   doesn't track this kind. A revision that no longer counts still loads
+   *   the message, so the recount drops the earlier revision.
    */
   protected function loadEngagedMessage(LettermintWebhookEventBase $event, string $kind): ?LettermintMessageInterface {
 
-    if (!$event->countsForMetrics()) {
+    if (!$event->countsForMetrics() && !$event->isRevision()) {
       return NULL;
     }
     $message = $this->loadMessage($event);
@@ -313,7 +313,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    * Checks whether a higher revision of the open or click was stored.
    *
    * A revision that arrives late carries an outdated classification, so it
-   * must not set the time of the first open or click.
+   * must not set the time of the first privacy open.
    */
   protected function isSuperseded(LettermintWebhookEventBase $event): bool {
     $tracking_event_id = $event->getTrackingEventId();
@@ -334,6 +334,9 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
   /**
    * Counts the human opens or clicks of a message or link.
    *
+   * The time of the first one is recomputed along with the count, so a
+   * revision that no longer counts also takes back its time.
+   *
    * The current event is not saved as processed yet and has no message or
    * link reference in the database, so it is included by its envelope ID.
    *
@@ -343,11 +346,22 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    *   The column that references the counted entity.
    * @param int $id
    *   The ID of the message or link.
+   *
+   * @return array{count: int, first: int|null}
+   *   The number of human opens or clicks and the time of the first one.
    */
-  protected function countHuman(LettermintWebhookEventBase $event, string $column, int $id): int {
+  protected function humanEngagement(LettermintWebhookEventBase $event, string $column, int $id): array {
 
+    $fields = [
+      'id',
+      'tracking_event_id',
+      'classification_revision',
+      'classification',
+      'counts_for_metrics',
+      'occurred_at',
+    ];
     $query = $this->database->select('lettermint_event', 'e')
-      ->fields('e', ['id', 'tracking_event_id', 'classification_revision', 'classification', 'counts_for_metrics'])
+      ->fields('e', $fields)
       ->condition('e.type', $event->getType());
     $processed = $query->andConditionGroup()
       ->condition('e.' . $column, $id)
@@ -358,23 +372,30 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     $rows = $query->execute()->fetchAll();
 
     // Lettermint revises the classification of an open or click under the
-    // same tracking event ID, so only the highest revision of each counts. A
-    // row without a tracking event ID counts on its own.
+    // same tracking event ID, so only the highest revision of each counts,
+    // with the earliest time among its copies. A row without a tracking
+    // event ID counts on its own.
     $latest = [];
     foreach ($rows as $row) {
       $key = (string) $row->tracking_event_id !== '' ? $row->tracking_event_id : 'row-' . $row->id;
-      if (!isset($latest[$key]) || (int) $row->classification_revision > (int) $latest[$key]->classification_revision) {
+      $current = $latest[$key] ?? NULL;
+      $revision = (int) $row->classification_revision;
+      $current_revision = $current === NULL ? -1 : (int) $current->classification_revision;
+      $is_higher = $revision > $current_revision;
+      $is_earlier_copy = $revision === $current_revision
+        && (int) $row->occurred_at < (int) $current->occurred_at;
+      if ($is_higher || $is_earlier_copy) {
         $latest[$key] = $row;
       }
     }
 
-    $count = 0;
+    $times = [];
     foreach ($latest as $row) {
       if ($row->counts_for_metrics && $row->classification !== 'privacy_proxy') {
-        $count++;
+        $times[] = (int) $row->occurred_at;
       }
     }
-    return $count;
+    return ['count' => count($times), 'first' => $times ? min($times) : NULL];
   }
 
 }

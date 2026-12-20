@@ -99,27 +99,25 @@ trait CheckRunTestTrait {
    * Marks the mirror row the event creates for cleanup.
    *
    * @param string $email
-   *   The suppressed address, sent as "email" unless $data sets the address.
-   * @param array<string, mixed> $data
-   *   The event data that replaces the default one.
+   *   The suppressed address.
    * @param int|null $occurred_at
    *   The time the event occurred; defaults to now.
    */
-  protected function deliverSuppression(string $email, array $data = [], ?int $occurred_at = NULL): void {
+  protected function deliverSuppression(string $email, ?int $occurred_at = NULL): void {
 
     $suppression_id = 'sup-test-' . $this->randomMachineName();
-    $data += [
-      'id' => $suppression_id,
-      'email' => $email,
-      'scope' => 'team',
-      'applies_to' => 'all',
+    $data = [
+      'suppression_id' => $suppression_id,
+      'type' => 'email',
+      'value' => $email,
       'reason' => 'hard_bounce',
+      'applies_to' => 'all',
     ];
     $this->postAndProcess('suppression.added', $data, $occurred_at);
 
     $suppressions = \Drupal::entityTypeManager()
       ->getStorage('lettermint_suppression')
-      ->loadByProperties(['suppression_id' => $data['id']]);
+      ->loadByProperties(['suppression_id' => $suppression_id]);
     $suppression = reset($suppressions);
     $interface = LettermintSuppressionInterface::class;
     $this->assertInstanceOf($interface, $suppression);

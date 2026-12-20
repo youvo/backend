@@ -22,10 +22,10 @@ services:
   lettermint.event_store:
     class: Drupal\lettermint\Service\EventStore
     arguments:
-      - '@entity_type.manager'
       - '@database'
-      - '@datetime.time'
+      - '@entity_type.manager'
       - '@logger.channel.lettermint'
+      - '@datetime.time'
   Drupal\lettermint\Service\EventStore: '@lettermint.event_store'
 
   lettermint.event_processor:
@@ -40,8 +40,8 @@ services:
   lettermint.tracking_policy:
     class: Drupal\lettermint\Service\TrackingPolicy
     arguments:
-      - '@module_handler'
       - '@entity_type.manager'
+      - '@module_handler'
   Drupal\lettermint\Service\TrackingPolicy: '@lettermint.tracking_policy'
 
   lettermint.link_matcher:
@@ -54,8 +54,8 @@ services:
   lettermint.message_accumulator_subscriber:
     class: Drupal\lettermint\EventSubscriber\MessageAccumulatorSubscriber
     arguments:
-      - '@entity_type.manager'
       - '@database'
+      - '@entity_type.manager'
       - '@lettermint.tracking_policy'
     tags:
       - { name: event_subscriber }

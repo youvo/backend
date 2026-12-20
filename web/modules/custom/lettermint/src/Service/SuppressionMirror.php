@@ -18,12 +18,12 @@ class SuppressionMirror {
   /**
    * Stores a suppression, or updates the row of its ID.
    *
-   * The webhook payload is unverified: an email key stands in for a missing
-   * value, and a missing type means an email suppression.
+   * A missing type means an email suppression.
    *
    * @param array<string, mixed> $data
-   *   The suppression as Lettermint describes it: id, type, value, scope,
-   *   route_id, applies_to, reason and created_at.
+   *   The suppression as the Team API lists it: id, type, value, scope,
+   *   route_id, applies_to, reason and created_at (ISO 8601 or a Unix
+   *   timestamp).
    *
    * @return \Drupal\lettermint\Entity\LettermintSuppressionInterface
    *   The stored suppression.
@@ -45,7 +45,7 @@ class SuppressionMirror {
     }
 
     $suppression->set('type', $data['type'] ?? 'email');
-    $suppression->set('value', mb_strtolower((string) ($data['value'] ?? $data['email'] ?? '')));
+    $suppression->set('value', mb_strtolower((string) ($data['value'] ?? '')));
     $suppression->set('scope', $data['scope'] ?? NULL);
     $suppression->set('route_id', $data['route_id'] ?? NULL);
     $suppression->set('applies_to', $data['applies_to'] ?? NULL);
@@ -79,8 +79,10 @@ class SuppressionMirror {
       return NULL;
     }
 
+    // Lettermint lists 30 suppressions per page by default, 100 at most.
     $seen = [];
-    foreach ($client->suppressions->iterate() as $remote) {
+    $page_query = ['page' => ['size' => 100]];
+    foreach ($client->suppressions->iterate($page_query) as $remote) {
       /** @var array<string, mixed> $data */
       $data = $remote->toArray();
       $this->upsert($data);

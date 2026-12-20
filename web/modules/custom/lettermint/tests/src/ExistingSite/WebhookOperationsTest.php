@@ -3,8 +3,10 @@
 namespace Drupal\Tests\lettermint\ExistingSite;
 
 use Drupal\Component\Serialization\Json;
+use Drupal\Component\Utility\UrlHelper;
 use Drupal\lettermint\Entity\LettermintEvent;
 use Drupal\lettermint\Service\LettermintClientFactory;
+use Drupal\lettermint\Service\WebhookHealth;
 use Drupal\lettermint\Service\WebhookOperations;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -90,6 +92,28 @@ class WebhookOperationsTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the failed deliveries of every failure status are listed.
+   */
+  public function testFailedDeliveryIds(): void {
+
+    // One page per failure status; the client error holds a delivery.
+    $pages = [];
+    foreach (WebhookHealth::FAILED_STATUSES as $status) {
+      $deliveries = $status === 'client_error' ? [['id' => 'delivery-401']] : [];
+      $pages[] = $this->json(['data' => $deliveries, 'next_cursor' => NULL]);
+    }
+    $operations = $this->operations($pages);
+
+    $this->assertSame(['delivery-401'], $operations->failedDeliveryIds(time() - 3600));
+    $statuses = [];
+    foreach ($this->history as $transaction) {
+      $query = UrlHelper::parse((string) $transaction['request']->getUri())['query'];
+      $statuses[] = $query['filter']['status'];
+    }
+    $this->assertSame(WebhookHealth::FAILED_STATUSES, $statuses);
+  }
+
+  /**
    * Tests that only the configured clients are pinged.
    */
   public function testPing(): void {
@@ -116,6 +140,12 @@ class WebhookOperationsTest extends ExistingSiteBase {
           'message_id' => 'message-test',
           'recipient' => 'jane.o\'brien@example.org',
           'email' => 'john@example.org',
+          'from' => ['email' => 'site@example.net', 'name' => 'Site'],
+          'cc' => ['Kim <kim@example.org>'],
+          'headers' => [
+            ['name' => 'Reply-To', 'value' => 'Lee <lee@example.org>'],
+            ['name' => 'List-Unsubscribe', 'value' => '<mailto:ann@example.org>'],
+          ],
           'user_agent' => 'TestAgent/1.0',
           'ip' => '192.0.2.1',
           'response' => [
@@ -139,6 +169,10 @@ class WebhookOperationsTest extends ExistingSiteBase {
     // JSON escapes the apostrophe, so look for the part around it.
     $this->assertStringNotContainsStringIgnoringCase('brien@example.org', $json);
     $this->assertStringNotContainsString('john@example.org', $json);
+    $this->assertStringNotContainsString('site@example.net', $json);
+    $this->assertStringNotContainsString('kim@example.org', $json);
+    $this->assertSame('Lee <ok@lettermint.dev>', $data['headers'][0]['value']);
+    $this->assertSame('<mailto:ok@lettermint.dev>', $data['headers'][1]['value']);
     $this->assertStringNotContainsString('TestAgent', $json);
     $this->assertStringNotContainsString('192.0.2.1', $json);
 

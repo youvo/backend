@@ -38,7 +38,7 @@ class TrackingPolicyTest extends UnitTestCase {
     $module_handler->expects($this->exactly(2))
       ->method('alter')
       ->with('lettermint_message_tracking', $this->anything(), $this->isInstanceOf(LettermintMessageInterface::class));
-    $policy = new TrackingPolicy($module_handler, $entity_type_manager);
+    $policy = new TrackingPolicy($entity_type_manager, $module_handler);
     $this->assertSame(['opens' => TRUE, 'clicks' => TRUE], $policy->stillTracked($tracked));
     $this->assertSame(['opens' => TRUE, 'clicks' => FALSE], $policy->stillTracked($opens_only));
 
@@ -47,7 +47,7 @@ class TrackingPolicyTest extends UnitTestCase {
       ->willReturnCallback(static function (string $type, &$data): void {
         $data['clicks'] = FALSE;
       });
-    $policy = new TrackingPolicy($module_handler, $entity_type_manager);
+    $policy = new TrackingPolicy($entity_type_manager, $module_handler);
     $this->assertSame(['opens' => TRUE, 'clicks' => FALSE], $policy->stillTracked($tracked));
   }
 

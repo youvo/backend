@@ -27,9 +27,9 @@ class LettermintEventWorker extends QueueWorkerBase implements ContainerFactoryP
     array $configuration,
     $plugin_id,
     $plugin_definition,
-    protected WebhookConfig $webhookConfig,
-    protected EventProcessor $eventProcessor,
     protected EntityTypeManagerInterface $entityTypeManager,
+    protected EventProcessor $eventProcessor,
+    protected WebhookConfig $webhookConfig,
   ) {
     parent::__construct($configuration, $plugin_id, $plugin_definition);
   }
@@ -42,9 +42,9 @@ class LettermintEventWorker extends QueueWorkerBase implements ContainerFactoryP
       $configuration,
       $plugin_id,
       $plugin_definition,
-      $container->get('lettermint.webhook_config'),
-      $container->get('lettermint.event_processor'),
       $container->get('entity_type.manager'),
+      $container->get('lettermint.event_processor'),
+      $container->get('lettermint.webhook_config'),
     );
   }
 

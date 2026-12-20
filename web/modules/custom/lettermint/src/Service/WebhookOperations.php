@@ -24,6 +24,11 @@ class WebhookOperations {
    */
   const string EXPORT_RECIPIENT = 'ok@lettermint.dev';
 
+  /**
+   * The pattern of an email address in an exported payload.
+   */
+  const string ADDRESS_PATTERN = "/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/";
+
   public function __construct(
     protected LettermintClientFactory $clientFactory,
     protected ConfigFactoryInterface $configFactory,
@@ -145,6 +150,10 @@ class WebhookOperations {
   /**
    * Lists the IDs of the failed deliveries of the webhook.
    *
+   * Every failure status counts, including a client error, which Lettermint
+   * never retries by itself. A delivery that can't be retried, such as one
+   * Lettermint still retries, fails on its own in retry().
+   *
    * @param int $since
    *   The time from which deliveries are listed.
    *
@@ -177,9 +186,10 @@ class WebhookOperations {
   /**
    * Exports the payload of a stored event, e.g. to replay it in a test.
    *
-   * The recipient and the email address are replaced by Lettermint's test
-   * address, also where other fields repeat them, e.g. a bounce response; the
-   * user agent and the IP address are removed.
+   * Every email address in the payload, such as the recipient, the value of
+   * a suppression, the parties of a created message, a header or a bounce
+   * response, is replaced by Lettermint's test address; the user agent and
+   * the IP address are removed.
    *
    * @return string
    *   The payload as JSON.
@@ -200,20 +210,13 @@ class WebhookOperations {
     if (empty($payload)) {
       throw new \RuntimeException("The payload of event $id was removed by the 30-day cleanup.");
     }
-    $addresses = [];
-    foreach (['recipient', 'email'] as $key) {
-      if (isset($payload['data'][$key])) {
-        $addresses[] = (string) $payload['data'][$key];
-        $payload['data'][$key] = static::EXPORT_RECIPIENT;
-      }
-    }
     unset($payload['data']['user_agent'], $payload['data']['ip']);
 
     // Replace before encoding: JSON escapes characters such as ' or / that
     // valid addresses may contain.
-    array_walk_recursive($payload, static function (mixed &$value) use ($addresses): void {
+    array_walk_recursive($payload, static function (mixed &$value): void {
       if (is_string($value)) {
-        $value = str_ireplace($addresses, static::EXPORT_RECIPIENT, $value);
+        $value = preg_replace(static::ADDRESS_PATTERN, static::EXPORT_RECIPIENT, $value);
       }
     });
 

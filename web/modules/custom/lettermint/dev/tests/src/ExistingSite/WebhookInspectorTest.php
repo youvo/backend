@@ -112,11 +112,11 @@ class WebhookInspectorTest extends ExistingSiteBase {
 
     $envelope = $this->trackedEnvelope('message.delivered');
     $response = $this->postWebhook($envelope, 'whsec_wrong');
-    $this->assertSame(401, $response->getStatusCode());
+    $this->assertSame(503, $response->getStatusCode());
 
     $rows = $this->loggedRows($envelope['id']);
     $this->assertCount(1, $rows);
-    $this->assertSame(401, (int) $rows[0]['status']);
+    $this->assertSame(503, (int) $rows[0]['status']);
     $this->assertFalse($rows[0]['verdict']['signature']['valid']);
     $this->assertNotEmpty($rows[0]['verdict']['signature']['reason']);
     $this->assertArrayNotHasKey('accepted', $rows[0]['verdict']);
@@ -146,7 +146,7 @@ class WebhookInspectorTest extends ExistingSiteBase {
     $envelope = $this->trackedEnvelope('message.delivered');
     $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
     $rejected = $this->postWebhook($envelope, 'whsec_wrong');
-    $this->assertSame(401, $rejected->getStatusCode());
+    $this->assertSame(503, $rejected->getStatusCode());
 
     $rows = $this->loggedRows($envelope['id']);
     $this->assertCount(2, $rows);

@@ -238,6 +238,35 @@ class MessageAccumulatorTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests a counted open that a later revision classifies as a bot.
+   */
+  public function testBotRevision(): void {
+
+    $message = $this->createMessage();
+    $tracking_event_id = 'te-' . $this->randomMachineName();
+    $this->process('message.opened', [
+      'opened_at' => $this->at(100),
+      'message_id' => $message->getMessageId(),
+      'tracking_event_id' => $tracking_event_id,
+      'classification_revision' => 1,
+      'bot' => ['classification' => 'genuine'],
+    ]);
+    $reloaded = $this->reload($message);
+    $this->assertSame(1, (int) $reloaded->get('open_count')->value);
+
+    $this->process('message.opened', [
+      'opened_at' => $this->at(100),
+      'message_id' => $message->getMessageId(),
+      'tracking_event_id' => $tracking_event_id,
+      'classification_revision' => 2,
+      'bot' => ['classification' => 'security_scanner', 'counts_for_metrics' => FALSE],
+    ]);
+    $reloaded = $this->reload($message);
+    $this->assertSame(0, (int) $reloaded->get('open_count')->value);
+    $this->assertNull($reloaded->get('opened_at')->value);
+  }
+
+  /**
    * Tests that a revision arriving after a higher one sets no time.
    */
   public function testLateEarlierRevision(): void {

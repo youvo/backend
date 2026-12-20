@@ -89,20 +89,24 @@ class WebhookControllerTest extends ExistingSiteBase {
 
   /**
    * Tests that deliveries failing the signature check are rejected.
+   *
+   * The answer is a 503, so that Lettermint retries them.
    */
   public function testRejected(): void {
 
     $envelope = $this->trackedEnvelope('message.delivered');
-    $this->assertSame(401, $this->postWebhook($envelope, 'whsec_wrong')->getStatusCode());
+    $response = $this->postWebhook($envelope, 'whsec_wrong');
+    $this->assertSame(503, $response->getStatusCode());
     $this->assertSame([], $this->rowIds($envelope['id']));
 
     $envelope = $this->trackedEnvelope('message.delivered');
-    $this->assertSame(401, $this->postWebhook($envelope, signedAt: time() - 301)->getStatusCode());
+    $response = $this->postWebhook($envelope, signedAt: time() - 301);
+    $this->assertSame(503, $response->getStatusCode());
     $this->assertSame([], $this->rowIds($envelope['id']));
 
     $envelope = $this->trackedEnvelope('message.delivered');
     $response = $this->postWebhook($envelope, headers: ['X-Lettermint-Delivery' => NULL]);
-    $this->assertSame(401, $response->getStatusCode());
+    $this->assertSame(503, $response->getStatusCode());
     $this->assertSame([], $this->rowIds($envelope['id']));
 
     // Sign the original body, then post it with the last byte of the ID
@@ -113,7 +117,7 @@ class WebhookControllerTest extends ExistingSiteBase {
     $envelope['id'] = substr($envelope['id'], 0, -1) . (str_ends_with($envelope['id'], 'x') ? 'y' : 'x');
     $this->eventIds[] = $envelope['id'];
     $response = $this->postWebhook($envelope, signedAt: $signed_at, headers: ['X-Lettermint-Signature' => $signature]);
-    $this->assertSame(401, $response->getStatusCode());
+    $this->assertSame(503, $response->getStatusCode());
     $this->assertSame([], $this->rowIds($envelope['id']));
   }
 
@@ -206,6 +210,15 @@ class WebhookControllerTest extends ExistingSiteBase {
     finally {
       $state->set(WebhookStatus::TEST_STATE, $test);
     }
+  }
+
+  /**
+   * Tests that a test delivery of a message event is answered, not stored.
+   */
+  public function testTestDeliveryOfMessageEvent(): void {
+    $envelope = ['test' => TRUE] + $this->trackedEnvelope('message.hard_bounced');
+    $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
+    $this->assertSame([], $this->rowIds($envelope['id']));
   }
 
   /**
