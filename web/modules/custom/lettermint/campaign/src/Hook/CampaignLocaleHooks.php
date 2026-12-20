@@ -8,7 +8,7 @@ use Drupal\Core\Hook\Attribute\Hook;
 /**
  * Hook implementations that let the locale module import our translations.
  */
-class LocaleHooks {
+class CampaignLocaleHooks {
 
   public function __construct(
     protected ModuleExtensionList $moduleExtensionList,

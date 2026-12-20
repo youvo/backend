@@ -1,0 +1,34 @@
+# German translation of Lettermint Symfony Mailer.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: lettermint_symfony_mailer\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+
+msgid "Lettermint subscription"
+msgstr "Lettermint-Abonnement"
+
+msgid "Confirmation"
+msgstr "Bestätigung"
+
+msgid "Reminder to confirm"
+msgstr "Erinnerung an die Bestätigung"
+
+msgid "Label of the topic"
+msgstr "Bezeichnung des Themas"
+
+msgid "Link that confirms the subscription"
+msgstr "Link, der das Abonnement bestätigt"
+
+msgid "Whether this is the reminder"
+msgstr "Ob dies die Erinnerung ist"
+
+msgid "Lettermint check"
+msgstr "Lettermint-Check"
+
+msgid "Delivery check"
+msgstr "Zustellungs-Check"

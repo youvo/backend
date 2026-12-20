@@ -5,3 +5,4 @@ package: Lettermint
 core_version_requirement: ^11
 dependencies:
   - lettermint:lettermint
+'interface translation project': lettermint_broadcast
