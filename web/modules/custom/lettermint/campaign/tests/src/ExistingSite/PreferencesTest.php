@@ -626,6 +626,8 @@ class PreferencesTest extends ExistingSiteBase {
     $this->assertSame([], $response->headers->getCookies());
     $robots = (string) $response->headers->get('X-Robots-Tag');
     $this->assertStringContainsString('noindex', $robots);
+    $referrer_policy = $response->headers->get('Referrer-Policy');
+    $this->assertSame('no-referrer', $referrer_policy);
     $cache_control = (string) $response->headers->get('Cache-Control');
     $this->assertStringContainsString('no-cache', $cache_control);
     $this->assertStringNotContainsString('public', $cache_control);
