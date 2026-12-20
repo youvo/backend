@@ -90,8 +90,9 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
       postSend: function (EmailInterface $email): void {
         $headers = [];
         foreach ($email->getHeaders()->all() as $header) {
-          if (str_starts_with($header->getName(), 'X-LM-')) {
-            $headers[$header->getName()] = $header->getBodyAsString();
+          $name = $header->getName();
+          if (str_starts_with($name, 'X-LM-') || str_starts_with($name, 'X-Lettermint-')) {
+            $headers[$name] = $header->getBodyAsString();
           }
         }
         $this->sentMails[] = ['headers' => $headers, 'error' => $email->getError()];
@@ -171,11 +172,45 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
     $this->assertFalse($message->tracksClicks());
     $this->assertSame('lettermint_symfony_mailer-test', $message->getTag('mail'));
 
+    // The outgoing route tracks nothing, so the mail switches tracking off.
     $this->assertCount(1, $this->sentMails);
     $this->assertSame([
+      'X-Lettermint-Route' => 'outgoing',
       'X-LM-Tags' => 'mail=lettermint_symfony_mailer-test',
       'X-LM-Metadata-message' => $message->uuid(),
+      'X-LM-Override-Track-Opens' => 'false',
+      'X-LM-Override-Track-Clicks' => 'false',
     ], $this->sentMails[0]['headers']);
+  }
+
+  /**
+   * Tests that only tracking the message doesn't have is switched off.
+   *
+   * Tracking is never switched on, so a route without it keeps it off.
+   */
+  public function testTrackingOverrideHeaders(): void {
+
+    $transactional_messages = $this->container
+      ->get('lettermint_transactional.messages');
+    $message = LettermintMessage::create([
+      'message_type' => 'transactional',
+      'route' => 'outgoing',
+    ]);
+
+    $message->setTracking(['opens' => TRUE, 'clicks' => TRUE]);
+    $headers = $transactional_messages->headers($message);
+    $this->assertArrayNotHasKey('X-LM-Override-Track-Opens', $headers);
+    $this->assertArrayNotHasKey('X-LM-Override-Track-Clicks', $headers);
+
+    $message->setTracking(['opens' => FALSE, 'clicks' => TRUE]);
+    $headers = $transactional_messages->headers($message);
+    $this->assertSame('false', $headers['X-LM-Override-Track-Opens']);
+    $this->assertArrayNotHasKey('X-LM-Override-Track-Clicks', $headers);
+
+    $message->setTracking(['opens' => TRUE, 'clicks' => FALSE]);
+    $headers = $transactional_messages->headers($message);
+    $this->assertArrayNotHasKey('X-LM-Override-Track-Opens', $headers);
+    $this->assertSame('false', $headers['X-LM-Override-Track-Clicks']);
   }
 
   /**
@@ -187,6 +222,7 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
       'message_type' => 'transactional',
       'route' => 'outgoing',
     ]);
+    $message->setTracking(['opens' => TRUE, 'clicks' => TRUE]);
     $message->addTag('mail', 'ok');
     $pairs = ['mail=ok'];
     foreach (range(1, 14) as $number) {
@@ -208,6 +244,7 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
 
     // Each long pair takes 70 of the 900 bytes, so twelve fit after "mail".
     $this->assertSame([
+      'X-Lettermint-Route' => 'outgoing',
       'X-LM-Tags' => implode(', ', array_slice($pairs, 0, 13)),
       'X-LM-Metadata-message' => $message->uuid(),
     ], $this->sentMails[0]['headers']);

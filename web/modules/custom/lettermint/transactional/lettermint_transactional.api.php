@@ -18,7 +18,8 @@ use Drupal\lettermint_transactional\TransactionalMail;
  *
  * Runs before the mail is sent, after the `mail` tag is added and before the
  * tracking policy decides, so an implementation may set the UUID or add tags
- * the policy acts on. The message is saved after the send.
+ * the policy acts on. The message is saved after the send. The mail goes out
+ * on the route the message records, in the X-Lettermint-Route header.
  *
  * LettermintMessageInterface::addTag() throws for a tag outside Lettermint's
  * rules. The mail is still sent, but without its message: it isn't tracked.

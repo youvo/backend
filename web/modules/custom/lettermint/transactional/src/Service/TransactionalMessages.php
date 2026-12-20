@@ -19,7 +19,8 @@ use Psr\Log\LoggerInterface;
  * call, so the adapter creates no message for it.
  *
  * One message stands for one recipient, so only mails with exactly one To
- * address are tracked. Tags and metadata travel as Lettermint's SMTP headers.
+ * address are tracked. Route, tags, metadata and tracking opt-outs travel as
+ * Lettermint's SMTP control headers.
  * The message is built with the mail and saved once the mail was handed to
  * the transport, so a mail stopped before, like a preview, leaves no row.
  */
@@ -31,6 +32,11 @@ class TransactionalMessages {
   const string METADATA_HEADER = 'X-LM-Metadata-message';
 
   /**
+   * The header that holds the slug of the route of the message.
+   */
+  const string ROUTE_HEADER = 'X-Lettermint-Route';
+
+  /**
    * The header that holds the tags of the message.
    */
   const string TAGS_HEADER = 'X-LM-Tags';
@@ -39,6 +45,16 @@ class TransactionalMessages {
    * The most bytes Lettermint accepts in the tags header.
    */
   const int TAGS_MAX_BYTES = 900;
+
+  /**
+   * The header that switches off open tracking for the message.
+   */
+  const string TRACK_OPENS_HEADER = 'X-LM-Override-Track-Opens';
+
+  /**
+   * The header that switches off click tracking for the message.
+   */
+  const string TRACK_CLICKS_HEADER = 'X-LM-Override-Track-Clicks';
 
   /**
    * The built messages whose mails are not sent yet, keyed by UUID.
@@ -134,12 +150,18 @@ class TransactionalMessages {
   /**
    * Gets the Lettermint headers of the message.
    *
+   * The mail goes out on the route the message records, so a slug unknown to
+   * Lettermint makes it reject the mail. Opens and clicks the message doesn't
+   * track are switched off for the mail, whatever the route at Lettermint
+   * says. Tracking is never switched on here, so a route without tracking
+   * keeps it off. Lettermint ignores these overrides on its Free plan.
+   *
    * @return array<string, string>
    *   The header values, keyed by header name.
    */
   public function headers(LettermintMessageInterface $message): array {
 
-    $headers = [];
+    $headers = [static::ROUTE_HEADER => $message->getRouteId()];
     $pairs = [];
     foreach ($message->getTags() as $tag) {
       $pair = $tag['name'] . '=' . $tag['value'];
@@ -159,13 +181,11 @@ class TransactionalMessages {
     }
     $headers[static::METADATA_HEADER] = $message->uuid();
 
-    $route = $message->getRoute();
-    if ($route !== NULL && ($message->tracksOpens() !== $route->tracksOpens() || $message->tracksClicks() !== $route->tracksClicks())) {
-      $this->logger
-        ->warning('Lettermint has no SMTP header for per-message tracking; the route @route decides for the message @uuid.', [
-          '@route' => $route->id(),
-          '@uuid' => $message->uuid(),
-        ]);
+    if (!$message->tracksOpens()) {
+      $headers[static::TRACK_OPENS_HEADER] = 'false';
+    }
+    if (!$message->tracksClicks()) {
+      $headers[static::TRACK_CLICKS_HEADER] = 'false';
     }
     return $headers;
   }
