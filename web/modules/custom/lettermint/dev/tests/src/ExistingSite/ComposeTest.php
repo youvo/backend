@@ -7,6 +7,7 @@ use Drupal\Core\Form\FormState;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Event\LettermintWebhook;
 use Drupal\lettermint\Event\MessageDeliveredEvent;
 use Drupal\lettermint_dev\Form\ComposeForm;
 use Drupal\lettermint_dev\Form\ReplayForm;
@@ -144,6 +145,50 @@ class ComposeTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that every fixture follows the envelope and composes and posts.
+   */
+  public function testEveryFixtureComposes(): void {
+
+    $fixtures = \Drupal::service('lettermint_dev.fixtures');
+    $types = array_keys($fixtures->list());
+    $this->assertContains('webhook.test', $types);
+    $this->assertContains('message.soft_bounced', $types);
+    foreach ($types as $type) {
+      $fixture = $fixtures->load($type);
+      $this->assertSame($type, $fixture['event']);
+      foreach (['id', 'timestamp', 'context', 'data'] as $key) {
+        $this->assertArrayHasKey($key, $fixture, $type);
+      }
+      $envelope = $fixtures->prepare($fixture, $this->createMessage(), TRUE);
+      $this->envelopeIds[] = $envelope['id'];
+      $row_id = $this->sender()->send($envelope, 'compose', TRUE);
+      $this->assertIsInt($row_id, $type);
+      $row = $this->requestLog()->load($row_id);
+      $this->assertSame(200, (int) $row['status'], $type);
+      $this->assertTrue($row['verdict']['signature']['valid'], $type);
+    }
+  }
+
+  /**
+   * Tests that the sender posts nothing with the gate off.
+   */
+  public function testSendNeedsGate(): void {
+
+    $envelope = $this->envelope('message.delivered');
+    $this->envelopeIds[] = $envelope['id'];
+    $this->setGate(FALSE);
+    $this->assertNull($this->sender()->send($envelope, 'compose', TRUE));
+    $this->assertCount(0, $this->loadStoredEvents($envelope['id']));
+    $count = \Drupal::database()
+      ->select(RequestLog::TABLE, 'r')
+      ->condition('envelope_id', $envelope['id'])
+      ->countQuery()
+      ->execute()
+      ->fetchField();
+    $this->assertSame(0, (int) $count);
+  }
+
+  /**
    * Tests how a pasted export is prepared.
    */
   public function testPrepareExport(): void {
@@ -182,16 +227,9 @@ class ComposeTest extends ExistingSiteBase {
     $this->assertSame('evt-exported', $kept['id']);
     $this->assertSame('ok@lettermint.dev', $kept['data']['recipient']);
 
-    $this->assertSame(
-      [
-        'message.clicked',
-        'message.delivered',
-        'message.hard_bounced',
-        'suppression.added',
-        'suppression.removed',
-      ],
-      array_keys($fixtures->list()),
-    );
+    // Every type the module listens to has a fixture.
+    $listened = array_column(LettermintWebhook::cases(), 'value');
+    $this->assertSame([], array_diff($listened, array_keys($fixtures->list())));
     $clicked = $fixtures->load('message.clicked');
     $this->assertSame('https://example.com/projects/1', $clicked['data']['destination_url']);
     $this->assertNull($fixtures->load('nope'));

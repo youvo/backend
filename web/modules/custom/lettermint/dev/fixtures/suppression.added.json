@@ -1,7 +1,7 @@
 {
     "id": "6f9475b4-487e-4a6e-b79f-983fd7b02ed8",
     "event": "suppression.added",
-    "timestamp": "2026-07-29T08:15:30.000000Z",
+    "timestamp": "2026-12-01T10:00:00.000000Z",
     "context": {
         "scope": "team",
         "team_id": "9f4e3d2c-1b0a-4987-9654-3210fedcba98",

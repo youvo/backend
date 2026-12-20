@@ -2,9 +2,11 @@
 
 namespace Drupal\Tests\lettermint_dev\ExistingSite;
 
+use Drupal\Component\Serialization\Json;
 use Drupal\lettermint\Controller\WebhookController;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Service\WebhookStatus;
+use Drupal\lettermint_dev\Hook\RequestLogHooks;
 use Drupal\lettermint_dev\Service\RequestLog;
 use Drupal\Tests\lettermint\Traits\LettermintWebhookTrait;
 use Drupal\Tests\lettermint_dev\Traits\DevGateTrait;
@@ -79,14 +81,51 @@ class WebhookInspectorTest extends ExistingSiteBase {
     $this->assertSame('incoming', $row['source']);
     $this->assertSame('message.delivered', $row['event_type']);
     $this->assertSame(200, (int) $row['status']);
-    $header_names = ['content-type', 'x-lettermint-delivery', 'x-lettermint-event', 'x-lettermint-signature'];
+    // The signature header is a credential and is not stored.
+    $header_names = ['content-type', 'x-lettermint-delivery', 'x-lettermint-event'];
     $this->assertEqualsCanonicalizing($header_names, array_keys($row['headers']));
+    $this->assertStringNotContainsString('v1=', Json::encode($row['headers']));
     // The body is stored as received, with its escaped characters.
     $this->assertStringContainsString('Gr\\u00fc\\u00dfe', $row['body']);
     $this->assertTrue($row['verdict']['signature']['valid']);
     $this->assertTrue($row['verdict']['accepted']);
     $this->assertFalse($row['verdict']['duplicate']);
     $this->assertIsInt($row['verdict']['stored_event_id']);
+  }
+
+  /**
+   * Tests that cron deletes the rows older than seven days, gate on or off.
+   */
+  public function testCronPurgesOldRows(): void {
+
+    $log = $this->requestLog();
+    $old = $this->trackedEnvelope('message.delivered');
+    $recent = $this->trackedEnvelope('message.delivered');
+    $ids = [];
+    foreach ([$old, $recent] as $envelope) {
+      $ids[$envelope['id']] = $log->add([
+        'source' => 'incoming',
+        'envelope_id' => $envelope['id'],
+        'event_type' => 'message.delivered',
+        'status' => 200,
+        'stored' => 0,
+        'duration_ms' => 1,
+        'headers' => [],
+        'body' => Json::encode($envelope),
+        'verdict' => [],
+      ]);
+    }
+    $eight_days_ago = \Drupal::time()->getRequestTime() - 8 * 86400;
+    \Drupal::database()
+      ->update(RequestLog::TABLE)
+      ->fields(['created' => $eight_days_ago])
+      ->condition('id', $ids[$old['id']])
+      ->execute();
+
+    $this->setGate(FALSE);
+    \Drupal::service(RequestLogHooks::class)->cronPurgeRequestLog();
+    $this->assertNull($log->load($ids[$old['id']]));
+    $this->assertNotNull($log->load($ids[$recent['id']]));
   }
 
   /**
@@ -253,7 +292,7 @@ class WebhookInspectorTest extends ExistingSiteBase {
    *   The rows.
    */
   protected function loggedRows(string $envelope_id): array {
-    $request_log = \Drupal::service('lettermint_dev.request_log');
+    $request_log = $this->requestLog();
     $ids = \Drupal::database()
       ->select(RequestLog::TABLE, 'r')
       ->fields('r', ['id'])
@@ -266,6 +305,13 @@ class WebhookInspectorTest extends ExistingSiteBase {
       $rows[] = $request_log->load((int) $id);
     }
     return $rows;
+  }
+
+  /**
+   * Gets the request log.
+   */
+  protected function requestLog(): RequestLog {
+    return \Drupal::service('lettermint_dev.request_log');
   }
 
 }

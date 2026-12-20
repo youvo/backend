@@ -175,12 +175,18 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
   /**
    * Gets the Lettermint headers and the content type of a request.
    *
+   * The signature is left out: it is a credential for the signed body, and
+   * the verdict already says whether it was valid.
+   *
    * @return array<string, string|null>
    *   The header values by name.
    */
   protected function getHeaders(Request $request): array {
     $headers = [];
     foreach ($request->headers->keys() as $name) {
+      if ($name === 'x-lettermint-signature') {
+        continue;
+      }
       if (str_starts_with($name, 'x-lettermint-') || $name === 'content-type') {
         $headers[$name] = $request->headers->get($name);
       }

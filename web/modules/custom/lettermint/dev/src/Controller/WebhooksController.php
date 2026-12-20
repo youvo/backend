@@ -88,6 +88,10 @@ class WebhooksController implements ContainerInjectionInterface {
     }
 
     $build['clear'] = $this->formBuilder->getForm(ClearRequestsForm::class);
+    $build['refresh'] = Link::createFromRoute(
+      $this->t('Refresh'),
+      'lettermint_dev.webhooks',
+    )->toRenderable();
     $build['table'] = [
       '#type' => 'table',
       '#header' => [
@@ -102,13 +106,6 @@ class WebhooksController implements ContainerInjectionInterface {
       '#empty' => $this->t('No webhook deliveries logged yet.'),
     ];
     $build['pager'] = ['#type' => 'pager'];
-    $build['#attached']['html_head'][] = [
-      [
-        '#tag' => 'meta',
-        '#attributes' => ['http-equiv' => 'refresh', 'content' => '10'],
-      ],
-      'lettermint_dev_refresh',
-    ];
     return $build;
   }
 

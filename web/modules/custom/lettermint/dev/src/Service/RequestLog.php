@@ -87,6 +87,19 @@ class RequestLog {
   }
 
   /**
+   * Deletes the rows created before a time.
+   *
+   * @param int $created_before
+   *   The Unix time; older rows go.
+   */
+  public function purge(int $created_before): void {
+    $this->database
+      ->delete(static::TABLE)
+      ->condition('created', $created_before, '<')
+      ->execute();
+  }
+
+  /**
    * Deletes every row.
    */
   public function clear(): void {

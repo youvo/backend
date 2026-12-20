@@ -5,6 +5,7 @@ namespace Drupal\lettermint_dev\Service;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Site\Settings;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Service\EventProcessor;
 use Drupal\lettermint\Service\LettermintClientFactory;
@@ -37,10 +38,11 @@ class WebhookSender {
    */
   public function sign(string $body, int $time): array {
     $secret = (string) $this->clientFactory->getWebhookSecret();
+    $signature = hash_hmac('sha256', $time . '.' . $body, $secret);
     return [
       'Content-Type' => 'application/json',
       'X-Lettermint-Delivery' => (string) $time,
-      'X-Lettermint-Signature' => 't=' . $time . ',v1=' . hash_hmac('sha256', $time . '.' . $body, $secret),
+      'X-Lettermint-Signature' => 't=' . $time . ',v1=' . $signature,
     ];
   }
 
@@ -60,12 +62,16 @@ class WebhookSender {
    *   escape; the trace of the log row shows it.
    *
    * @return int|null
-   *   The ID of the log row, or NULL without a webhook secret or when nothing
-   *   was logged. With processing, the row that stored the event and holds
-   *   the trace, which is an earlier one for a duplicate delivery.
+   *   The ID of the log row, or NULL with the development gate off, without a
+   *   webhook secret or when nothing was logged. With processing, the row
+   *   that stored the event and holds the trace, which is an earlier one for
+   *   a duplicate delivery.
    */
   public function send(array $envelope, string $source, bool $process): ?int {
 
+    if (Settings::get('lettermint_dev') !== TRUE) {
+      return NULL;
+    }
     if ($this->clientFactory->getWebhookSecret() === NULL) {
       return NULL;
     }
