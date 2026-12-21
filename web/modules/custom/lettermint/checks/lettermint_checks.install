@@ -1,0 +1,17 @@
+<?php
+
+/**
+ * @file
+ * Install hooks of the Lettermint Checks module.
+ */
+
+use Drupal\lettermint_checks\Service\CheckRuns;
+
+/**
+ * Implements hook_uninstall().
+ *
+ * Deletes the check runs.
+ */
+function lettermint_checks_uninstall(): void {
+  \Drupal::keyValueExpirable(CheckRuns::COLLECTION)->deleteAll();
+}

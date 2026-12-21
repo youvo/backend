@@ -1,0 +1,30 @@
+<?php
+
+/**
+ * @file
+ * Install hooks of the Lettermint module.
+ */
+
+use Drupal\lettermint\Controller\WebhookController;
+use Drupal\lettermint\Hook\PrivacyHooks;
+use Drupal\lettermint\Hook\SuppressionHooks;
+use Drupal\lettermint\Service\LettermintSync;
+use Drupal\lettermint\Service\WebhookHealth;
+use Drupal\lettermint\Service\WebhookStatus;
+
+/**
+ * Implements hook_uninstall().
+ *
+ * Core removes the config and the entity tables; the State keys and the
+ * webhook event queue stay unless the module deletes them.
+ */
+function lettermint_uninstall(): void {
+  \Drupal::state()->deleteMultiple([
+    LettermintSync::ROUTE_IDS_STATE,
+    PrivacyHooks::CLEANUP_STATE,
+    SuppressionHooks::SYNC_STATE,
+    WebhookHealth::STATE,
+    WebhookStatus::TEST_STATE,
+  ]);
+  \Drupal::queue(WebhookController::QUEUE)->deleteQueue();
+}

@@ -281,7 +281,12 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $this->assertSame('delivered', $delivery_status);
 
     // On a site with its own default route, the install keeps that one.
+    // The uninstall is refused while the default mail interface uses the
+    // module's plugin, so the test switches it back first.
     $this->installSchema('user', ['users_data']);
+    $GLOBALS['config']['system.mail']['interface']['default'] = 'test_mail_collector';
+    $this->container->get('config.factory')->reset('system.mail');
+    $module_installer = $this->container->get('module_installer');
     $module_installer->uninstall(['lettermint_transactional']);
     LettermintRoute::load('outgoing')->delete();
     LettermintRoute::create([

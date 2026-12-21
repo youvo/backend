@@ -1,0 +1,26 @@
+<?php
+
+/**
+ * @file
+ * Install hooks of the Lettermint Campaign module.
+ */
+
+use Drupal\lettermint_campaign\Hook\CampaignCronHooks;
+use Drupal\lettermint_campaign\Hook\SubscriptionHousekeepingHooks;
+use Drupal\lettermint_campaign\Service\CampaignSender;
+
+/**
+ * Implements hook_uninstall().
+ *
+ * Deletes the cron State keys, the recipients queue and the sending state of
+ * the campaigns.
+ */
+function lettermint_campaign_uninstall(): void {
+  \Drupal::state()->deleteMultiple([
+    CampaignCronHooks::CLOSE_SENT_STATE,
+    SubscriptionHousekeepingHooks::DELETE_STATE,
+    SubscriptionHousekeepingHooks::REMIND_STATE,
+  ]);
+  \Drupal::queue(CampaignSender::QUEUE)->deleteQueue();
+  \Drupal::keyValue(CampaignSender::SENDING_COLLECTION)->deleteAll();
+}
