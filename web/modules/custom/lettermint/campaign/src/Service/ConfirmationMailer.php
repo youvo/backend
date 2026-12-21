@@ -11,8 +11,9 @@ use Drupal\lettermint_campaign\Entity\TopicInterface;
 /**
  * Sends the confirmation mail through Drupal's mail manager.
  *
- * ConfirmationMailHooks::mail() words the mail; the keys are "confirmation"
- * and "reminder".
+ * ConfirmationMailHooks::mail() words the mail; the keys are
+ * "subscription.confirmation" and "subscription.reminder", so the mail tag
+ * matches the one of the symfony_mailer path.
  */
 class ConfirmationMailer implements ConfirmationMailerInterface {
 
@@ -42,7 +43,7 @@ class ConfirmationMailer implements ConfirmationMailerInterface {
         'topic' => (string) $translated_topic->label(),
         'confirm_url' => $confirm_url,
       ];
-      $key = $reminder ? 'reminder' : 'confirmation';
+      $key = $reminder ? 'subscription.reminder' : 'subscription.confirmation';
       $to = (string) $account->getEmail();
       $result = $this->mailManager
         ->mail('lettermint_campaign', $key, $to, $langcode, $params);

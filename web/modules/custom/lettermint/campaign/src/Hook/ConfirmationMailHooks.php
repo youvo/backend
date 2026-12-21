@@ -15,15 +15,15 @@ class ConfirmationMailHooks {
   /**
    * Implements hook_mail().
    *
-   * Words the confirmation mail (key "confirmation") and its reminder (key
-   * "reminder") in the langcode of the mail, with the topic label and the
-   * confirm link from the params.
+   * Words the confirmation mail (key "subscription.confirmation") and its
+   * reminder (key "subscription.reminder") in the langcode of the mail, with
+   * the topic label and the confirm link from the params.
    */
   #[Hook('mail')]
   public function mail(string $key, array &$message, array $params): void {
     $options = ['langcode' => $message['langcode']];
     $args = ['@topic' => $params['topic']];
-    if ($key === 'reminder') {
+    if ($key === 'subscription.reminder') {
       $subject = $this->t('Reminder: please confirm your subscription to @topic', $args, $options);
       $message['body'][] = $this->t('You have not confirmed your subscription to @topic yet. Please confirm it with this link:', $args, $options);
     }
