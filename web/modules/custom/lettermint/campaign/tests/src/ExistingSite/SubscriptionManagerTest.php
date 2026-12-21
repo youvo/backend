@@ -4,6 +4,7 @@ namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Serialization\Json;
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Logger\RfcLoggerTrait;
 use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Core\Mail\MailManagerInterface;
@@ -264,6 +265,22 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
     $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $subscription->getSource());
     $this->assertSame([], $this->mailsTo($user));
+  }
+
+  /**
+   * Tests that the confirm page shows the topic's consent text, escaped.
+   */
+  public function testConfirmPageShowsConsentText(): void {
+    $consent_text = 'Ich willige ein <b>&amp; "zu"</b>';
+    $topic = $this->doubleOptInTopic;
+    $topic->set('consent_text', $consent_text)->save();
+    $user = $this->createAwkwardUser();
+    $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $token = $this->confirmToken($this->mailsTo($user)[0]['html']);
+    $content = (string) $this->confirmPage($token)->getContent();
+    $this->assertStringContainsString($this->confirmButton(), $content);
+    $this->assertStringContainsString(Html::escape($consent_text), $content);
+    $this->assertStringNotContainsString('<b>&amp;', $content);
   }
 
   /**
@@ -1056,7 +1073,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $to = $user->getEmail();
     $mail_manager->expects($this->once())
       ->method('mail')
-      ->with('lettermint_campaign', 'reminder', $to, 'en', $has_english_label)
+      ->with('lettermint_campaign', 'subscription.reminder', $to, 'en', $has_english_label)
       ->willReturn(['result' => TRUE]);
     $core_mailer = new ConfirmationMailer(
       $this->container->get('entity_type.manager'),

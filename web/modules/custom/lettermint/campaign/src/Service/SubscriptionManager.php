@@ -29,6 +29,11 @@ use Psr\Log\LoggerInterface;
  * The confirmation mail follows a change after the save in settle(), for the
  * manager's own saves and the routed ones alike.
  *
+ * Each consent change is saved as a new revision of the subscription, so the
+ * revisions are the consent history: a subscribe after an unsubscribe keeps
+ * the earlier confirmation and source in their revision. Reminders and the
+ * housekeeping of pending rows change the current revision in place.
+ *
  * An unsubscribe suppression at Lettermint is lifted only after the address
  * has proven itself: when the user's current address has one on the topic's
  * route, a subscribe always goes through double opt-in, and only confirm()
@@ -135,6 +140,7 @@ class SubscriptionManager {
       'user' => $uid,
       'topic' => $topic->id(),
     ]);
+    $this->startConsentRevision($subscription);
     $subscription->setStatus(SubscriptionInterface::STATUS_SUBSCRIBED)
       ->setSubscribedAt($subscribed_at)
       ->setConfirmedAt($confirmed_at)
@@ -160,6 +166,7 @@ class SubscriptionManager {
       return FALSE;
     }
 
+    $this->startConsentRevision($subscription);
     $subscription->setStatus(SubscriptionInterface::STATUS_SUBSCRIBED)
       ->setConfirmedAt($this->time->getCurrentTime())
       ->markSavedByManager()
@@ -197,6 +204,7 @@ class SubscriptionManager {
       if (!$is_complaint || $subscription->getSource() === $source) {
         return;
       }
+      $this->startConsentRevision($subscription);
       $subscription->setSource($source)->markSavedByManager()->save();
       return;
     }
@@ -560,7 +568,7 @@ class SubscriptionManager {
   /* Consent changes. */
 
   /**
-   * Sets the consent fields of a subscribe, without saving.
+   * Sets the consent fields of a subscribe in a new revision, without saving.
    *
    * The subscription is pending with double opt-in, and also when the user's
    * address has an unsubscribe suppression on the topic's route: only a
@@ -569,6 +577,7 @@ class SubscriptionManager {
    */
   protected function prepareSubscribe(SubscriptionInterface $subscription, TopicInterface $topic, AccountInterface $account, string $source): void {
 
+    $this->startConsentRevision($subscription);
     $now = $this->time->getCurrentTime();
     $subscription->setSubscribedAt($now)
       ->setConsentVersion($topic->getConsentVersion())
@@ -588,12 +597,21 @@ class SubscriptionManager {
   }
 
   /**
-   * Sets the consent fields of an unsubscribe, without saving.
+   * Sets the consent fields of an unsubscribe in a new revision, unsaved.
    */
   protected function prepareUnsubscribe(SubscriptionInterface $subscription, string $source): void {
+    $this->startConsentRevision($subscription);
     $subscription->setStatus(SubscriptionInterface::STATUS_UNSUBSCRIBED)
       ->setUnsubscribedAt($this->time->getCurrentTime())
       ->setSource($source);
+  }
+
+  /**
+   * Makes the next save of a consent change a new revision.
+   */
+  protected function startConsentRevision(SubscriptionInterface $subscription): void {
+    $subscription->setNewRevision();
+    $subscription->setRevisionCreationTime($this->time->getCurrentTime());
   }
 
   /* Follow-ups. */

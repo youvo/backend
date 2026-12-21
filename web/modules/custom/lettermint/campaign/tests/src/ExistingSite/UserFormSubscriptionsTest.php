@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Entity\Entity\EntityFormDisplay;
 use Drupal\Core\Form\FormState;
 use Drupal\Core\Form\FormStateInterface;
@@ -144,6 +145,55 @@ class UserFormSubscriptionsTest extends ExistingSiteBase {
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
     $this->assertSame(SubscriptionInterface::SOURCE_STAFF, $subscription->getSource());
     $this->assertNull(Subscription::loadByUserAndTopic((int) $user->id(), (string) $this->doubleOptInTopic->id()));
+  }
+
+  /**
+   * Tests that each box shows the topic's consent text, escaped.
+   */
+  public function testConsentTextShown(): void {
+
+    $consent_text = 'Ich willige ein <b>&amp; "zu"</b>';
+    $this->directTopic->set('consent_text', $consent_text)->save();
+    $user = $this->createAwkwardUser();
+
+    [$form] = $this->buildUserForm($user, $user);
+    $box = $form[UserFormHooks::COMPONENT][$this->directTopic->id()];
+    $html = (string) $this->container
+      ->get('renderer')
+      ->renderInIsolation($box);
+    $this->assertStringContainsString(Html::escape($consent_text), $html);
+    $this->assertStringNotContainsString('<b>&amp;', $html);
+  }
+
+  /**
+   * Tests that only staff see the consent history, with every revision.
+   */
+  public function testConsentHistory(): void {
+
+    $user = $this->createAwkwardUser();
+    $staff = $this->createAwkwardUser(['administer lettermint subscriptions']);
+    $topic = $this->directTopic;
+    $manager = $this->container
+      ->get('lettermint_campaign.subscription_manager');
+    $manager->subscribe($user, $topic, SubscriptionInterface::SOURCE_STAFF);
+    $manager->unsubscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->markEntityForCleanup($this->loadSubscription($user, $topic));
+
+    [$staff_form] = $this->buildUserForm($user, $staff);
+    $history = $staff_form[UserFormHooks::COMPONENT]['consent-history'];
+    $rows = $history['table']['#rows'];
+    $this->assertCount(2, $rows);
+    $this->assertSame($topic->label(), $rows[0][1]);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $rows[0][2]);
+    $this->assertSame(SubscriptionInterface::SOURCE_STAFF, $rows[0][3]);
+    $this->assertNotSame('', $rows[0][5]);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $rows[1][2]);
+    $this->assertSame(SubscriptionInterface::SOURCE_PROFILE, $rows[1][3]);
+
+    [$own_form] = $this->buildUserForm($user, $user);
+    $own_component = $own_form[UserFormHooks::COMPONENT];
+    $this->assertArrayHasKey($topic->id(), $own_component);
+    $this->assertArrayNotHasKey('consent-history', $own_component);
   }
 
   /**

@@ -78,6 +78,7 @@ class SubscriptionAccessControlHandler extends EntityAccessControlHandler {
       'reminded_at',
       'consent_version',
       'source',
+      'revision_created',
     ];
     if (in_array($field_name, $consent_fields, TRUE)) {
       return AccessResult::forbidden();

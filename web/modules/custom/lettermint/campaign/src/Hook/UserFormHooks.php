@@ -2,8 +2,12 @@
 
 namespace Drupal\lettermint_campaign\Hook;
 
+use Drupal\Component\Utility\Html;
+use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\Entity\Display\EntityFormDisplayInterface;
 use Drupal\Core\Entity\EntityFormInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Session\AccountInterface;
@@ -21,6 +25,10 @@ use Drupal\user\UserInterface;
  * subscription access. Changes go through the subscription manager after the
  * user is saved, as "profile" on the own account and as "staff" for holders
  * of the admin permission. Everyone else doesn't see the component.
+ *
+ * Next to each box is the topic's consent text. Holders of the admin
+ * permission also see the consent history: every revision of the user's
+ * subscriptions.
  */
 class UserFormHooks {
 
@@ -33,6 +41,8 @@ class UserFormHooks {
 
   public function __construct(
     protected AccountInterface $currentUser,
+    protected DateFormatterInterface $dateFormatter,
+    protected EntityTypeManagerInterface $entityTypeManager,
     protected SubscriptionManager $subscriptionManager,
   ) {}
 
@@ -96,17 +106,24 @@ class UserFormHooks {
     ];
     foreach ($offered_topics as $topic_id => $offered) {
       $topic = $offered['topic'];
-      $description = $topic->getDescription();
+      // The description is admin-filtered; the consent text is plain text.
+      $consent_text = Html::escape($topic->getConsentText());
+      $description = [$topic->getDescription(), $consent_text];
       if ($offered['status'] === SubscriptionInterface::STATUS_PENDING) {
-        $awaiting = $this->t('Awaiting confirmation by mail.');
-        $description = trim($description . ' ' . $awaiting);
+        $description[] = (string) $this->t('Awaiting confirmation by mail.');
       }
       $form[static::COMPONENT][$topic_id] = [
         '#type' => 'checkbox',
         '#title' => $topic->label(),
-        '#description' => $description,
+        '#description' => implode(' ', array_filter($description)),
         '#default_value' => $offered['status'] !== '',
       ];
+    }
+    $is_staff = $this->currentUser
+      ->hasPermission('administer lettermint subscriptions');
+    if ($is_staff) {
+      // A topic ID is a machine name, so it never has a hyphen.
+      $form[static::COMPONENT]['consent-history'] = $this->buildHistory($account);
     }
     $form['actions']['submit']['#submit'][] = [static::class, 'submitSubscriptions'];
   }
@@ -144,6 +161,66 @@ class UserFormHooks {
         '%topic' => $topic->label(),
       ]));
     }
+  }
+
+  /**
+   * Builds the consent history of the user's subscriptions.
+   *
+   * Lists every revision of every subscription of the user, also to topics
+   * that are no longer offered, such as after a spam complaint.
+   *
+   * @return array<string, mixed>
+   *   A closed details element with a table, oldest change first.
+   */
+  protected function buildHistory(UserInterface $account): array {
+
+    $history = [
+      '#type' => 'details',
+      '#title' => $this->t('Consent history'),
+      'table' => [
+        '#theme' => 'table',
+        '#header' => [
+          $this->t('Time'),
+          $this->t('Topic'),
+          $this->t('Status'),
+          $this->t('Source'),
+          $this->t('Consent version'),
+          $this->t('Confirmed'),
+        ],
+        '#rows' => [],
+        '#empty' => $this->t('No subscriptions yet.'),
+      ],
+    ];
+    $storage = $this->entityTypeManager->getStorage('lettermint_subscription');
+    if (!$storage instanceof RevisionableStorageInterface) {
+      return $history;
+    }
+
+    // Only holders of the admin permission get here.
+    $revision_ids = $storage->getQuery()
+      ->accessCheck(FALSE)
+      ->allRevisions()
+      ->condition('user', $account->id())
+      ->sort('revision_id')
+      ->execute();
+    foreach ($storage->loadMultipleRevisions(array_keys($revision_ids)) as $revision) {
+      if (!$revision instanceof SubscriptionInterface) {
+        continue;
+      }
+      $changed_at = $revision->getRevisionCreationTime();
+      $confirmed_at = $revision->getConfirmedAt();
+      $history['table']['#rows'][] = [
+        $this->dateFormatter->format($changed_at, 'short'),
+        $revision->getTopic()?->label() ?? $revision->getTopicId(),
+        $revision->getStatus(),
+        $revision->getSource(),
+        $revision->getConsentVersion(),
+        $confirmed_at === NULL
+          ? ''
+          : $this->dateFormatter->format($confirmed_at, 'short'),
+      ];
+    }
+    return $history;
   }
 
   /**

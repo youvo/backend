@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint_campaign\Form;
 
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
@@ -46,6 +47,8 @@ class PreferencesForm extends FormBase {
 
   /**
    * Builds one box per offered topic, and the buttons.
+   *
+   * Each box describes the topic and shows its consent text.
    *
    * @param array<string, mixed> $form
    *   The form.
@@ -95,15 +98,16 @@ class PreferencesForm extends FormBase {
       ->offeredTopics($account, $source);
     foreach ($offered_topics as $topic_id => $offered) {
       $topic = $offered['topic'];
-      $description = $topic->getDescription();
+      // The description is admin-filtered; the consent text is plain text.
+      $consent_text = Html::escape($topic->getConsentText());
+      $description = [$topic->getDescription(), $consent_text];
       if ($offered['status'] === SubscriptionInterface::STATUS_PENDING) {
-        $awaiting = $this->t('Awaiting your confirmation by mail.');
-        $description = trim($description . ' ' . $awaiting);
+        $description[] = (string) $this->t('Awaiting your confirmation by mail.');
       }
       $form['topics'][$topic_id] = [
         '#type' => 'checkbox',
         '#title' => $topic->label(),
-        '#description' => $description,
+        '#description' => implode(' ', array_filter($description)),
         '#default_value' => $offered['status'] !== '',
       ];
     }

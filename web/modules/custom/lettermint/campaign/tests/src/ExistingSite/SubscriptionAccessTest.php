@@ -160,8 +160,18 @@ class SubscriptionAccessTest extends ExistingSiteBase {
       ->condition('topic', $this->topic->id())
       ->condition('user', $this->userB->id())
       ->execute();
-    $account_switcher->switchBack();
     $this->assertEquals([$subscription_a->id()], array_values($ids));
+    // Also a query of all revisions, which starts from the revision table.
+    $ids = $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription')
+      ->getQuery()
+      ->accessCheck(TRUE)
+      ->allRevisions()
+      ->condition('status', $subscription_a->getStatus())
+      ->execute();
+    $account_switcher->switchBack();
+    $this->assertEquals([$subscription_a->getRevisionId() => $subscription_a->id()], $ids);
 
     // An empty list varies by user too, or the page cache would show it to
     // other users with the same permissions.

@@ -16,7 +16,9 @@ use Drupal\views\EntityViewsData;
  * Defines the subscription entity.
  *
  * One row per user and topic. The row stays when the user unsubscribes, as
- * proof of consent, and goes with the user.
+ * proof of consent, and goes with the user. Each consent change is a new
+ * revision, so the revisions are the consent history: a subscribe again
+ * keeps the earlier confirmation in its revision.
  */
 #[ContentEntityType(
   id: 'lettermint_subscription',
@@ -26,8 +28,12 @@ use Drupal\views\EntityViewsData;
   label_plural: new TranslatableMarkup('Lettermint subscriptions'),
   entity_keys: [
     'id' => 'id',
+    'revision' => 'revision_id',
     'uuid' => 'uuid',
     'owner' => 'user',
+  ],
+  revision_metadata_keys: [
+    'revision_created' => 'revision_created',
   ],
   handlers: [
     'views_data' => EntityViewsData::class,
@@ -35,6 +41,7 @@ use Drupal\views\EntityViewsData;
     'storage_schema' => SubscriptionStorageSchema::class,
   ],
   base_table: 'lettermint_subscription',
+  revision_table: 'lettermint_subscription_revision',
   translatable: FALSE,
   admin_permission: 'administer lettermint subscriptions',
   constraints: [
@@ -156,6 +163,17 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
   }
 
   /**
+   * Sets the time the revision was created.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setRevisionCreationTime(int $timestamp): static {
+    $this->set('revision_created', $timestamp);
+    return $this;
+  }
+
+  /**
    * Marks the next save as one of the subscription manager.
    *
    * @internal
@@ -258,6 +276,13 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
   }
 
   /**
+   * Gets the time the revision was created.
+   */
+  public function getRevisionCreationTime(): int {
+    return (int) $this->get('revision_created')->value;
+  }
+
+  /**
    * Checks whether the subscription manager saves the subscription.
    */
   public function isSavedByManager(): bool {
@@ -288,22 +313,28 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
         static::STATUS_PENDING => 'Pending',
         static::STATUS_UNSUBSCRIBED => 'Unsubscribed',
       ])
-      ->setRequired(TRUE);
+      ->setRequired(TRUE)
+      ->setRevisionable(TRUE);
 
     $timestamps = [
       'subscribed_at' => new TranslatableMarkup('Subscribed'),
       'confirmed_at' => new TranslatableMarkup('Confirmed'),
       'unsubscribed_at' => new TranslatableMarkup('Unsubscribed'),
-      'reminded_at' => new TranslatableMarkup('Reminded'),
     ];
     foreach ($timestamps as $name => $label) {
       $fields[$name] = BaseFieldDefinition::create('timestamp')
-        ->setLabel($label);
+        ->setLabel($label)
+        ->setRevisionable(TRUE);
     }
+
+    // A reminder is no consent change, so it is kept only on the row.
+    $fields['reminded_at'] = BaseFieldDefinition::create('timestamp')
+      ->setLabel(new TranslatableMarkup('Reminded'));
 
     $fields['consent_version'] = BaseFieldDefinition::create('integer')
       ->setLabel(new TranslatableMarkup('Consent version'))
-      ->setDescription(new TranslatableMarkup('The version of the consent text the user agreed to.'));
+      ->setDescription(new TranslatableMarkup('The version of the consent text the user agreed to.'))
+      ->setRevisionable(TRUE);
 
     $fields['source'] = BaseFieldDefinition::create('list_string')
       ->setLabel(new TranslatableMarkup('Source'))
@@ -317,10 +348,16 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
         static::SOURCE_SPAM_COMPLAINT => 'Spam complaint',
         static::SOURCE_STAFF => 'Staff',
         static::SOURCE_MIGRATION => 'Migration',
-      ]);
+      ])
+      ->setRevisionable(TRUE);
 
     $fields['created'] = BaseFieldDefinition::create('created')
       ->setLabel(new TranslatableMarkup('Created'));
+
+    $fields['revision_created'] = BaseFieldDefinition::create('created')
+      ->setLabel(new TranslatableMarkup('Revision created'))
+      ->setDescription(new TranslatableMarkup('The time of the consent change.'))
+      ->setRevisionable(TRUE);
 
     return $fields;
   }

@@ -41,10 +41,15 @@ class SubscriptionAccessHooks {
     }
 
     // A join limits the rows also when the query ORs its conditions. Views
-    // and entity queries give the base table different aliases.
+    // and entity queries give the base table different aliases, and a query
+    // of all revisions starts from the revision table.
+    $subscription_tables = [
+      'lettermint_subscription',
+      'lettermint_subscription_revision',
+    ];
     $base_alias = NULL;
     foreach ($query->getTables() as $alias => $table) {
-      if ($table['table'] === 'lettermint_subscription') {
+      if (in_array($table['table'], $subscription_tables, TRUE)) {
         $base_alias = $alias;
         break;
       }

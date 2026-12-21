@@ -8,7 +8,8 @@ use Drupal\Core\Entity\ContentEntityInterface;
  * Provides an interface for subscriptions.
  *
  * One row per user and topic, with the proof of consent. Only the
- * subscription manager changes the status and the consent fields.
+ * subscription manager changes the status and the consent fields, and it
+ * saves each consent change as a new revision.
  */
 interface SubscriptionInterface extends ContentEntityInterface {
 
@@ -48,7 +49,9 @@ interface SubscriptionInterface extends ContentEntityInterface {
   const string SOURCE_API = 'api';
 
   /**
-   * The user unsubscribed through Lettermint's hosted link.
+   * The user unsubscribed through an unsubscribe link.
+   *
+   * Lettermint's hosted page or the site's one-click link.
    */
   const string SOURCE_UNSUBSCRIBE = 'unsubscribe';
 
@@ -128,6 +131,11 @@ interface SubscriptionInterface extends ContentEntityInterface {
   public function getSource(): ?string;
 
   /**
+   * Gets the time the revision was created, the time of its consent change.
+   */
+  public function getRevisionCreationTime(): int;
+
+  /**
    * Sets the status.
    *
    * @internal
@@ -182,6 +190,14 @@ interface SubscriptionInterface extends ContentEntityInterface {
    *   Only the subscription manager calls this.
    */
   public function setSource(string $source): static;
+
+  /**
+   * Sets the time the revision was created.
+   *
+   * @internal
+   *   Only the subscription manager calls this.
+   */
+  public function setRevisionCreationTime(int $timestamp): static;
 
   /**
    * Marks the next save as one of the subscription manager.

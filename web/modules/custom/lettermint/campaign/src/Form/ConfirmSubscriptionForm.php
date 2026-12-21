@@ -42,6 +42,9 @@ class ConfirmSubscriptionForm extends FormBase {
   /**
    * Builds the question and the button, or the result after the submission.
    *
+   * The question shows the topic's consent text, which the user agrees to
+   * with the button.
+   *
    * @param array<string, mixed> $form
    *   The form.
    * @param \Drupal\Core\Form\FormStateInterface $form_state
@@ -76,6 +79,15 @@ class ConfirmSubscriptionForm extends FormBase {
         '%topic' => $topic->label(),
       ]),
     ];
+    // The consent text is plain text, so it is escaped.
+    $consent_text = $topic->getConsentText();
+    if ($consent_text !== '') {
+      $form['consent_text'] = [
+        '#type' => 'html_tag',
+        '#tag' => 'p',
+        'text' => ['#plain_text' => $consent_text],
+      ];
+    }
     $form['actions'] = ['#type' => 'actions'];
     $form['actions']['submit'] = [
       '#type' => 'submit',

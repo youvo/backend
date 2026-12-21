@@ -222,6 +222,18 @@ class PreferencesTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that each box shows the topic's consent text, escaped.
+   */
+  public function testConsentTextShown(): void {
+    $consent_text = 'Ich willige ein <b>&amp; "zu"</b>';
+    $this->directTopic->set('consent_text', $consent_text)->save();
+    $token = $this->tokens->preferences($this->createAwkwardUser());
+    $content = (string) $this->preferencesPage($token)->getContent();
+    $this->assertStringContainsString(Html::escape($consent_text), $content);
+    $this->assertStringNotContainsString('<b>&amp;', $content);
+  }
+
+  /**
    * Tests unsubscribing from all topics on the page.
    */
   public function testPageUnsubscribeFromAll(): void {
