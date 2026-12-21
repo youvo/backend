@@ -9,7 +9,6 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Language\LanguageInterface;
-use Drupal\Core\Site\Settings;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
@@ -110,7 +109,7 @@ class CampaignBuilderTest extends ExistingSiteBase {
     $time->method('getCurrentTime')->willReturn(time());
     $this->consentTokens = new ConsentTokens(
       $this->container->get('language_manager'),
-      Settings::getHashSalt(),
+      $this->container->get('private_key'),
       $time,
     );
     $this->logger = $this->createMock(LoggerInterface::class);
@@ -446,8 +445,12 @@ class CampaignBuilderTest extends ExistingSiteBase {
     $image = 'src="https://img.example.org/a.jpg?w=1&amp;h=2"';
     $this->assertStringContainsString($image, $content->html);
     $this->assertStringContainsString('O&#039;Neil &amp; Sons', $content->html);
-
+    // Of the item's links, only the one around the image gives no footnote.
     $links = $this->messageLinks($message);
+    $url = reset($links)->getDestinationUrl();
+    $link_count = substr_count($content->html, 'href="' . Html::escape($url) . '"');
+    $this->assertSame($link_count - 1, substr_count((string) $content->text, $url));
+
     reset($links)->set('plugin', 'test_gone')->save();
     $content = $builder->build($message);
     $label = Html::escape((string) $target->label());

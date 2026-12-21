@@ -1,12 +1,11 @@
 <?php
 
-namespace Drupal\youvo_lettermint\Service;
+namespace Drupal\lettermint\Service;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\DeliveryStatus;
-use Drupal\lettermint\Service\SuppressionMirror;
 
 /**
  * Tells whether mails to an address are known not to arrive.

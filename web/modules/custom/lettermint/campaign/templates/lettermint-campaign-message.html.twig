@@ -9,8 +9,11 @@
  * what Lettermint sees. Every URL is absolute.
  *
  * Available variables:
+ * - langcode: The campaign's language, which the message renders in.
  * - subject: The campaign's subject, without the test prefix.
  * - preheader: The preview text that mail clients show after the subject.
+ * - preview: The preheader padded with invisible characters, so the start of
+ *   the mail doesn't follow it in the inbox preview; empty without one.
  * - body: The campaign's body text, filtered by its text format, or NULL.
  * - items: The promoted entities in message order, each with:
  *   - label: The label of the entity, or its URL when the entity is gone.
@@ -25,14 +28,14 @@
  */
 #}
 <!DOCTYPE html>
-<html>
+<html lang="{{ langcode }}">
 <head>
 <meta charset="utf-8">
 <title>{{ subject }}</title>
 </head>
 <body>
-{% if preheader %}
-<div style="display:none;max-height:0;overflow:hidden;">{{ preheader }}</div>
+{% if preview %}
+<div style="display:none;max-height:0;overflow:hidden;">{{ preview }}</div>
 {% endif %}
 <h1>{{ subject }}</h1>
 {{ body }}
@@ -41,7 +44,7 @@
 {% for item in items %}
 <li>
 {% if item.image_url %}
-<a href="{{ item.url }}"><img src="{{ item.image_url }}" alt="{{ item.label }}" width="300" style="display:block;max-width:100%;height:auto;"></a>
+<a href="{{ item.url }}" aria-hidden="true" tabindex="-1"><img src="{{ item.image_url }}" alt="" width="300" style="display:block;max-width:100%;height:auto;"></a>
 {% endif %}
 <a href="{{ item.url }}">{{ item.label }}</a>
 {% if item.subtitle %}

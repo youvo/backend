@@ -173,6 +173,12 @@ msgstr "E-Mail, Domain oder Endung."
 msgid "The suppressed address, domain or extension, lowercased."
 msgstr "Die gesperrte Adresse, Domain oder Endung, in Kleinbuchstaben."
 
+msgid "Lettermint does not deliver mails to this address (@reason)."
+msgstr "Lettermint stellt keine E-Mails an diese Adresse zu (@reason)."
+
+msgid "The last mail to this address did not arrive."
+msgstr "Die letzte E-Mail an diese Adresse ist nicht angekommen."
+
 msgid "Scope"
 msgstr "Anwendungsbereich"
 

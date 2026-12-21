@@ -79,6 +79,7 @@ services:
     arguments:
       - '@lettermint.client_factory'
       - '@entity_type.manager'
+      - '@logger.channel.lettermint'
   Drupal\lettermint\Service\SuppressionMirror: '@lettermint.suppression_mirror'
 
   lettermint.suppression_mirror_subscriber:
@@ -88,12 +89,21 @@ services:
     tags:
       - { name: event_subscriber }
 
+  # Mail health: whether mails to an address are known not to arrive.
+  lettermint.mail_health:
+    class: Drupal\lettermint\Service\MailHealth
+    arguments:
+      - '@entity_type.manager'
+      - '@lettermint.suppression_mirror'
+  Drupal\lettermint\Service\MailHealth: '@lettermint.mail_health'
+
   # Privacy: anonymization of messages and events.
   lettermint.privacy_cleanup:
     class: Drupal\lettermint\Service\PrivacyCleanup
     arguments:
       - '@database'
       - '@entity_type.manager'
+      - '@datetime.time'
   Drupal\lettermint\Service\PrivacyCleanup: '@lettermint.privacy_cleanup'
 
   # Health: the check of the webhook and its deliveries, and the status shown

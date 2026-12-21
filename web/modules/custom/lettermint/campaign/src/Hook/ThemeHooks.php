@@ -2,7 +2,9 @@
 
 namespace Drupal\lettermint_campaign\Hook;
 
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Hook\Attribute\Hook;
+use Drupal\Core\Render\Markup;
 
 /**
  * Theme hook implementations of the campaign module.
@@ -22,6 +24,7 @@ class ThemeHooks {
     return [
       'lettermint_campaign_message' => [
         'variables' => [
+          'langcode' => '',
           'subject' => '',
           'preheader' => '',
           'body' => NULL,
@@ -30,6 +33,20 @@ class ThemeHooks {
         ],
       ],
     ];
+  }
+
+  /**
+   * Implements hook_preprocess_HOOK() for lettermint_campaign_message.
+   *
+   * Sets the inbox preview text from the preheader. Trailing invisible
+   * characters keep the start of the mail from repeating after it in the
+   * preview.
+   */
+  #[Hook('preprocess_lettermint_campaign_message')]
+  public function preprocessLettermintCampaignMessage(array &$variables): void {
+    $preheader = (string) $variables['preheader'];
+    $padding = str_repeat('&nbsp;&zwnj;', 80);
+    $variables['preview'] = $preheader === '' ? '' : Markup::create(Html::escape($preheader) . $padding);
   }
 
   /**

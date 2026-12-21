@@ -1,6 +1,6 @@
 <?php
 
-namespace Drupal\youvo_lettermint\Plugin\views\filter;
+namespace Drupal\lettermint_campaign\Plugin\views\filter;
 
 use Drupal\Core\Database\Connection;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
@@ -9,16 +9,15 @@ use Drupal\views\Plugin\views\filter\BooleanOperator;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
- * Filters users by whether they chose the newsletter.
+ * Filters users by whether they chose a topic.
  *
- * As the computed field lettermint_newsletter: a subscribed or pending
- * subscription to any topic. EXISTS instead of a join, so a user with several
- * topics appears once.
+ * A user chose a topic with a subscribed or pending subscription to it.
+ * EXISTS instead of a join, so a user with several topics appears once.
  *
- * @see \Drupal\youvo_lettermint\Plugin\Field\LettermintNewsletterItemList
+ * @see \Drupal\lettermint_campaign\Hook\SubscriptionViewsHooks::viewsDataAlter()
  */
-#[ViewsFilter('lettermint_newsletter')]
-class LettermintNewsletter extends BooleanOperator {
+#[ViewsFilter('lettermint_campaign_subscribed')]
+class SubscriptionChosenFilter extends BooleanOperator {
 
   /**
    * Constructs the filter.
@@ -61,10 +60,10 @@ class LettermintNewsletter extends BooleanOperator {
     $this->ensureMyTable();
     $user = '[' . $this->tableAlias . '].[' . $this->realField . ']';
     $subscription = $this->database
-      ->select('lettermint_subscription', 'newsletter_subscription');
+      ->select('lettermint_subscription', 'chosen_subscription');
     $subscription->addExpression('1');
-    $subscription->where('[newsletter_subscription].[user] = ' . $user);
-    $subscription->condition('newsletter_subscription.status', [
+    $subscription->where('[chosen_subscription].[user] = ' . $user);
+    $subscription->condition('chosen_subscription.status', [
       SubscriptionInterface::STATUS_SUBSCRIBED,
       SubscriptionInterface::STATUS_PENDING,
     ], 'IN');

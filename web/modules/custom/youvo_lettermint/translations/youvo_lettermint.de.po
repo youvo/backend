@@ -72,20 +72,11 @@ msgstr "Anzahl der Projekte"
 msgid "The most projects a recipient gets, picks included."
 msgstr "Die höchste Anzahl an Projekten, die ein Empfänger bekommt, die redaktionelle Auswahl eingeschlossen."
 
-msgid "Lettermint does not deliver mails to this address (@reason)."
-msgstr "Lettermint stellt keine E-Mails an diese Adresse zu (@reason)."
-
-msgid "The last mail to this address did not arrive."
-msgstr "Die letzte E-Mail an diese Adresse ist nicht angekommen."
-
 msgid "Newsletter"
 msgstr "Newsletter"
 
 msgid "Whether the user chose the newsletter topics."
 msgstr "Ob der Nutzer die Newsletter-Themen gewählt hat."
-
-msgid "Whether the user subscribed to a newsletter topic or awaits the confirmation."
-msgstr "Ob der Nutzer ein Newsletter-Thema abonniert hat oder dessen Bestätigung aussteht."
 
 msgid "Delivered"
 msgstr "Zugestellt"
@@ -95,3 +86,12 @@ msgstr "Zustellung verzögert"
 
 msgid "Not delivered"
 msgstr "Nicht zugestellt"
+
+msgid "Open projects"
+msgstr "Offene Projekte"
+
+msgid "View project"
+msgstr "Zum Projekt"
+
+msgid "You receive this email because you signed up for emails from youvo."
+msgstr "Du erhältst diese E-Mail, weil Du Dich für E-Mails von youvo angemeldet hast."

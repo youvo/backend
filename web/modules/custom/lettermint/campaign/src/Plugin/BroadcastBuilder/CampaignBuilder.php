@@ -174,6 +174,7 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
     }
     $build = [
       '#theme' => 'lettermint_campaign_message',
+      '#langcode' => $langcode,
       '#subject' => $campaign->getSubject(),
       '#preheader' => $campaign->getPreheader(),
       '#body' => $body,
@@ -297,11 +298,17 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
    *
    * The head is left out, so its title and styles don't end up in the text,
    * and so are the zero-width characters that templates pad the preheader
-   * with. Core keeps the link URLs as written in the HTML, so their entities
-   * are decoded: a query's "&amp;" becomes "&".
+   * with. Links around nothing but images are left out too: core drops the
+   * images, which leaves a bare footnote with the URL of the link next to
+   * them. Core drops div and table tags without a line break, so they get
+   * one; mail layouts such as MJML's are built from them. Core keeps the
+   * link URLs as written in the HTML, so their entities are decoded: a
+   * query's "&amp;" becomes "&".
    */
   protected function plainText(string $html): string {
     $body = preg_replace('#<head\b.*?</head>#is', '', $html) ?? $html;
+    $body = preg_replace('#<a\b[^>]*>(\s*<img\b[^>]*>)+\s*</a>#i', '', $body) ?? $body;
+    $body = preg_replace('#</?(div|table|tr|td|th)\b[^>]*>#i', '$0<br>', $body) ?? $body;
     $text = MailFormatHelper::htmlToText($body);
     $text = preg_replace('/[\x{200B}-\x{200D}\x{2060}\x{FEFF}]/u', '', $text) ?? $text;
     $decode = static fn (array $match): string => Html::decodeEntities($match[0]);

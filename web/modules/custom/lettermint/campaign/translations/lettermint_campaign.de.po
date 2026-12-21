@@ -39,6 +39,12 @@ msgstr "Anmeldung"
 msgid "Email preferences"
 msgstr "E-Mail-Einstellungen"
 
+msgid "Subscribed to a topic"
+msgstr "Für ein Thema angemeldet"
+
+msgid "Whether the user subscribed to a topic or awaits the confirmation."
+msgstr "Ob der Benutzer für ein Thema angemeldet ist oder die Bestätigung aussteht."
+
 msgid "Schedule campaign"
 msgstr "Kampagne planen"
 
