@@ -41,15 +41,19 @@ class LettermintTagItem extends FieldItemBase {
    * Defines the field schema.
    */
   public static function schema(FieldStorageDefinitionInterface $field_definition): array {
+    // Lettermint tag names and values are case-sensitive, so the columns are
+    // binary: "Foo" and "foo" are two tags, also in the stats filter.
     return [
       'columns' => [
         'name' => [
           'type' => 'varchar',
           'length' => 32,
+          'binary' => TRUE,
         ],
         'value' => [
           'type' => 'varchar',
           'length' => 64,
+          'binary' => TRUE,
         ],
       ],
       // The stats filter messages by tag name and value.

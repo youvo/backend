@@ -18,6 +18,7 @@ use Drupal\lettermint_campaign\Form\CampaignScheduleForm;
 use Drupal\lettermint_campaign\Form\CampaignTestSendForm;
 use Drupal\lettermint_campaign\Form\CampaignUnscheduleForm;
 use Drupal\user\EntityOwnerTrait;
+use Drupal\views\EntityViewsData;
 
 /**
  * Defines the campaign entity.
@@ -38,6 +39,7 @@ use Drupal\user\EntityOwnerTrait;
     'owner' => 'uid',
   ],
   handlers: [
+    'views_data' => EntityViewsData::class,
     'list_builder' => CampaignListBuilder::class,
     'form' => [
       'add' => CampaignForm::class,

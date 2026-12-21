@@ -8,9 +8,11 @@ use Drupal\Core\Queue\Attribute\QueueWorker;
 use Drupal\Core\Queue\QueueWorkerBase;
 use Drupal\Core\Queue\SuspendQueueException;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\Core\Utility\Error;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Service\EventProcessor;
 use Drupal\lettermint\Service\WebhookConfig;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
@@ -29,6 +31,7 @@ class LettermintEventWorker extends QueueWorkerBase implements ContainerFactoryP
     $plugin_definition,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected EventProcessor $eventProcessor,
+    protected LoggerInterface $logger,
     protected WebhookConfig $webhookConfig,
   ) {
     parent::__construct($configuration, $plugin_id, $plugin_definition);
@@ -44,6 +47,7 @@ class LettermintEventWorker extends QueueWorkerBase implements ContainerFactoryP
       $plugin_definition,
       $container->get('entity_type.manager'),
       $container->get('lettermint.event_processor'),
+      $container->get('logger.channel.lettermint'),
       $container->get('lettermint.webhook_config'),
     );
   }
@@ -59,8 +63,21 @@ class LettermintEventWorker extends QueueWorkerBase implements ContainerFactoryP
     }
 
     $event = $this->entityTypeManager->getStorage('lettermint_event')->load($data['event']);
-    if ($event instanceof LettermintEventInterface) {
+    if (!$event instanceof LettermintEventInterface) {
+      return;
+    }
+
+    // A failing event must not block the queue, so it is not retried: the
+    // error stays on the stored event, which stays unprocessed and shows in
+    // the health check.
+    try {
       $this->eventProcessor->process($event);
+    }
+    catch (\Throwable $e) {
+      Error::logException($this->logger, $e, 'Processing the Lettermint event @id failed: %message', [
+        '@id' => $event->getEventId(),
+      ]);
+      $event->setError($e->getMessage())->save();
     }
   }
 

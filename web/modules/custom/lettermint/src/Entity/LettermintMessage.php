@@ -9,6 +9,7 @@ use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\LettermintMessageAccessControlHandler;
 use Drupal\lettermint\LettermintMessageStorageSchema;
+use Drupal\views\EntityViewsData;
 
 /**
  * Defines the Lettermint message entity.
@@ -26,6 +27,7 @@ use Drupal\lettermint\LettermintMessageStorageSchema;
     'uuid' => 'uuid',
   ],
   handlers: [
+    'views_data' => EntityViewsData::class,
     'access' => LettermintMessageAccessControlHandler::class,
     'storage_schema' => LettermintMessageStorageSchema::class,
   ],

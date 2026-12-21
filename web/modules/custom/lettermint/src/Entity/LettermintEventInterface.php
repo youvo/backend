@@ -94,4 +94,14 @@ interface LettermintEventInterface extends ContentEntityInterface {
    */
   public function setProcessed(bool $processed): static;
 
+  /**
+   * Gets the error that stopped the processing, or NULL.
+   */
+  public function getError(): ?string;
+
+  /**
+   * Sets the error that stopped the processing.
+   */
+  public function setError(?string $error): static;
+
 }

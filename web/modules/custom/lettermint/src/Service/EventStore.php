@@ -141,8 +141,9 @@ class EventStore {
   /**
    * Gets the time the event occurred.
    *
-   * Takes the first time in the data, such as delivered_at or clicked_at,
-   * then the envelope time, then the request time.
+   * Engagement events name their time in the data (opened_at, clicked_at,
+   * unsubscribed_at); every other event takes the envelope time, then the
+   * request time.
    *
    * @param array<string, mixed> $envelope
    *   The webhook envelope.
@@ -151,13 +152,15 @@ class EventStore {
    */
   protected function occurredAt(array $envelope, array $data): int {
 
-    foreach ($data as $key => $value) {
-      if (is_string($key) && str_ends_with($key, '_at')) {
-        $time = $this->parseTime($value);
-        if ($time !== NULL) {
-          return $time;
-        }
-      }
+    $key = match ($envelope['event'] ?? NULL) {
+      'message.opened' => 'opened_at',
+      'message.clicked' => 'clicked_at',
+      'message.unsubscribed' => 'unsubscribed_at',
+      default => NULL,
+    };
+    $time = $key === NULL ? NULL : $this->parseTime($data[$key] ?? NULL);
+    if ($time !== NULL) {
+      return $time;
     }
 
     $timestamp = $envelope['timestamp'] ?? NULL;

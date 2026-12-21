@@ -12,14 +12,17 @@ use Drupal\Core\Field\FieldStorageDefinitionInterface;
 class LettermintEventStorageSchema extends SqlContentEntityStorageSchema {
 
   /**
-   * Adds a unique key on the event ID.
+   * Adds a unique key on the event ID and an index on the queue lookups.
    *
    * Lettermint retries a delivery with the same envelope ID. The key lets
-   * concurrent deliveries of one envelope store it once.
+   * concurrent deliveries of one envelope store it once. The health check
+   * looks for old unprocessed events by processed and created.
    */
   protected function getEntitySchema(ContentEntityTypeInterface $entity_type, $reset = FALSE): array {
     $schema = parent::getEntitySchema($entity_type, $reset);
-    $schema[$this->storage->getBaseTable()]['unique keys']['lettermint_event__event_id'] = ['event_id'];
+    $table = $this->storage->getBaseTable();
+    $schema[$table]['unique keys']['lettermint_event__event_id'] = ['event_id'];
+    $schema[$table]['indexes']['lettermint_event__processed_created'] = ['processed', 'created'];
     return $schema;
   }
 

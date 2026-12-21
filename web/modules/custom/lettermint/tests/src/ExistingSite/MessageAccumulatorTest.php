@@ -409,13 +409,21 @@ class MessageAccumulatorTest extends ExistingSiteBase {
    * @param string $type
    *   The event type.
    * @param array<string, mixed> $data
-   *   The event data. Its first key ending in _at sets the occurred time.
+   *   The event data. Its first key ending in _at sets the envelope time,
+   *   which is the occurred time of event types without an own time.
    *
    * @return \Drupal\lettermint\Entity\LettermintEventInterface
    *   The stored event.
    */
   protected function process(string $type, array $data): LettermintEventInterface {
-    $event = \Drupal::service('lettermint.event_store')->storeOnce($this->envelope($type, $data));
+    $envelope = $this->envelope($type, $data);
+    foreach ($data as $key => $value) {
+      if (str_ends_with($key, '_at')) {
+        $envelope['timestamp'] = $value;
+        break;
+      }
+    }
+    $event = \Drupal::service('lettermint.event_store')->storeOnce($envelope);
     $this->assertInstanceOf(LettermintEventInterface::class, $event);
     $this->markEntityForCleanup($event);
     \Drupal::service('lettermint.event_processor')->process($event);

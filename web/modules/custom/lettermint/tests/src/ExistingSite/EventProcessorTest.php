@@ -248,6 +248,33 @@ class EventProcessorTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the queue worker records a failure and does not retry.
+   */
+  public function testWorkerRecordsFailure(): void {
+
+    $message = $this->createMessage('lm-' . $this->randomMachineName());
+    $event = $this->store('message.delivered', ['message_id' => $message->getMessageId()]);
+    $failing = static function (): void {
+      throw new \RuntimeException('Subscriber failed.');
+    };
+    $dispatcher = $this->container->get('event_dispatcher');
+    $dispatcher->addListener(MessageDeliveredEvent::class, $failing);
+
+    $worker = \Drupal::service('plugin.manager.queue_worker')->createInstance('lettermint_event');
+    try {
+      // No exception: the queue deletes the item instead of retrying it.
+      $worker->processItem(['event' => $event->id()]);
+    }
+    finally {
+      $dispatcher->removeListener(MessageDeliveredEvent::class, $failing);
+    }
+
+    $reloaded = $this->reload($event);
+    $this->assertFalse($reloaded->isProcessed());
+    $this->assertSame('Subscriber failed.', $reloaded->getError());
+  }
+
+  /**
    * Stores an event of a type and marks it for cleanup.
    *
    * @param string $type

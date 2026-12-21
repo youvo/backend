@@ -10,6 +10,7 @@ use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\LettermintEventAccessControlHandler;
 use Drupal\lettermint\LettermintEventStorageSchema;
+use Drupal\views\EntityViewsData;
 
 /**
  * Defines the Lettermint event entity.
@@ -27,6 +28,7 @@ use Drupal\lettermint\LettermintEventStorageSchema;
     'uuid' => 'uuid',
   ],
   handlers: [
+    'views_data' => EntityViewsData::class,
     'access' => LettermintEventAccessControlHandler::class,
     'storage_schema' => LettermintEventStorageSchema::class,
   ],
@@ -166,6 +168,21 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
   }
 
   /**
+   * Gets the error that stopped the processing, or NULL.
+   */
+  public function getError(): ?string {
+    return $this->get('error')->value;
+  }
+
+  /**
+   * Sets the error that stopped the processing.
+   */
+  public function setError(?string $error): static {
+    $this->set('error', $error);
+    return $this;
+  }
+
+  /**
    * Defines the base fields.
    */
   public static function baseFieldDefinitions(EntityTypeInterface $entity_type): array {
@@ -247,6 +264,10 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
     $fields['processed'] = BaseFieldDefinition::create('boolean')
       ->setLabel(new TranslatableMarkup('Processed'))
       ->setDefaultValue(FALSE);
+
+    $fields['error'] = BaseFieldDefinition::create('string_long')
+      ->setLabel(new TranslatableMarkup('Error'))
+      ->setDescription(new TranslatableMarkup('Why processing failed. The queue does not retry a failed event.'));
 
     $fields['created'] = BaseFieldDefinition::create('created')
       ->setLabel(new TranslatableMarkup('Created'));

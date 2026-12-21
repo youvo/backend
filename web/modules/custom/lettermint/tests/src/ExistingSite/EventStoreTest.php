@@ -57,6 +57,45 @@ class EventStoreTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests the occurred time of each event type.
+   */
+  public function testOccurredAt(): void {
+
+    /** @var \Drupal\lettermint\Service\EventStore $store */
+    $store = \Drupal::service('lettermint.event_store');
+    $envelope_time = '2026-11-08T10:00:10Z';
+    $cases = [
+      // An engagement event takes its own time, wherever it stands in the
+      // data and whatever other times the data holds.
+      [
+        'message.opened',
+        ['engagement_confirmed_at' => '2026-11-08T09:00:00Z', 'opened_at' => '2026-11-08T10:00:00Z'],
+        '2026-11-08T10:00:00Z',
+      ],
+      [
+        'message.clicked',
+        ['scheduled_at' => '2026-11-08T09:00:00Z', 'clicked_at' => '2026-11-08T10:00:01Z'],
+        '2026-11-08T10:00:01Z',
+      ],
+      ['message.unsubscribed', ['unsubscribed_at' => '2026-11-08T10:00:02Z'], '2026-11-08T10:00:02Z'],
+      // Any other event takes the envelope time.
+      ['message.scheduled', ['scheduled_at' => '2026-11-09T09:00:00Z'], $envelope_time],
+      ['message.delivered', [], $envelope_time],
+    ];
+    foreach ($cases as [$type, $data, $expected]) {
+      $event = $store->storeOnce([
+        'id' => 'evt-test-' . $this->randomMachineName(),
+        'event' => $type,
+        'timestamp' => $envelope_time,
+        'data' => $data,
+      ]);
+      $this->assertNotNull($event);
+      $this->markEntityForCleanup($event);
+      $this->assertSame(strtotime($expected), $event->getOccurredAt(), $type);
+    }
+  }
+
+  /**
    * Tests that an envelope without an ID is logged and not stored.
    */
   public function testMissingId(): void {

@@ -10,6 +10,7 @@ use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint_campaign\SubscriptionAccessControlHandler;
 use Drupal\lettermint_campaign\SubscriptionStorageSchema;
+use Drupal\views\EntityViewsData;
 
 /**
  * Defines the subscription entity.
@@ -29,6 +30,7 @@ use Drupal\lettermint_campaign\SubscriptionStorageSchema;
     'owner' => 'user',
   ],
   handlers: [
+    'views_data' => EntityViewsData::class,
     'access' => SubscriptionAccessControlHandler::class,
     'storage_schema' => SubscriptionStorageSchema::class,
   ],

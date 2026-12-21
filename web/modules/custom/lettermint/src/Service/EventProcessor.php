@@ -23,7 +23,7 @@ class EventProcessor {
    * Resolves the message and link of a stored event and dispatches it.
    *
    * A subscriber exception propagates before the row is saved, so the row
-   * stays unprocessed and the queue retries it.
+   * stays unprocessed; the queue worker records the error.
    */
   public function process(LettermintEventInterface $event): void {
 
