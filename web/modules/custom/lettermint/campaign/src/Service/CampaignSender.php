@@ -330,7 +330,9 @@ class CampaignSender {
    * Only queued non-test messages that were never attempted are canceled
    * (invariant A): an attempted one may already be accepted at Lettermint,
    * and the broadcast worker retries its stored payload. The remaining
-   * recipients items are dropped by the worker.
+   * recipients items are dropped by the worker. Broadcast items stay in
+   * their queue, also while no sending token is set; the broadcast worker
+   * skips their canceled messages and then deletes them.
    *
    * @return bool
    *   TRUE when the campaign was canceled, FALSE when it is gone.

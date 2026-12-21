@@ -11,6 +11,7 @@ use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Lock\LockAcquiringException;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
+use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\lettermint_campaign\Service\CampaignSender;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -25,6 +26,7 @@ class CampaignScheduleForm extends ContentEntityConfirmFormBase {
 
   public function __construct(
     protected CampaignSender $campaignSender,
+    protected LettermintClientFactory $clientFactory,
     EntityRepositoryInterface $entity_repository,
     EntityTypeBundleInfoInterface $entity_type_bundle_info,
     TimeInterface $time,
@@ -38,6 +40,7 @@ class CampaignScheduleForm extends ContentEntityConfirmFormBase {
   public static function create(ContainerInterface $container): static {
     return new static(
       $container->get('lettermint_campaign.sender'),
+      $container->get('lettermint.client_factory'),
       $container->get('entity.repository'),
       $container->get('entity_type.bundle.info'),
       $container->get('datetime.time'),
@@ -64,6 +67,20 @@ class CampaignScheduleForm extends ContentEntityConfirmFormBase {
       '#required' => TRUE,
       '#weight' => -10,
     ];
+    if (!$this->clientFactory->hasSendingToken()) {
+      $form['sending_token_warning'] = [
+        '#theme' => 'status_messages',
+        '#message_list' => [
+          'warning' => [
+            $this->t('No Lettermint sending token is set. Scheduled campaigns start at their time, but their emails wait until a sending token is set in settings.php.'),
+          ],
+        ],
+        '#status_headings' => ['warning' => $this->t('Warning message')],
+        '#weight' => -20,
+        // The token comes from settings.php, which no cache tag follows.
+        '#cache' => ['max-age' => 0],
+      ];
+    }
     return $form;
   }
 

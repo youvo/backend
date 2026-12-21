@@ -61,13 +61,13 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
    *   The expected failed emails.
    * @param int[] $unknown
    *   The expected unknown emails.
-   * @param string $queue_action
+   * @param string|null $queue_action
    *   The expected queue action.
    * @param int $delay
    *   The expected delay in seconds.
    */
   #[DataProvider('exceptions')]
-  public function testException(LettermintException $e, array $accepted, array $failed, array $unknown, string $queue_action, int $delay = 0): void {
+  public function testException(LettermintException $e, array $accepted, array $failed, array $unknown, ?string $queue_action, int $delay = 0): void {
     $outcome = BroadcastBatchOutcome::fromException($e, static::KEYS);
     $this->assertSame($accepted, $outcome->accepted);
     $this->assertSame($failed, $outcome->failed);
@@ -127,9 +127,16 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
         ]),
         [1 => 'lm-1'], [0, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
       ],
+      '422 with top-level field errors' => [
+        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', NULL, NULL, [
+          '0.to.0' => ['The address is invalid.'],
+          '2.subject' => ['The subject is missing.'],
+        ]),
+        [], [0, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
+      ],
       '422 naming no email' => [
         new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', NULL, NULL, ['route' => ['Unknown.']]),
-        [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
+        [], [0, 1, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
       ],
       '422 with all accepted' => [
         new ValidationException(422, 'Invalid.', NULL, [
@@ -143,10 +150,14 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
       ],
       '401' => [new AuthenticationException(401, 'No.'), [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND],
       '403' => [new PermissionException(403, 'No.'), [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND],
-      '404' => [new NotFoundException(404, 'Gone.'), [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND],
+      '403 with accepted' => [
+        new PermissionException(403, 'No.', 'FEATURE_NOT_AVAILABLE', $accepted_first),
+        [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
+      ],
+      '404' => [new NotFoundException(404, 'Gone.'), [], [0, 1, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE],
       '413 with accepted' => [
         new ApiException(413, 'Too large.', NULL, $accepted_first),
-        [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
+        [0 => 'lm-0'], [1, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
       ],
       '409 concurrent' => [
         static::conflict([

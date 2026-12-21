@@ -43,7 +43,8 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * about the open ones: they are retried after 1, 5, 15 and then every 60
  * minutes, queued again at once, left in the suspended queue or delayed.
  * A message whose first attempt was UNKNOWN_AFTER seconds ago becomes
- * outcome_unknown instead of backing off again.
+ * outcome_unknown instead of backing off again. An attempt that suspends
+ * the queue (401, 403) was refused and doesn't count as the first.
  *
  * A site without a sending token sends nothing. A development site may set
  * $settings['lettermint']['deliver_tests_locally'] = TRUE: test messages then
@@ -545,7 +546,8 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       throw new DelayedRequeueException($outcome->delay);
     }
     elseif ($outcome->queueAction === BroadcastBatchOutcome::QUEUE_SUSPEND) {
-      throw new SuspendQueueException('Lettermint rejected a broadcast batch.');
+      $this->forgetRefusedAttempts($open_ids, $request_time);
+      throw new SuspendQueueException('Lettermint refused a broadcast batch.');
     }
   }
 
@@ -556,6 +558,36 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    */
   protected function isGivenUp(LettermintMessageInterface $message, int $request_time): bool {
     return $request_time - (int) $message->getAttemptedAt() > static::UNKNOWN_AFTER;
+  }
+
+  /**
+   * Clears the first attempt of messages whose only attempt was refused.
+   *
+   * A suspending outcome (401 or 403) proves that Lettermint refused the
+   * open messages. So an open message first attempted by this request
+   * counts as never attempted: its retries don't run out after
+   * UNKNOWN_AFTER, and once its payload expires it is built again instead
+   * of becoming outcome_unknown. Messages attempted before keep their time:
+   * an earlier attempt may have been accepted.
+   *
+   * @param int[] $message_ids
+   *   The IDs of the open messages.
+   * @param int $request_time
+   *   The time of this attempt.
+   */
+  protected function forgetRefusedAttempts(array $message_ids, int $request_time): void {
+    if ($message_ids === []) {
+      return;
+    }
+    $this->database
+      ->update('lettermint_message')
+      ->fields(['attempted_at' => NULL])
+      ->condition('id', $message_ids, 'IN')
+      ->condition('attempted_at', $request_time)
+      ->execute();
+    $this->entityTypeManager
+      ->getStorage('lettermint_message')
+      ->resetCache($message_ids);
   }
 
   /* Local delivery. */

@@ -11,3 +11,9 @@ msgstr ""
 
 msgid "Lettermint broadcasts"
 msgstr "Lettermint-Broadcasts"
+
+msgid "Waiting for a sending token"
+msgstr "Wartet auf ein Sending-Token"
+
+msgid "Broadcast messages are queued, but no sending token is set, so none of them is sent. Set <code>@sending_token</code> in settings.php."
+msgstr "Broadcast-Nachrichten warten in der Warteschlange, aber es ist kein Sending-Token gesetzt, daher wird keine davon versendet. <code>@sending_token</code> in der settings.php eintragen."

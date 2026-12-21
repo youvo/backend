@@ -3,9 +3,11 @@
 namespace Drupal\lettermint_broadcast;
 
 use Lettermint\Exceptions\ApiException;
+use Lettermint\Exceptions\AuthenticationException;
 use Lettermint\Exceptions\ConflictException;
 use Lettermint\Exceptions\ConnectionException;
 use Lettermint\Exceptions\LettermintException;
+use Lettermint\Exceptions\PermissionException;
 use Lettermint\Exceptions\RateLimitException;
 use Lettermint\Exceptions\RedirectException;
 use Lettermint\Exceptions\ServerException;
@@ -32,9 +34,13 @@ use Lettermint\Exceptions\ValidationException;
  * - 422: the emails Lettermint lists as accepted are accepted. The emails its
  *   field errors name failed, or else, when it lists accepted emails, the
  *   next one. The open ones are sent again at once (QUEUE_REQUEUE). A 422
- *   that names neither suspends the queue and fails nobody (QUEUE_SUSPEND).
- * - Any other API error, such as 401, 403 or 413: the emails listed as
- *   accepted are accepted, and the queue is suspended (QUEUE_SUSPEND).
+ *   that names neither fails every email (QUEUE_REQUEUE with none open).
+ * - 401 and 403: the token or the plan refuses every request. The emails
+ *   listed as accepted are accepted, the others stay open, and the queue is
+ *   suspended (QUEUE_SUSPEND).
+ * - Any other API error, such as 404 or 413, can't be pinned to an email:
+ *   the emails listed as accepted are accepted and all others failed, so
+ *   the queue moves on (QUEUE_REQUEUE with none open).
  * Other SDK exceptions, such as its own validation, are bugs: they are
  * thrown again.
  */
@@ -138,9 +144,12 @@ class BroadcastBatchOutcome {
     if ($e instanceof ValidationException) {
       return static::fromValidation($e, $keys);
     }
-    if ($e instanceof ApiException) {
+    if ($e instanceof AuthenticationException || $e instanceof PermissionException) {
       $accepted = static::listedAccepted($e, $keys);
       return new static(accepted: $accepted, queueAction: static::QUEUE_SUSPEND, exception: $e);
+    }
+    if ($e instanceof ApiException) {
+      return static::failRemaining($e, static::listedAccepted($e, $keys), $keys);
     }
 
     throw $e;
@@ -235,10 +244,11 @@ class BroadcastBatchOutcome {
   /**
    * Creates the outcome of a batch with invalid emails (422).
    *
-   * Field errors keyed like `messages.N.field` name the failed emails.
-   * Without them, Lettermint accepted the batch in order up to the error: the
-   * emails it lists as accepted are accepted, and the next one failed. A 422
-   * that names neither can't be pinned to an email.
+   * Field errors keyed like `messages.N.field` or `N.field` name the failed
+   * emails. Without them, Lettermint accepted the batch in order up to the
+   * error: the emails it lists as accepted are accepted, and the next one
+   * failed. A 422 that names neither can't be pinned to an email: every
+   * email failed.
    *
    * @param \Lettermint\Exceptions\ValidationException $e
    *   The exception of the request.
@@ -252,7 +262,7 @@ class BroadcastBatchOutcome {
     $details = $e->details;
     $lists_accepted = is_array($details) && is_array($details['accepted'] ?? NULL);
     if ($failed === [] && !$lists_accepted) {
-      return new static(queueAction: static::QUEUE_SUSPEND, exception: $e);
+      return static::failRemaining($e, [], $keys);
     }
 
     if ($failed === []) {
@@ -276,11 +286,31 @@ class BroadcastBatchOutcome {
   protected static function erroredIndexes(ValidationException $e, array $keys): array {
     $indexes = [];
     foreach (array_keys($e->errors ?? []) as $field) {
-      if (preg_match('/^messages\.(\d+)(\.|$)/', (string) $field, $matches) === 1 && isset($keys[(int) $matches[1]])) {
+      if (preg_match('/^(?:messages\.)?(\d+)(\.|$)/', (string) $field, $matches) === 1 && isset($keys[(int) $matches[1]])) {
         $indexes[(int) $matches[1]] = (int) $matches[1];
       }
     }
     return array_values($indexes);
+  }
+
+  /* Errors without an email. */
+
+  /**
+   * Creates the outcome of an error that names no single email.
+   *
+   * The accepted emails are accepted, and all others failed: retrying them
+   * would fail the same way and block the queue.
+   *
+   * @param \Lettermint\Exceptions\ApiException $e
+   *   The exception of the request.
+   * @param array<int, string|null> $accepted
+   *   The accepted emails: their Lettermint message IDs by batch index.
+   * @param list<string> $keys
+   *   The idempotency keys of the batch's emails, in batch order.
+   */
+  protected static function failRemaining(ApiException $e, array $accepted, array $keys): static {
+    $failed = array_values(array_diff(array_keys($keys), array_keys($accepted)));
+    return new static(accepted: $accepted, failed: $failed, queueAction: static::QUEUE_REQUEUE, exception: $e);
   }
 
   /* Accepted emails. */

@@ -597,9 +597,11 @@ class BroadcastWorkerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that another API error settles the accepted and suspends the queue.
+   * Tests that an API error naming no message fails the rest of the batch.
+   *
+   * The queue moves on: nothing is suspended or queued again.
    */
-  public function testOtherApiErrorSuspends(): void {
+  public function testOtherApiErrorFailsBatch(): void {
 
     $accepted = $this->createMessage();
     $unsent = $this->createMessage();
@@ -610,22 +612,64 @@ class BroadcastWorkerTest extends ExistingSiteBase {
       ]),
     ]);
 
-    try {
-      $this->processItem([(int) $accepted->id(), (int) $unsent->id()]);
-      $this->fail('The worker did not suspend the queue.');
-    }
-    catch (SuspendQueueException) {
-    }
+    $this->processItem([(int) $accepted->id(), (int) $unsent->id()]);
 
     $this->assertCount(1, $this->history);
     $stored_accepted = $this->reloadMessage($accepted);
     $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_accepted->getStatus());
     $this->assertSame($lettermint_id, $stored_accepted->getMessageId());
     $stored_unsent = $this->reloadMessage($unsent);
-    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_unsent->getStatus());
+    $this->assertSame(LettermintMessageInterface::STATUS_FAILED_TO_SEND, $stored_unsent->getStatus());
     $this->assertSame([], $this->requeuedItems);
-    $this->assertSame([$unsent->uuid()], array_keys($this->storedPayloads()));
+    $this->assertSame([], $this->storedPayloads());
     $this->assertStringContainsString('HTTP 413', implode("\n", $this->loggedErrors()));
+  }
+
+  /**
+   * Tests that a refused token suspends the queue and keeps messages unsent.
+   *
+   * A 401 proves that Lettermint accepted nothing, so the attempt doesn't
+   * count: once the payload expired, the message is built again and sent
+   * instead of becoming outcome_unknown. An earlier attempt keeps its time.
+   */
+  public function testRefusedTokenKeepsMessagesRetryable(): void {
+
+    $request_time = \Drupal::time()->getRequestTime();
+    $fresh = $this->createMessage();
+    $retried = $this->createMessage(['attempted_at' => $request_time - 600]);
+    $this->storePayload($retried);
+    $lettermint_id = 'lm-1-' . $this->randomMachineName();
+    $this->useResponses([
+      $this->errorResponse(401, 'Invalid token.'),
+      $this->batchResponse([$lettermint_id]),
+    ]);
+
+    try {
+      $this->processItem([(int) $fresh->id(), (int) $retried->id()], ['attempt' => 1]);
+      $this->fail('The worker did not suspend the queue.');
+    }
+    catch (SuspendQueueException) {
+    }
+
+    $stored_fresh = $this->reloadMessage($fresh);
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_fresh->getStatus());
+    $this->assertNull($stored_fresh->getAttemptedAt());
+    $stored_retried = $this->reloadMessage($retried);
+    $this->assertSame($request_time - 600, $stored_retried->getAttemptedAt());
+    $this->assertSame([], $this->requeuedItems);
+    $this->assertStringContainsString('HTTP 401', implode("\n", $this->loggedErrors()));
+
+    // The payload expires during a long outage; the message is built again.
+    $this->container
+      ->get(BroadcastPayloads::class)
+      ->delete([$fresh->uuid()]);
+    $this->processItem([(int) $fresh->id()]);
+
+    $this->assertCount(2, $this->history);
+    $this->assertSame([(int) $fresh->id(), (int) $fresh->id()], $this->builder->builtIds);
+    $stored_fresh = $this->reloadMessage($fresh);
+    $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_fresh->getStatus());
+    $this->assertSame($lettermint_id, $stored_fresh->getMessageId());
   }
 
   /**

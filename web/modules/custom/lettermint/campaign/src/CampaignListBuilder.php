@@ -9,6 +9,7 @@ use Drupal\Core\Entity\EntityListBuilder;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Url;
+use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -20,6 +21,7 @@ class CampaignListBuilder extends EntityListBuilder {
   public function __construct(
     EntityTypeInterface $entity_type,
     EntityStorageInterface $storage,
+    protected LettermintClientFactory $clientFactory,
     protected DateFormatterInterface $dateFormatter,
   ) {
     parent::__construct($entity_type, $storage);
@@ -32,8 +34,37 @@ class CampaignListBuilder extends EntityListBuilder {
     return new static(
       $entity_type,
       $container->get('entity_type.manager')->getStorage($entity_type->id()),
+      $container->get('lettermint.client_factory'),
       $container->get('date.formatter'),
     );
+  }
+
+  /**
+   * Renders the campaign table, with a warning when nothing can be sent.
+   *
+   * @return array<string, mixed>
+   *   The render array.
+   */
+  public function render(): array {
+
+    $build = parent::render();
+    if ($this->clientFactory->hasSendingToken()) {
+      return $build;
+    }
+
+    $build['sending_token_warning'] = [
+      '#theme' => 'status_messages',
+      '#message_list' => [
+        'warning' => [
+          $this->t('No Lettermint sending token is set. Scheduled campaigns start at their time, but their emails wait until a sending token is set in settings.php.'),
+        ],
+      ],
+      '#status_headings' => ['warning' => $this->t('Warning message')],
+      '#weight' => -100,
+      // The token comes from settings.php, which no cache tag follows.
+      '#cache' => ['max-age' => 0],
+    ];
+    return $build;
   }
 
   /**
