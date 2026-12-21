@@ -3,6 +3,7 @@
 namespace Drupal\lettermint_campaign\Service;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\lettermint\Service\LettermintClientFactory;
@@ -27,7 +28,8 @@ use Psr\Log\LoggerInterface;
  * and the consent fields of a subscription.
  *
  * The confirmation mail follows a change after the save in settle(), for the
- * manager's own saves and the routed ones alike.
+ * manager's own saves and the routed ones alike, once the save's transaction
+ * is committed.
  *
  * Each consent change is saved as a new revision of the subscription, so the
  * revisions are the consent history: a subscribe after an unsubscribe keeps
@@ -65,6 +67,7 @@ class SubscriptionManager {
     protected LettermintClientFactory $clientFactory,
     protected ConfirmationMailerInterface $confirmationMailer,
     protected ConsentTokens $consentTokens,
+    protected Connection $database,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected LettermintSync $lettermintSync,
     protected LoggerInterface $logger,
@@ -468,6 +471,9 @@ class SubscriptionManager {
    * subscribe sends no second mail. A subscription from the registration
    * gets none: the site proves the address with its own mail.
    *
+   * The mail goes out when the outermost transaction, the one of the save or
+   * one around it, is committed, so a save that is rolled back sends none.
+   *
    * @internal
    *   Only the insert and update hooks call this, after every save.
    */
@@ -484,7 +490,15 @@ class SubscriptionManager {
       && $subscription->getSubscribedAt() > $original->getSubscribedAt();
     $is_registration = $subscription->getSource() === SubscriptionInterface::SOURCE_REGISTRATION;
     if ($is_pending && !$is_registration && (!$was_pending || $subscribed_again)) {
-      $this->sendConfirmation($subscription, FALSE);
+      // The hooks run inside the transaction of the entity save.
+      $send = function (bool $committed) use ($subscription): void {
+        if ($committed) {
+          $this->sendConfirmation($subscription, FALSE);
+        }
+      };
+      $this->database
+        ->transactionManager()
+        ->addPostTransactionCallback($send);
     }
   }
 

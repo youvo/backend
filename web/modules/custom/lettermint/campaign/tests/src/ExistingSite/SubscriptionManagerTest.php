@@ -464,6 +464,35 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the confirmation mail waits for the commit of the save.
+   *
+   * A subscribe in a transaction that is rolled back sends no mail; one in a
+   * transaction that commits sends exactly one, once it commits.
+   */
+  public function testConfirmationMailAfterCommit(): void {
+
+    $user = $this->createAwkwardUser();
+    $topic = $this->doubleOptInTopic;
+    $database = $this->container->get('database');
+
+    $transaction = $database->startTransaction();
+    $this->manager
+      ->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertSame([], $this->mailsTo($user));
+    $transaction->rollBack();
+    unset($transaction);
+    $this->assertNull($this->loadSubscription($user, $topic));
+    $this->assertSame([], $this->mailsTo($user));
+
+    $transaction = $database->startTransaction();
+    $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->assertSame([], $this->mailsTo($user));
+    unset($transaction);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($subscription));
+    $this->assertCount(1, $this->mailsTo($user));
+  }
+
+  /**
    * Tests that a topic without double opt-in subscribes at once.
    */
   public function testSubscribeWithoutDoubleOptIn(): void {
@@ -1369,7 +1398,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
    * Gets the token of the confirm link in a mail body.
    */
   protected function confirmToken(string $html): ?string {
-    if (!preg_match('#https?://[^"]+/lettermint/confirm/([0-9]+\.[0-9]+\.[0-9a-f]{64})"#', $html, $matches)) {
+    if (!preg_match('#https?://[^"]+/lettermint/confirm/([0-9]+\.[0-9]+\.[A-Za-z0-9_-]{43})"#', $html, $matches)) {
       return NULL;
     }
     return $matches[1];
@@ -1425,7 +1454,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $time->method('getCurrentTime')->willReturn($now);
     return new ConsentTokens(
       $this->container->get('language_manager'),
-      Settings::getHashSalt(),
+      $this->container->get('private_key'),
       $time,
     );
   }

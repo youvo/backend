@@ -3,7 +3,9 @@
 namespace Drupal\lettermint_campaign\Service;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Utility\Crypt;
 use Drupal\Core\Language\LanguageManagerInterface;
+use Drupal\Core\PrivateKey;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\Url;
@@ -14,11 +16,16 @@ use Drupal\lettermint_campaign\Entity\TopicInterface;
  * Signs and verifies the tokens of the links in consent and campaign mails.
  *
  * A token is "{id}.{expires}.{hmac}". The HMAC covers the purpose, the ID and
- * the expiry, so a token can't be changed or used for another purpose. A
- * confirmation token's HMAC also covers the lowercased address it was mailed
- * to, so it is valid only while the user still has that address. An
- * unsubscribe token's HMAC covers the topic ID, which its URL carries next to
- * the token. A token carries an ID, never an address.
+ * the expiry, so a token can't be changed or used for another purpose. It is
+ * keyed like core's CSRF tokens, with the site's private key and hash salt.
+ *
+ * A preference or confirmation token's HMAC also covers the lowercased
+ * address of the user when it was signed, so it is valid only while the user
+ * still has that address: a forwarded mail stops opening the preferences once
+ * the address changes. An unsubscribe token's HMAC covers the topic ID, which
+ * its URL carries next to the token, and no address: a one-click unsubscribe
+ * must keep working after an address change and can only end one
+ * subscription. A token carries an ID, never an address.
  */
 class ConsentTokens {
 
@@ -58,23 +65,17 @@ class ConsentTokens {
 
   public function __construct(
     protected LanguageManagerInterface $languageManager,
-    protected string $salt,
+    protected PrivateKey $privateKey,
     protected TimeInterface $time,
   ) {}
 
   /**
-   * Creates the service with the site's hash salt.
-   */
-  public static function fromSettings(LanguageManagerInterface $language_manager, TimeInterface $time): static {
-    return new static($language_manager, Settings::getHashSalt(), $time);
-  }
-
-  /**
-   * Signs the preference token of a user.
+   * Signs the preference token of a user for the user's current address.
    */
   public function preferences(AccountInterface $account): string {
     $id = (int) $account->id();
-    return $this->sign(static::PURPOSE_PREFERENCES, $id, static::PREFERENCES_LIFETIME);
+    $email = (string) $account->getEmail();
+    return $this->sign(static::PURPOSE_PREFERENCES, $id, static::PREFERENCES_LIFETIME, $email);
   }
 
   /**
@@ -142,8 +143,8 @@ class ConsentTokens {
   /**
    * Gets the ID a token names, before it is verified.
    *
-   * The confirm page needs it to load the subscription, whose user's address
-   * the token is then verified against.
+   * The preference and confirm pages need it to load the user or the
+   * subscription, whose user's address the token is then verified against.
    *
    * @return int|null
    *   The ID, or NULL for a malformed token.
@@ -156,11 +157,17 @@ class ConsentTokens {
   /**
    * Gets the user ID of a valid preference token.
    *
+   * @param string $token
+   *   The token.
+   * @param string $email
+   *   The current address of the token's user; case doesn't matter.
+   *
    * @return int|null
-   *   The user ID, or NULL for a malformed, changed or expired token.
+   *   The user ID, or NULL for a malformed, changed or expired token, or one
+   *   signed for another address.
    */
-  public function verifyPreferences(string $token): ?int {
-    return $this->verify(static::PURPOSE_PREFERENCES, $token)['id'] ?? NULL;
+  public function verifyPreferences(string $token, string $email): ?int {
+    return $this->verify(static::PURPOSE_PREFERENCES, $token, $email)['id'] ?? NULL;
   }
 
   /**
@@ -298,7 +305,8 @@ class ConsentTokens {
     if ($bound !== NULL) {
       $data .= ':' . mb_strtolower($bound);
     }
-    return hash_hmac('sha256', $data, $this->salt);
+    $key = $this->privateKey->get() . Settings::getHashSalt();
+    return Crypt::hmacBase64($data, $key);
   }
 
 }

@@ -12,7 +12,8 @@ use Drupal\lettermint_campaign\Service\SubscriptionManager;
  *
  * A save the manager didn't make, such as a JSON:API write or a staff edit,
  * goes through the manager's logic before the save. After every save the
- * manager sends the confirmation mail when one is due.
+ * manager sends the confirmation mail when one is due, once the save's
+ * transaction is committed.
  */
 class SubscriptionHooks {
 

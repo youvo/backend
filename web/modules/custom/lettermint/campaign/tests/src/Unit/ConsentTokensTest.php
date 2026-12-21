@@ -4,7 +4,9 @@ namespace Drupal\Tests\lettermint_campaign\Unit;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
+use Drupal\Core\PrivateKey;
 use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\Site\Settings;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Service\ConsentTokens;
@@ -30,6 +32,24 @@ class ConsentTokensTest extends UnitTestCase {
   const string EMAIL = "O'Neil+Test@Example.com";
 
   /**
+   * The site's hash salt in the tests.
+   */
+  const string HASH_SALT = 'test-salt';
+
+  /**
+   * The site's private key in the tests.
+   */
+  const string PRIVATE_KEY = 'test-private-key';
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    parent::setUp();
+    new Settings(['hash_salt' => static::HASH_SALT]);
+  }
+
+  /**
    * Tests that each token verifies for its own purpose until it expires.
    */
   public function testRoundTrip(): void {
@@ -38,7 +58,7 @@ class ConsentTokensTest extends UnitTestCase {
     $preferences = $tokens->preferences($this->account(42));
     $confirmation = $tokens->confirmation($this->subscription(7), static::EMAIL);
 
-    $this->assertSame(42, $tokens->verifyPreferences($preferences));
+    $this->assertSame(42, $tokens->verifyPreferences($preferences, static::EMAIL));
     $this->assertSame(7, $tokens->verifyConfirmation($confirmation, static::EMAIL));
     $this->assertSame(static::NOW, $tokens->confirmationIssuedAt($confirmation, static::EMAIL));
     $this->assertNull($tokens->confirmationIssuedAt($preferences, static::EMAIL));
@@ -51,9 +71,9 @@ class ConsentTokensTest extends UnitTestCase {
     $expired = $this->tokens(static::NOW + ConsentTokens::CONFIRMATION_LIFETIME + 1);
     $this->assertNull($expired->verifyConfirmation($confirmation, static::EMAIL));
     $this->assertNull($expired->confirmationIssuedAt($confirmation, static::EMAIL));
-    $this->assertSame(42, $expired->verifyPreferences($preferences));
+    $this->assertSame(42, $expired->verifyPreferences($preferences, static::EMAIL));
     $expired = $this->tokens(static::NOW + ConsentTokens::PREFERENCES_LIFETIME + 1);
-    $this->assertNull($expired->verifyPreferences($preferences));
+    $this->assertNull($expired->verifyPreferences($preferences, static::EMAIL));
   }
 
   /**
@@ -77,6 +97,29 @@ class ConsentTokensTest extends UnitTestCase {
     $upper = $tokens->confirmation($this->subscription(7), mb_strtoupper(static::EMAIL));
     $this->assertSame($confirmation, $upper);
     $this->assertStringNotContainsStringIgnoringCase('example', $confirmation);
+  }
+
+  /**
+   * Tests that a preference token is valid only for the user's address.
+   *
+   * A forwarded mail stops opening the preferences once the user changes the
+   * address.
+   */
+  public function testPreferencesBoundToAddress(): void {
+
+    $tokens = $this->tokens(static::NOW);
+    $preferences = $tokens->preferences($this->account(42));
+
+    $this->assertSame(42, $tokens->verifyPreferences($preferences, mb_strtolower(static::EMAIL)));
+    $this->assertNull($tokens->verifyPreferences($preferences, 'other@example.com'));
+    $this->assertNull($tokens->verifyPreferences($preferences, ''));
+    $this->assertSame(42, $tokens->unverifiedId($preferences));
+    $this->assertStringNotContainsStringIgnoringCase('example', $preferences);
+
+    // A user without an address gets a token only for no address.
+    $no_address = $tokens->preferences($this->account(43, NULL));
+    $this->assertSame(43, $tokens->verifyPreferences($no_address, ''));
+    $this->assertNull($tokens->verifyPreferences($no_address, static::EMAIL));
   }
 
   /**
@@ -120,10 +163,10 @@ class ConsentTokensTest extends UnitTestCase {
     $unsubscribe = $tokens->unsubscribe($this->account(42), $this->topic('news'));
 
     $this->assertNull($tokens->verifyConfirmation($preferences, static::EMAIL));
-    $this->assertNull($tokens->verifyPreferences($confirmation));
+    $this->assertNull($tokens->verifyPreferences($confirmation, static::EMAIL));
     $this->assertNull($tokens->verifyUnsubscribe($preferences, 'news'));
     $this->assertNull($tokens->verifyUnsubscribe($confirmation, 'news'));
-    $this->assertNull($tokens->verifyPreferences($unsubscribe));
+    $this->assertNull($tokens->verifyPreferences($unsubscribe, static::EMAIL));
     $this->assertNull($tokens->verifyConfirmation($unsubscribe, 'news'));
   }
 
@@ -146,13 +189,31 @@ class ConsentTokensTest extends UnitTestCase {
       $this->assertNull($tokens->verifyConfirmation($token, static::EMAIL), $label);
     }
 
-    // Another salt signs differently.
-    $other_salt = new ConsentTokens(
-      $this->createMock(LanguageManagerInterface::class),
-      'other-salt',
-      $this->time(static::NOW),
-    );
-    $this->assertNull($other_salt->verifyConfirmation("$id.$expires.$hmac", static::EMAIL));
+    // Another private key or hash salt signs differently.
+    $other_key = $this->tokens(static::NOW, 'other-private-key');
+    $this->assertNull($other_key->verifyConfirmation("$id.$expires.$hmac", static::EMAIL));
+    new Settings(['hash_salt' => 'other-salt']);
+    $this->assertNull($tokens->verifyConfirmation("$id.$expires.$hmac", static::EMAIL));
+    new Settings(['hash_salt' => static::HASH_SALT]);
+    $this->assertSame(7, $tokens->verifyConfirmation("$id.$expires.$hmac", static::EMAIL));
+  }
+
+  /**
+   * Tests that tokens signed with the bare hash salt are refused.
+   *
+   * Before the private key was part of the key, the HMAC was a hex SHA-256
+   * keyed with the hash salt alone.
+   */
+  public function testOldKeyRefused(): void {
+
+    $tokens = $this->tokens(static::NOW);
+    $expires = static::NOW + ConsentTokens::PREFERENCES_LIFETIME;
+    $old_hmac = hash_hmac('sha256', "preferences:42:$expires", static::HASH_SALT);
+    $this->assertNull($tokens->verifyPreferences("42.$expires.$old_hmac", static::EMAIL));
+
+    $data = "preferences:42:$expires:" . mb_strtolower(static::EMAIL);
+    $old_hmac = hash_hmac('sha256', $data, static::HASH_SALT);
+    $this->assertNull($tokens->verifyPreferences("42.$expires.$old_hmac", static::EMAIL));
   }
 
   /**
@@ -173,7 +234,7 @@ class ConsentTokensTest extends UnitTestCase {
     ];
     foreach ($malformed as $token) {
       $this->assertNull($tokens->verifyConfirmation($token, static::EMAIL), $token);
-      $this->assertNull($tokens->verifyPreferences($token), $token);
+      $this->assertNull($tokens->verifyPreferences($token, static::EMAIL), $token);
       $this->assertNull($tokens->verifyUnsubscribe($token, 'news'), $token);
       $this->assertNull($tokens->unverifiedId($token), $token);
     }
@@ -182,10 +243,12 @@ class ConsentTokensTest extends UnitTestCase {
   /**
    * Builds the tokens service at a fixed time.
    */
-  protected function tokens(int $now): ConsentTokens {
+  protected function tokens(int $now, string $private_key = self::PRIVATE_KEY): ConsentTokens {
+    $key = $this->createMock(PrivateKey::class);
+    $key->method('get')->willReturn($private_key);
     return new ConsentTokens(
       $this->createMock(LanguageManagerInterface::class),
-      'test-salt',
+      $key,
       $this->time($now),
     );
   }
@@ -200,11 +263,12 @@ class ConsentTokensTest extends UnitTestCase {
   }
 
   /**
-   * Builds an account with an ID.
+   * Builds an account with an ID and an address.
    */
-  protected function account(int $uid): AccountInterface {
+  protected function account(int $uid, ?string $email = self::EMAIL): AccountInterface {
     $account = $this->createMock(AccountInterface::class);
     $account->method('id')->willReturn($uid);
+    $account->method('getEmail')->willReturn($email);
     return $account;
   }
 

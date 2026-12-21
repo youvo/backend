@@ -7,6 +7,7 @@ services:
       - '@lettermint.client_factory'
       - '@lettermint_campaign.confirmation_mailer'
       - '@lettermint_campaign.consent_tokens'
+      - '@database'
       - '@entity_type.manager'
       - '@lettermint.sync'
       - '@logger.channel.lettermint'
@@ -16,9 +17,9 @@ services:
 
   lettermint_campaign.consent_tokens:
     class: Drupal\lettermint_campaign\Service\ConsentTokens
-    factory: ['Drupal\lettermint_campaign\Service\ConsentTokens', 'fromSettings']
     arguments:
       - '@language_manager'
+      - '@private_key'
       - '@datetime.time'
   Drupal\lettermint_campaign\Service\ConsentTokens: '@lettermint_campaign.consent_tokens'
 

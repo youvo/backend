@@ -7,7 +7,6 @@ use Drupal\Component\Utility\Html;
 use Drupal\Core\Routing\RouteObjectInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AnonymousUserSession;
-use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\LettermintSync;
@@ -286,12 +285,16 @@ class PreferencesTest extends ExistingSiteBase {
     $blocked->block()->save();
     $missing = $this->createMock(AccountInterface::class);
     $missing->method('id')->willReturn(2147483000);
+    $moved = $this->createAwkwardUser();
+    $moved_token = $this->tokens->preferences($moved);
+    $moved->setEmail('moved.' . $moved->getEmail())->save();
 
     $invalid_tokens = [
       'tampered' => "$id.$expires." . strrev($hmac),
       'expired' => $expired_tokens->preferences($user),
       'blocked' => $this->tokens->preferences($blocked),
       'missing' => $this->tokens->preferences($missing),
+      'other address' => $moved_token,
       'malformed' => 'not-a-token',
     ];
     $invalid_text = (string) $this->t('This link is no longer valid.');
@@ -464,11 +467,11 @@ class PreferencesTest extends ExistingSiteBase {
       ->getDefaultLanguage()
       ->getId();
     $url = $this->tokens->preferencesUrl($user, $langcode);
-    $this->assertMatchesRegularExpression('#^https?://[^/]+/lettermint/preferences/[0-9]+\.[0-9]+\.[0-9a-f]{64}$#', $url);
+    $this->assertMatchesRegularExpression('#^https?://[^/]+/lettermint/preferences/[0-9]+\.[0-9]+\.[A-Za-z0-9_-]{43}$#', $url);
 
     $path = (string) parse_url($url, PHP_URL_PATH);
     $token = substr($path, strlen('/lettermint/preferences/'));
-    $uid = $this->tokens->verifyPreferences($token);
+    $uid = $this->tokens->verifyPreferences($token, (string) $user->getEmail());
     $this->assertSame((int) $user->id(), $uid);
     $content = (string) $this->preferencesPage($token)->getContent();
     $this->assertTrue($this->isChecked($content, $direct_topic));
@@ -691,7 +694,7 @@ class PreferencesTest extends ExistingSiteBase {
     $time->method('getCurrentTime')->willReturn($now);
     return new ConsentTokens(
       $this->container->get('language_manager'),
-      Settings::getHashSalt(),
+      $this->container->get('private_key'),
       $time,
     );
   }

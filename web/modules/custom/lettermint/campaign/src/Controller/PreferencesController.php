@@ -17,9 +17,9 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Shows the preference page of the signed link in campaign mails.
  *
  * A valid link shows the preferences form for its user, without a login. An
- * invalid or expired link, or one for a missing or blocked user, shows a
- * plain message. The page is public, shows no address, starts no session
- * and never fails.
+ * invalid or expired link, one for a missing or blocked user, or one signed
+ * for an address the user no longer has, shows a plain message. The page is
+ * public, shows no address, starts no session and never fails.
  */
 class PreferencesController implements ContainerInjectionInterface {
 
@@ -77,12 +77,18 @@ class PreferencesController implements ContainerInjectionInterface {
   protected function buildPage(string $token): array {
 
     $invalid = $this->message($this->t('This link is no longer valid.'));
-    $uid = $this->consentTokens->verifyPreferences($token);
+    $uid = $this->consentTokens->unverifiedId($token);
     if ($uid === NULL) {
       return $invalid;
     }
     $user = $this->entityTypeManager->getStorage('user')->load($uid);
     if (!$user instanceof UserInterface || !$user->isActive()) {
+      return $invalid;
+    }
+
+    // The link counts only while the user has the address it was mailed to.
+    $email = (string) $user->getEmail();
+    if ($this->consentTokens->verifyPreferences($token, $email) !== $uid) {
       return $invalid;
     }
 
