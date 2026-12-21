@@ -149,13 +149,9 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
         ]),
         [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
       ],
-      '422 with a route error code' => [
-        new ValidationException(422, 'Invalid.', 'ROUTE_NOT_FOUND'),
-        [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
-      ],
-      '422 with a route message' => [
-        new ValidationException(422, 'The Route "digest" does not exist.', 'VALIDATION_ERROR'),
-        [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
+      '422 with a route message but no route field' => [
+        new ValidationException(422, 'The route "digest" does not exist.', 'ROUTE_NOT_FOUND', NULL, NULL, ['from' => ['Unverified domain.']]),
+        [], [0, 1, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
       ],
       '422 naming routes in a word' => [
         new ValidationException(422, 'Rerouted addresses are invalid.', 'VALIDATION_ERROR', NULL, NULL, ['0.to' => ['Invalid.']]),

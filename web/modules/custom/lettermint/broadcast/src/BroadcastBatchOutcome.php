@@ -328,8 +328,9 @@ class BroadcastBatchOutcome {
    * - a 404: the endpoint exists, so it can only mean that something the
    *   batch names is missing, and the route is the only such thing;
    * - a 422 whose field errors name a `route` field, at the top level or
-   *   per email (`route`, `0.route`, `messages.0.route`);
-   * - a 422 whose error code or message names the route.
+   *   per email (`route`, `0.route`, `messages.0.route`).
+   * The free-text message and the error code are not matched: an unrelated
+   * error that mentions a route would suspend every campaign.
    * All emails of a batch share their route, so a route error is never
    * about a single email.
    */
@@ -347,8 +348,7 @@ class BroadcastBatchOutcome {
         return TRUE;
       }
     }
-    $code_names_route = str_contains(strtolower((string) $e->errorCode), 'route');
-    return $code_names_route || preg_match('/\broute\b/i', $e->getMessage()) === 1;
+    return FALSE;
   }
 
   /**
