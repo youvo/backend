@@ -81,6 +81,11 @@ class BroadcastWorkerTest extends ExistingSiteBase {
       'lm-3-' . $this->randomMachineName(),
     ];
     $this->useResponses([$this->batchResponse($lettermint_ids)]);
+    $headers = [
+      'List-Unsubscribe' => '<https://example.org/unsubscribe?a=1&b=2>',
+      'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+    ];
+    $this->builder->headers[$message_ids[0]] = $headers;
 
     $this->processItem($message_ids);
 
@@ -107,6 +112,9 @@ class BroadcastWorkerTest extends ExistingSiteBase {
       ], $item['tags']);
     }
     $this->assertSame(['track_opens' => TRUE, 'track_clicks' => FALSE], $items[0]['settings']);
+    // The builder's headers go as an object; without any, the key is left out.
+    $this->assertSame($headers, $items[0]['headers']);
+    $this->assertArrayNotHasKey('headers', $items[1]);
     $this->assertSame(['track_opens' => FALSE, 'track_clicks' => TRUE], $items[1]['settings']);
 
     // Every message is accepted with its ID, keeps the builder's tag, and no

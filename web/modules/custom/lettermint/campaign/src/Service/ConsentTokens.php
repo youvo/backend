@@ -8,15 +8,17 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\Url;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
+use Drupal\lettermint_campaign\Entity\TopicInterface;
 
 /**
- * Signs and verifies the tokens of the preference and confirm links.
+ * Signs and verifies the tokens of the links in consent and campaign mails.
  *
  * A token is "{id}.{expires}.{hmac}". The HMAC covers the purpose, the ID and
- * the expiry, so a token can't be changed or used for the other purpose. A
+ * the expiry, so a token can't be changed or used for another purpose. A
  * confirmation token's HMAC also covers the lowercased address it was mailed
- * to, so it is valid only while the user still has that address. A token
- * carries an ID, never an address.
+ * to, so it is valid only while the user still has that address. An
+ * unsubscribe token's HMAC covers the topic ID, which its URL carries next to
+ * the token. A token carries an ID, never an address.
  */
 class ConsentTokens {
 
@@ -31,6 +33,11 @@ class ConsentTokens {
   const string PURPOSE_CONFIRMATION = 'confirmation';
 
   /**
+   * The purpose of a one-click unsubscribe link, which names a user.
+   */
+  const string PURPOSE_UNSUBSCRIBE = 'unsubscribe';
+
+  /**
    * The seconds a preference link is valid: a year, for old newsletters.
    */
   const int PREFERENCES_LIFETIME = 31536000;
@@ -39,6 +46,15 @@ class ConsentTokens {
    * The seconds a confirm link is valid: seven days.
    */
   const int CONFIRMATION_LIFETIME = 604800;
+
+  /**
+   * The seconds an unsubscribe link is valid: ten years.
+   *
+   * An unsubscribe link must keep working for as long as people keep the
+   * mail, and it can only end one subscription of the user it names. So in
+   * practice it doesn't expire; the long expiry keeps the token format.
+   */
+  const int UNSUBSCRIBE_LIFETIME = 315360000;
 
   public function __construct(
     protected LanguageManagerInterface $languageManager,
@@ -68,8 +84,31 @@ class ConsentTokens {
    * it, such as cron.
    */
   public function preferencesUrl(AccountInterface $account, string $langcode): string {
-    $token = $this->preferences($account);
-    return $this->absoluteUrl('lettermint_campaign.preferences', $token, $langcode);
+    $parameters = ['token' => $this->preferences($account)];
+    return $this->absoluteUrl('lettermint_campaign.preferences', $parameters, $langcode);
+  }
+
+  /**
+   * Signs the unsubscribe token of a user for a topic.
+   */
+  public function unsubscribe(AccountInterface $account, TopicInterface $topic): string {
+    $id = (int) $account->id();
+    $topic_id = (string) $topic->id();
+    return $this->sign(static::PURPOSE_UNSUBSCRIBE, $id, static::UNSUBSCRIBE_LIFETIME, $topic_id);
+  }
+
+  /**
+   * Gets the absolute URL of a user's one-click unsubscribe from a topic.
+   *
+   * For the List-Unsubscribe header of campaign mails, in the language of the
+   * mail.
+   */
+  public function unsubscribeUrl(AccountInterface $account, TopicInterface $topic, string $langcode): string {
+    $parameters = [
+      'topic_id' => $topic->id(),
+      'token' => $this->unsubscribe($account, $topic),
+    ];
+    return $this->absoluteUrl('lettermint_campaign.unsubscribe', $parameters, $langcode);
   }
 
   /**
@@ -96,8 +135,8 @@ class ConsentTokens {
    *   The language of the mail.
    */
   public function confirmationUrl(SubscriptionInterface $subscription, string $email, string $langcode): string {
-    $token = $this->confirmation($subscription, $email);
-    return $this->absoluteUrl('lettermint_campaign.confirm', $token, $langcode);
+    $parameters = ['token' => $this->confirmation($subscription, $email)];
+    return $this->absoluteUrl('lettermint_campaign.confirm', $parameters, $langcode);
   }
 
   /**
@@ -141,6 +180,17 @@ class ConsentTokens {
   }
 
   /**
+   * Gets the user ID of a valid unsubscribe token for a topic.
+   *
+   * @return int|null
+   *   The user ID, or NULL for a malformed, changed or expired token, or one
+   *   signed for another topic.
+   */
+  public function verifyUnsubscribe(string $token, string $topic_id): ?int {
+    return $this->verify(static::PURPOSE_UNSUBSCRIBE, $token, $topic_id)['id'] ?? NULL;
+  }
+
+  /**
    * Gets the time a valid confirmation token was signed.
    *
    * A token signed before the subscription's current subscribe time belongs
@@ -168,22 +218,29 @@ class ConsentTokens {
    *
    * Without the language option the URL would get the negotiated language of
    * the process.
+   *
+   * @param string $route_name
+   *   The route.
+   * @param array<string, string> $parameters
+   *   The route parameters, the token included.
+   * @param string $langcode
+   *   The language of the URL.
    */
-  protected function absoluteUrl(string $route_name, string $token, string $langcode): string {
+  protected function absoluteUrl(string $route_name, array $parameters, string $langcode): string {
     $options = [
       'absolute' => TRUE,
       'language' => $this->languageManager->getLanguage($langcode),
     ];
-    $url = Url::fromRoute($route_name, ['token' => $token], $options);
+    $url = Url::fromRoute($route_name, $parameters, $options);
     return $url->toString();
   }
 
   /**
-   * Signs a token for an ID and purpose, and for an address if given.
+   * Signs a token for an ID and purpose, and for an address or topic if given.
    */
-  protected function sign(string $purpose, int $id, int $lifetime, ?string $email = NULL): string {
+  protected function sign(string $purpose, int $id, int $lifetime, ?string $bound = NULL): string {
     $expires = (string) ($this->time->getCurrentTime() + $lifetime);
-    return $id . '.' . $expires . '.' . $this->hmac($purpose, (string) $id, $expires, $email);
+    return $id . '.' . $expires . '.' . $this->hmac($purpose, (string) $id, $expires, $bound);
   }
 
   /**
@@ -195,7 +252,7 @@ class ConsentTokens {
    * @return array{id: int, expires: int}|null
    *   The ID and the expiry, or NULL for an invalid token.
    */
-  protected function verify(string $purpose, string $token, ?string $email = NULL): ?array {
+  protected function verify(string $purpose, string $token, ?string $bound = NULL): ?array {
 
     $parts = $this->parse($token);
     if ($parts === NULL) {
@@ -203,7 +260,7 @@ class ConsentTokens {
     }
     [$id, $expires, $hmac] = $parts;
 
-    if (!hash_equals($this->hmac($purpose, $id, $expires, $email), $hmac)) {
+    if (!hash_equals($this->hmac($purpose, $id, $expires, $bound), $hmac)) {
       return NULL;
     }
     if ((int) $expires < $this->time->getCurrentTime()) {
@@ -231,14 +288,15 @@ class ConsentTokens {
   }
 
   /**
-   * Computes the HMAC of a purpose, an ID, an expiry and maybe an address.
+   * Computes the HMAC of a purpose, an ID, an expiry and maybe a bound value.
    *
-   * The address is lowercased, so its case doesn't matter.
+   * The bound value is an address or a topic ID. It is lowercased, so the
+   * case of an address doesn't matter; topic IDs are lowercase anyway.
    */
-  protected function hmac(string $purpose, string $id, string $expires, ?string $email = NULL): string {
+  protected function hmac(string $purpose, string $id, string $expires, ?string $bound = NULL): string {
     $data = "$purpose:$id:$expires";
-    if ($email !== NULL) {
-      $data .= ':' . mb_strtolower($email);
+    if ($bound !== NULL) {
+      $data .= ':' . mb_strtolower($bound);
     }
     return hash_hmac('sha256', $data, $this->salt);
   }

@@ -33,6 +33,13 @@ class TestBroadcastBuilder implements BroadcastBuilderInterface {
   public array $invalidTagIds = [];
 
   /**
+   * The extra headers of messages, keyed by message ID.
+   *
+   * @var array<int, array<string, string>>
+   */
+  public array $headers = [];
+
+  /**
    * A callback that build() calls with each message before building it.
    *
    * Lets a test change the database while the worker builds a batch.
@@ -60,6 +67,7 @@ class TestBroadcastBuilder implements BroadcastBuilderInterface {
       subject: 'Broadcast ' . $message_id,
       html: '<p>Broadcast ' . $message_id . '</p>',
       text: 'Broadcast ' . $message_id,
+      headers: $this->headers[$message_id] ?? [],
     );
   }
 

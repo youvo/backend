@@ -43,6 +43,9 @@ interface CampaignPromotionInterface extends ConfigurableInterface, PluginFormIn
 
   /**
    * Gets the absolute URL of an entity in the message.
+   *
+   * The builder calls it in the campaign's language, with the entity's
+   * translation in that language when one exists.
    */
   public function url(EntityInterface $entity): string;
 
@@ -51,7 +54,8 @@ interface CampaignPromotionInterface extends ConfigurableInterface, PluginFormIn
    *
    * The message renders it with the label: a subtitle, such as who offers
    * the entity, a short description and an image. The texts are plain text
-   * and the image URL is absolute.
+   * and the image URL is absolute. Like url(), it is called in the
+   * campaign's language, with the entity's translation in that language.
    *
    * @return array{subtitle: string|null, description: string|null, image_url: string|null}
    *   The subtitle, the description and the image URL, each NULL when there

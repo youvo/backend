@@ -3,10 +3,13 @@
 namespace Drupal\lettermint_campaign\Plugin\BroadcastBuilder;
 
 use Drupal\Component\Plugin\Exception\PluginNotFoundException;
+use Drupal\Component\Utility\Html;
+use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Lock\LockBackendInterface;
+use Drupal\Core\Mail\MailFormatHelper;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Plugin\PluginBase;
 use Drupal\Core\Render\RendererInterface;
@@ -18,8 +21,10 @@ use Drupal\lettermint_broadcast\BroadcastContent;
 use Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface;
 use Drupal\lettermint_campaign\CampaignPromotionManager;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
+use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Plugin\CampaignPromotion\CampaignPromotionInterface;
 use Drupal\lettermint_campaign\Service\ConsentTokens;
+use Drupal\lettermint_campaign\UnsubscribeMode;
 use Drupal\user\UserInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -38,6 +43,11 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * the selection, the topic, the promoted entities' translations and every
  * URL follow the campaign's language. The rendered elements must not carry
  * #cache keys, see MailRenderContext.
+ *
+ * With the setting unsubscribe "own", a real message gets the one-click
+ * List-Unsubscribe headers with the site's unsubscribe URL; with "hosted",
+ * and for test messages, it gets none, so Lettermint's hosted page applies.
+ * The plain-text part is converted from the HTML.
  *
  * A message whose campaign or topic is gone throws, which fails only that
  * message.
@@ -67,6 +77,7 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
     array $configuration,
     $plugin_id,
     $plugin_definition,
+    protected ConfigFactoryInterface $configFactory,
     protected ConsentTokens $consentTokens,
     protected EntityRepositoryInterface $entityRepository,
     protected EntityTypeManagerInterface $entityTypeManager,
@@ -87,6 +98,7 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
       $configuration,
       $plugin_id,
       $plugin_definition,
+      $container->get('config.factory'),
       $container->get('lettermint_campaign.consent_tokens'),
       $container->get('entity.repository'),
       $container->get('entity_type.manager'),
@@ -167,10 +179,16 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
     if ($message->isTest()) {
       $subject = static::TEST_PREFIX . $subject;
     }
+    $headers = [];
+    if ($recipient !== NULL && !$message->isTest()) {
+      $headers = $this->unsubscribeHeaders($recipient, $topic, $langcode);
+    }
     return new BroadcastContent(
       from: $topic->getFrom(),
       subject: $subject,
       html: $html,
+      text: $this->plainText($html),
+      headers: $headers,
     );
   }
 
@@ -238,6 +256,45 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
       return NULL;
     }
     return $plugin instanceof CampaignPromotionInterface ? $plugin : NULL;
+  }
+
+  /**
+   * Gets the one-click unsubscribe headers of a recipient.
+   *
+   * @return array<string, string>
+   *   The List-Unsubscribe headers (RFC 8058), or none with the setting
+   *   unsubscribe "hosted".
+   */
+  protected function unsubscribeHeaders(UserInterface $recipient, TopicInterface $topic, string $langcode): array {
+
+    $mode = $this->configFactory
+      ->get('lettermint_campaign.settings')
+      ->get('unsubscribe');
+    if ($mode !== UnsubscribeMode::Own->value) {
+      return [];
+    }
+
+    $url = $this->consentTokens->unsubscribeUrl($recipient, $topic, $langcode);
+    return [
+      'List-Unsubscribe' => '<' . $url . '>',
+      'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+    ];
+  }
+
+  /**
+   * Converts the HTML of a mail into its plain-text part.
+   *
+   * The head is left out, so its title and styles don't end up in the text,
+   * and so are the zero-width characters that templates pad the preheader
+   * with. Core keeps the link URLs as written in the HTML, so their entities
+   * are decoded: a query's "&amp;" becomes "&".
+   */
+  protected function plainText(string $html): string {
+    $body = preg_replace('#<head\b.*?</head>#is', '', $html) ?? $html;
+    $text = MailFormatHelper::htmlToText($body);
+    $text = preg_replace('/[\x{200B}-\x{200D}\x{2060}\x{FEFF}]/u', '', $text) ?? $text;
+    $decode = static fn (array $match): string => Html::decodeEntities($match[0]);
+    return preg_replace_callback('/^\[\d+\] \S+$/m', $decode, $text) ?? $text;
   }
 
   /* Selection. */

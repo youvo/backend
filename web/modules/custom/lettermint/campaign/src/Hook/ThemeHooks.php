@@ -35,11 +35,11 @@ class ThemeHooks {
   /**
    * Implements hook_gin_ignore_sticky_form_actions().
    *
-   * The confirm and preference forms keep their buttons below the text: Gin
-   * would move them into the sticky bar, which recipients without the admin
-   * toolbar never see. Logged-in users would get an error page after the
-   * confirm form, because its result drops the buttons and Gin still renders
-   * those of the first build.
+   * The confirm, preference and unsubscribe forms keep their buttons below
+   * the text: Gin would move them into the sticky bar, which recipients
+   * without the admin toolbar never see. Logged-in users would get an error
+   * page after the confirm and unsubscribe forms, because their results drop
+   * the buttons and Gin still renders those of the first build.
    *
    * @return string[]
    *   The ids of the forms.
@@ -49,6 +49,7 @@ class ThemeHooks {
     return [
       'lettermint_campaign_confirm_subscription',
       'lettermint_campaign_preferences',
+      'lettermint_campaign_unsubscribe',
     ];
   }
 

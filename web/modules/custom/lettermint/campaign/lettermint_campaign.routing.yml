@@ -20,6 +20,29 @@ lettermint_campaign.preferences:
   options:
     no_cache: TRUE
 
+# The one-click unsubscribe of the List-Unsubscribe header. Mail providers
+# post without cookies and follow no redirects, so the path is never
+# normalized.
+lettermint_campaign.unsubscribe:
+  path: '/lettermint/unsubscribe/{topic_id}/{token}'
+  defaults:
+    _controller: '\Drupal\lettermint_campaign\Controller\UnsubscribeController::unsubscribe'
+    _title: 'Unsubscribe'
+    _disable_route_normalizer: TRUE
+  requirements:
+    _access: 'TRUE'
+  methods: [GET, POST]
+  options:
+    no_cache: TRUE
+
+lettermint_campaign.settings:
+  path: '/admin/config/services/lettermint/campaigns'
+  defaults:
+    _form: '\Drupal\lettermint_campaign\Form\CampaignSettingsForm'
+    _title: 'Lettermint campaign settings'
+  requirements:
+    _permission: 'administer lettermint'
+
 # Campaigns: the list for all campaign and stats staff, the confirm forms of
 # the workflow, the test send form and the stats page. The route provider
 # builds the add, edit and delete forms.

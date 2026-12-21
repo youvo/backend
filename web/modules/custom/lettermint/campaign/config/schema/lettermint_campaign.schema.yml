@@ -1,3 +1,15 @@
+lettermint_campaign.settings:
+  type: config_object
+  label: 'Lettermint campaign settings'
+  mapping:
+    unsubscribe:
+      type: string
+      label: 'Unsubscribe'
+      constraints:
+        Choice:
+          - own
+          - hosted
+
 lettermint_campaign.topic.*:
   type: config_entity
   label: 'Lettermint topic'

@@ -6,13 +6,14 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
+use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Service\ConsentTokens;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Tests the signed tokens of the preference and confirm links.
+ * Tests the signed tokens of the preference, confirm and unsubscribe links.
  */
 #[CoversClass(ConsentTokens::class)]
 #[Group('lettermint_campaign')]
@@ -79,14 +80,51 @@ class ConsentTokensTest extends UnitTestCase {
   }
 
   /**
-   * Tests that a token of one purpose is refused for the other.
+   * Tests that an unsubscribe token is valid for its topic for ten years.
+   */
+  public function testUnsubscribeBoundToTopic(): void {
+
+    $tokens = $this->tokens(static::NOW);
+    $unsubscribe = $tokens->unsubscribe($this->account(42), $this->topic('news'));
+    $expires = static::NOW + ConsentTokens::UNSUBSCRIBE_LIFETIME;
+    $this->assertStringStartsWith('42.' . $expires . '.', $unsubscribe);
+    $this->assertSame(42, $tokens->verifyUnsubscribe($unsubscribe, 'news'));
+    $this->assertNull($tokens->verifyUnsubscribe($unsubscribe, 'news_other'));
+    $this->assertNull($tokens->verifyUnsubscribe($unsubscribe, ''));
+
+    // Valid up to the expiry, ten years on, and not a second later.
+    $at_expiry = $this->tokens($expires);
+    $this->assertSame(42, $at_expiry->verifyUnsubscribe($unsubscribe, 'news'));
+    $expired = $this->tokens($expires + 1);
+    $this->assertNull($expired->verifyUnsubscribe($unsubscribe, 'news'));
+
+    [$id, $expires, $hmac] = explode('.', $unsubscribe);
+    $tampered = [
+      'id' => "43.$expires.$hmac",
+      'expiry' => $id . '.' . ((int) $expires + 1) . ".$hmac",
+      'signature' => "$id.$expires." . strrev($hmac),
+    ];
+    foreach ($tampered as $label => $token) {
+      $this->assertNull($tokens->verifyUnsubscribe($token, 'news'), $label);
+    }
+  }
+
+  /**
+   * Tests that a token of one purpose is refused for the others.
    */
   public function testCrossPurposeRefused(): void {
+
     $tokens = $this->tokens(static::NOW);
     $preferences = $tokens->preferences($this->account(42));
     $confirmation = $tokens->confirmation($this->subscription(42), static::EMAIL);
+    $unsubscribe = $tokens->unsubscribe($this->account(42), $this->topic('news'));
+
     $this->assertNull($tokens->verifyConfirmation($preferences, static::EMAIL));
     $this->assertNull($tokens->verifyPreferences($confirmation));
+    $this->assertNull($tokens->verifyUnsubscribe($preferences, 'news'));
+    $this->assertNull($tokens->verifyUnsubscribe($confirmation, 'news'));
+    $this->assertNull($tokens->verifyPreferences($unsubscribe));
+    $this->assertNull($tokens->verifyConfirmation($unsubscribe, 'news'));
   }
 
   /**
@@ -136,6 +174,7 @@ class ConsentTokensTest extends UnitTestCase {
     foreach ($malformed as $token) {
       $this->assertNull($tokens->verifyConfirmation($token, static::EMAIL), $token);
       $this->assertNull($tokens->verifyPreferences($token), $token);
+      $this->assertNull($tokens->verifyUnsubscribe($token, 'news'), $token);
       $this->assertNull($tokens->unverifiedId($token), $token);
     }
   }
@@ -167,6 +206,15 @@ class ConsentTokensTest extends UnitTestCase {
     $account = $this->createMock(AccountInterface::class);
     $account->method('id')->willReturn($uid);
     return $account;
+  }
+
+  /**
+   * Builds a topic with an ID.
+   */
+  protected function topic(string $id): TopicInterface {
+    $topic = $this->createMock(TopicInterface::class);
+    $topic->method('id')->willReturn($id);
+    return $topic;
   }
 
   /**

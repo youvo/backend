@@ -465,6 +465,27 @@ msgstr "%topic wartet auf die Bestätigung über den per E-Mail gesendeten Link.
 msgid "The user can not be subscribed to %topic."
 msgstr "Der Benutzer kann nicht für %topic angemeldet werden."
 
+msgid "Consent history"
+msgstr "Verlauf der Einwilligungen"
+
+msgid "Time"
+msgstr "Zeit"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Source"
+msgstr "Quelle"
+
+msgid "No subscriptions yet."
+msgstr "Noch keine Abonnements."
+
+msgid "Revision created"
+msgstr "Revision erstellt"
+
+msgid "The time of the consent change."
+msgstr "Der Zeitpunkt der Änderung der Einwilligung."
+
 msgid "Reminder: please confirm your subscription to @topic"
 msgstr "Erinnerung: Bitte die Anmeldung für @topic bestätigen"
 
@@ -518,3 +539,36 @@ msgstr[1] "basierend auf @count erfassten Nachrichten"
 
 msgid "No Lettermint sending token is set. Scheduled campaigns start at their time, but their emails wait until a sending token is set in settings.php."
 msgstr "Es ist kein Lettermint Sending-Token gesetzt. Geplante Kampagnen starten zu ihrer Zeit, aber ihre E-Mails warten, bis ein Sending-Token in der settings.php gesetzt ist."
+
+msgid "Unsubscribe"
+msgstr "Abmelden"
+
+msgid "Do you want to unsubscribe from %topic?"
+msgstr "Von %topic abmelden?"
+
+msgid "You are unsubscribed from %topic."
+msgstr "Von %topic abgemeldet."
+
+msgid "Manage all email preferences"
+msgstr "Alle E-Mail-Einstellungen verwalten"
+
+msgid "This link is no longer valid. The link to the email preferences in a newer mail still lets you unsubscribe."
+msgstr "Dieser Link ist nicht mehr gültig. Über den Link zu den E-Mail-Einstellungen in einer neueren E-Mail ist eine Abmeldung weiterhin möglich."
+
+msgid "Lettermint campaign settings"
+msgstr "Lettermint-Kampagneneinstellungen"
+
+msgid "Choose how campaign mails handle the unsubscribe."
+msgstr "Festlegen, wie Kampagnen-E-Mails die Abmeldung handhaben."
+
+msgid "This site's one-click unsubscribe"
+msgstr "One-Click-Abmeldung dieser Website"
+
+msgid "Lettermint's hosted unsubscribe page"
+msgstr "Gehostete Abmeldeseite von Lettermint"
+
+msgid "Campaign mails carry the one-click List-Unsubscribe headers with a link to this site that unsubscribes from the campaign's topic. Lettermint adds that link to a mail without an unsubscribe link. It doesn't learn about these unsubscribes, so the campaign stats count none."
+msgstr "Kampagnen-E-Mails tragen die One-Click-Header List-Unsubscribe mit einem Link zu dieser Website, der vom Thema der Kampagne abmeldet. Lettermint fügt diesen Link in E-Mails ohne Abmeldelink ein. Lettermint erfährt von diesen Abmeldungen nichts, daher zählt die Kampagnenstatistik keine."
+
+msgid "Lettermint adds its hosted unsubscribe link and the one-click headers, and reports each unsubscribe by webhook. A link in the mail template that looks like an unsubscribe link counts as the mail's own: Lettermint then puts it in the List-Unsubscribe header without one-click. Word the preference link in the footer as preferences."
+msgstr "Lettermint fügt seinen gehosteten Abmeldelink und die One-Click-Header ein und meldet jede Abmeldung per Webhook. Ein Link im E-Mail-Template, der wie ein Abmeldelink aussieht, gilt als eigener Abmeldelink der E-Mail: Lettermint setzt ihn dann ohne One-Click in den List-Unsubscribe-Header. Den Link in der Fußzeile daher als Link zu den Einstellungen formulieren."

@@ -5,6 +5,8 @@ namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Plugin\Exception\PluginNotFoundException;
 use Drupal\Component\Utility\Html;
+use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Site\Settings;
@@ -18,6 +20,7 @@ use Drupal\lettermint_campaign\Hook\LinkResolveHooks;
 use Drupal\lettermint_campaign\Plugin\BroadcastBuilder\CampaignBuilder;
 use Drupal\lettermint_campaign\PromotionItem;
 use Drupal\lettermint_campaign\Service\ConsentTokens;
+use Drupal\lettermint_campaign\UnsubscribeMode;
 use Drupal\Tests\lettermint_campaign\Traits\CampaignTestTrait;
 use Drupal\Tests\lettermint_campaign\Traits\TestCampaignPromotion;
 use Drupal\user\UserInterface;
@@ -161,7 +164,6 @@ class CampaignBuilderTest extends ExistingSiteBase {
 
     $this->assertSame($this->topic->getFrom(), $content->from);
     $this->assertSame('Spring news', $content->subject);
-    $this->assertNull($content->text);
     $this->assertSame([(int) $recipient->id()], $this->firstPromotion->recipientIds);
     $this->assertSame([(int) $recipient->id()], $this->secondPromotion->recipientIds);
 
@@ -263,6 +265,72 @@ class CampaignBuilderTest extends ExistingSiteBase {
     $this->assertStringNotContainsString(Html::escape($staff_preferences_url), $staff_content->html);
 
     $this->assertSame([NULL, (int) $staff->id()], $this->firstPromotion->recipientIds);
+  }
+
+  /**
+   * Tests the one-click unsubscribe headers and the plain-text part.
+   *
+   * Real messages get the headers with the setting unsubscribe "own" only;
+   * test messages never. The text part has every link URL, decoded.
+   */
+  public function testUnsubscribeHeadersAndText(): void {
+
+    $target = $this->createAwkwardUser();
+    $this->firstPromotion->items = [new PromotionItem($target, 'editorial')];
+    $campaign = $this->createPromotingCampaign();
+    $langcode = $campaign->language()->getId();
+    $recipient = $this->createAwkwardUser();
+    $message = $this->createCampaignMessage($campaign, $recipient);
+    $own_builder = $this->createBuilder(UnsubscribeMode::Own);
+    $own_builder->build($message);
+
+    // A stored URL with a query, as a promotion may give.
+    $query_url = 'https://example.org/offer?a=1&b=O%27Neil';
+    $links = $this->messageLinks($message);
+    reset($links)->set('destination_url', $query_url)->save();
+
+    $content = $own_builder->build($message);
+    $unsubscribe_url = $this->consentTokens
+      ->unsubscribeUrl($recipient, $this->topic, $langcode);
+    $this->assertSame([
+      'List-Unsubscribe' => '<' . $unsubscribe_url . '>',
+      'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+    ], $content->headers);
+    $topic_id = $this->topic->id();
+    $this->assertStringContainsString("/lettermint/unsubscribe/$topic_id/", $unsubscribe_url);
+    $this->assertStringStartsWith('http', $unsubscribe_url);
+
+    // The text has the links, the subject once, no markup and no zero-width
+    // characters, which templates use to pad the preheader.
+    $text = (string) $content->text;
+    $preferences_url = $this->consentTokens
+      ->preferencesUrl($recipient, $langcode);
+    $this->assertStringContainsString($preferences_url, $text);
+    $this->assertStringContainsString($query_url, $text);
+    $this->assertStringNotContainsString('&amp;', $text);
+    $this->assertStringNotContainsString('<a ', $text);
+    $this->assertStringNotContainsString("\u{200C}", $text);
+    $this->assertSame(1, substr_count($text, 'Spring news'));
+    $this->assertStringContainsString('A preheader &', $text);
+
+    // Lettermint's hosted page needs no headers.
+    $hosted_builder = $this->createBuilder(UnsubscribeMode::Hosted);
+    $hosted_content = $hosted_builder->build($message);
+    $this->assertSame([], $hosted_content->headers);
+    $this->assertSame($text, $hosted_content->text);
+
+    // A test message gets none either, with or without a user.
+    $staff_message = $this->createCampaignMessage($campaign, $recipient, [
+      'test' => TRUE,
+    ]);
+    $staff_content = $own_builder->build($staff_message);
+    $this->assertSame([], $staff_content->headers);
+    $this->assertStringNotContainsString('/lettermint/', (string) $staff_content->text);
+    $address_message = $this->createCampaignMessage($campaign, NULL, [
+      'email' => "Check+O'Neil@Example.org",
+      'test' => TRUE,
+    ]);
+    $this->assertSame([], $own_builder->build($address_message)->headers);
   }
 
   /**
@@ -540,12 +608,23 @@ class CampaignBuilderTest extends ExistingSiteBase {
 
   /**
    * Constructs the builder with the stub manager and the frozen tokens.
+   *
+   * The unsubscribe setting comes from a stub, so the site's config stays.
    */
-  protected function createBuilder(): CampaignBuilder {
+  protected function createBuilder(UnsubscribeMode $unsubscribe = UnsubscribeMode::Own): CampaignBuilder {
+
+    $settings = $this->createMock(ImmutableConfig::class);
+    $settings->method('get')
+      ->willReturnMap([['unsubscribe', $unsubscribe->value]]);
+    $config_factory = $this->createMock(ConfigFactoryInterface::class);
+    $config_factory->method('get')
+      ->willReturnMap([['lettermint_campaign.settings', $settings]]);
+
     return new CampaignBuilder(
       [],
       'lettermint_campaign',
       [],
+      $config_factory,
       $this->consentTokens,
       $this->container->get('entity.repository'),
       $this->container->get('entity_type.manager'),

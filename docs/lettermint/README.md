@@ -133,7 +133,7 @@ youvo_lettermint              site glue: plugins, hook implementations, subscrib
 **`lettermint_broadcast`**. The sending engine for broadcast routes. Knows nothing about campaigns.
 
 - Queue worker for `/send/batch`: up to 500 messages per batch, idempotency keys, the error-state machine, reconciliation of `outcome_unknown`.
-- `BroadcastBuilder` plugin type: just before sending, `build(LettermintMessageInterface $message)` returns subject, HTML, text and extra tags. The owner of the messages provides the plugin.
+- `BroadcastBuilder` plugin type: just before sending, `build(LettermintMessageInterface $message)` returns subject, HTML, text, extra mail headers (`BroadcastContent::$headers`, sent as the batch item's `headers` object and left out when empty) and extra tags. The owner of the messages provides the plugin.
 - Test sends: messages flagged `test`, same pipeline, excluded from stats.
 - `LocalTestMailerInterface` (service `lettermint_broadcast.local_test_mailer`) for `deliver_tests_locally`: the default sends the item through Drupal's mail manager (`hook_mail` key `local_test`, plain-text body, or the HTML as markup that core's plugins convert); the submodule swaps in a symfony_mailer version.
 
@@ -144,7 +144,7 @@ youvo_lettermint              site glue: plugins, hook implementations, subscrib
 - `CampaignAudience` plugin type: `recipients(campaign)` yields recipients. The generic `topic_subscribers` plugin ships with the module.
 - `CampaignPromotion` plugin type: selects the content per recipient and registers it as message links.
 - Subscribers: `MessageUnsubscribedEvent` and `MessageSpamComplaintEvent` update subscriptions.
-- Consent: double opt-in, confirmation message, proof of consent (see "Consent and double opt-in"). `ConfirmationMailerInterface`: the default `ConfirmationMailer` sends through Drupal's mail manager (`hook_mail` keys `confirmation` and `reminder`, translatable default wording).
+- Consent: double opt-in, confirmation message, proof of consent (see "Consent and double opt-in"). `ConfirmationMailerInterface`: the default `ConfirmationMailer` sends through Drupal's mail manager (`hook_mail` keys `subscription.confirmation` and `subscription.reminder`, so the mail tag matches the symfony_mailer path; translatable default wording).
 - `SubscriptionManager` with the preferences block, the token-based preference page and JSON:API access for own subscriptions (see "Preferences: block, page and API").
 - Campaign stats page and the snapshot when a campaign closes.
 
@@ -254,7 +254,7 @@ One row per attributed link per message, written before the send, so what we rec
 
 A generic `target_type` + `target_id` pair instead of a typed reference field: no contrib dependency (`dynamic_entity_reference` is not installed), and we need `position` and `reason` next to it anyway.
 
-Volume: at most 10,000 recipients per campaign (decided by Simon). With ~20 campaigns per year (*guess*) that is ~200k broadcast messages and ~1M links per year, plus transactional messages. Lean content entities (base fields only, no revisions, no translations) are fine at that size and keep Views, access handlers and JSON:API available.
+Volume: at most 10,000 recipients per campaign (decided by Simon). With ~20 campaigns per year (*guess*) that is ~200k broadcast messages and ~1M links per year, plus transactional messages. Lean content entities (base fields only, no revisions, no translations; `lettermint_subscription` is the one exception with revisions, as its consent history) are fine at that size and keep Views, access handlers and JSON:API available.
 
 ### `lettermint_event` (append-only): one webhook event
 
@@ -365,7 +365,11 @@ A topic is a config entity: label, description for the preference UI, who may su
 | `status` | `subscribed`, `pending` (double opt-in), `unsubscribed` |
 | `subscribed_at`, `confirmed_at`, `unsubscribed_at` | Consent audit |
 | `consent_version` | Which consent text was shown |
-| `source` | `registration`, `profile`, `preferences`, `api`, `unsubscribe` (Lettermint's hosted link), `spam_complaint`, `staff`, `migration` |
+| `source` | `registration`, `profile`, `preferences`, `api`, `unsubscribe` (an unsubscribe link: Lettermint's hosted page or the site's one-click link), `spam_complaint`, `staff`, `migration` |
+| `reminded_at` | Last reminder to confirm; not revisioned, a reminder is no consent change |
+| `revision_created` | Time of the consent change of a revision |
+
+The entity is revisionable, and its revisions are the consent history (added 2026-12-21): every consent change (subscribe, confirm, unsubscribe, a complaint, import, the routed JSON:API and staff writes) saves a new revision of the status and consent fields. A subscribe after an unsubscribe starts a new pending revision without `confirmed_at`, and the earlier revision keeps its confirmation and source. The reminder and the pending housekeeping change the current revision in place.
 
 `field_newsletter` becomes a computed field ("subscribed to any topic") over the subscriptions, so the JSON:API contract stays. *Built in phase 6:* the computed `lettermint_newsletter` carries the JSON:API name `newsletter`; it reads true with a subscribed or pending row; a write acts only when it changes the value (true subscribes to all offered topics, false unsubscribes from all, as `profile` on the own account). The stored `field_newsletter` stays hidden until the prod migration has run (`drush youvo-lettermint:migrate-newsletter`: `source = migration`, `confirmed_at` NULL, because the legacy consent was opt-out without a date). At sign-up, `newsletter: true` subscribes the creative to all offered topics as `registration`; the registration mail names them and its one-time link confirms them.
 
@@ -414,14 +418,16 @@ draft ──(test sends)──▶ scheduled ──cron at scheduled_at──▶ 
 
 ### Sending a campaign
 
-1. On `scheduled_at`, cron asks the audience plugin for recipients and creates one `lettermint_message` per recipient (`queued`, route from the topic, `tracked` from the tracking policy, tags `campaign`, `topic`, `segment`). The audience is a snapshot at the start, created in chunks of 500 by a queue worker; consent isn't checked again during the send. Lettermint's own suppressions still block hard-bounced and unsubscribed addresses (`message.suppressed`). Decided: someone who unsubscribes while the campaign is sending (preference page, profile, staff) still receives the campaign while their message is queued; only an unsubscribe through Lettermint's hosted link blocks it, through its route suppression.
-2. The `lettermint_broadcast` worker takes up to 500 queued messages and calls the campaign's `BroadcastBuilder` per message. The builder lets the promotion plugins select the content, writes the selection as `lettermint_message_link` rows, and returns subject and HTML.
+1. On `scheduled_at`, cron asks the audience plugin for recipients and creates one `lettermint_message` per recipient (`queued`, route from the topic, `tracked` from the tracking policy, tags `campaign`, `topic`, `segment`). The audience is a snapshot at the start, created in chunks of 500 by a queue worker; consent isn't checked again during the send. Lettermint's own suppressions still block hard-bounced and unsubscribed addresses (`message.suppressed`). Decided: someone who unsubscribes while the campaign is sending (preference page, profile, staff) still receives the campaign while their message is queued; only an unsubscribe through Lettermint's hosted link (setting unsubscribe `hosted`) blocks it, through its route suppression. The site's own one-click link (`own`) creates no suppression, so it doesn't stop messages already queued either.
+2. The `lettermint_broadcast` worker takes up to 500 queued messages and calls the campaign's `BroadcastBuilder` per message. The builder lets the promotion plugins select the content, writes the selection as `lettermint_message_link` rows, and returns subject, HTML, a plain-text part and, with the setting unsubscribe `own`, the list headers (see "Unsubscribe and suppressions"). The text part is core's `MailFormatHelper::htmlToText()` of the HTML without its `<head>` and without zero-width characters, with the link URLs listed as footnotes (entities decoded), the preference link included.
 3. The worker sends `/send/batch`, one recipient per message (personalized HTML, per-recipient unsubscribe handling, clean correlation). Each item carries:
    - `idempotency_key`: from the message
    - `route`: the topic's broadcast route
    - `metadata`: `{message: <uuid>}` (returned in every webhook, not filterable at Lettermint)
    - `tags`: `campaign=42`, `topic=monthly_digest`, `segment=creative` (see "Tags, metadata and routes")
    - `settings.track_opens/track_clicks`: the message's `tracked` flag, always explicit
+   - `text`: the plain-text part
+   - `headers`: `List-Unsubscribe` and `List-Unsubscribe-Post` with the setting unsubscribe `own`, on real messages only
 4. Store `message_id` per message. Error handling the state machine must cover:
    - Batches are accepted in order and not atomic; on error `details.accepted` lists what went through.
    - An idempotency conflict fails the whole batch with 409 and sends nothing.
@@ -879,16 +885,24 @@ Consequences:
 5. Spam complaints are route-scoped too and can only be removed via support review: unsubscribe the route's topic and never re-add automatically.
 6. A nightly sync over `GET /suppressions` catches drift.
 
-*Open*: our preference link must not look like an unsubscribe link to Lettermint (it detects them by URL pattern and link text such as "Unsubscribe"/"Abmelden"); otherwise it is only excluded from click tracking, which is harmless. Worth confirming with Lettermint that only their hosted link creates suppressions. Disabling the hosted page is "only granted to trusted senders" (docs disagree on how; question 9).
+**Who handles the unsubscribe is a setting** (`lettermint_campaign.settings:unsubscribe`, form under Configuration › Web services › Lettermint › Lettermint campaign settings; decided by Simon: "We need both options. Should be configurable."):
+
+- **`own`** (default): the builder sends `List-Unsubscribe: <https://…/lettermint/unsubscribe/{topic_id}/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` on every real message; test messages get none. Lettermint keeps a mail's own `List-Unsubscribe` header and, when the body has no unsubscribe link, adds one with that URL. The route takes the RFC 8058 POST (body `List-Unsubscribe=One-Click`, no cookies, no form token) and unsubscribes the user from that topic at once with source `unsubscribe`, answering 200 `text/plain`; a repeat changes nothing. Any other request (a person, a link scanner) gets a form whose button unsubscribes, with a link to the preference page; an invalid link shows a hint to use a newer mail, a one-click POST on it gets 404. The route has `_disable_route_normalizer`, because providers don't follow redirects. The token (`ConsentTokens::PURPOSE_UNSUBSCRIBE`) names the user and is bound to the topic in the URL; it is valid for ten years, in practice for as long as people keep the mail, since it can only end one subscription.
+- **`hosted`**: the site sends no list headers, so Lettermint's hosted page, its one-click headers and the consequences below apply.
+
+Why `own` is the default: it gives RFC 8058 one-click (which Gmail and Yahoo require from bulk senders) whatever the template says, and works without the webhook. With `hosted`, a template link that Lettermint takes for an unsubscribe link becomes the mail's own link: Lettermint puts it in `List-Unsubscribe` and adds **no** `List-Unsubscribe-Post`. The price of `own`: Lettermint never learns about these unsubscribes. There is no `message.unsubscribed`, so the messages' `unsubscribed_at` stays empty and the campaign stats count no unsubscribes, and there is no route suppression, so messages already queued still go out (see "Sending a campaign"). Our subscription status, which builds the audience, is what keeps later campaigns away.
+
+*Open*: our preference link must not look like an unsubscribe link to Lettermint (it detects them by URL pattern and link text such as "Unsubscribe"/"Abmelden"); with `hosted` such a link loses the one-click header (above), and in either mode it is excluded from click tracking. Word it as preferences ("Manage preferences"). Worth confirming with Lettermint that only their hosted link creates suppressions. Disabling the hosted page is "only granted to trusted senders" (docs disagree on how; question 9).
 
 ### Consent and double opt-in
 
 Consent is part of the generic mechanics in `lettermint_campaign`, not a youvo special:
 
 - **Double opt-in per topic** (`lettermint_topic.double_opt_in`, default on). A new subscription starts as `pending` and a confirmation message goes out through the transactional route, with a signed link valid for 7 days, bound to the address it was mailed to and to its pending round. The preference link in campaign mails is valid for 1 year (phase 5). The click sets `confirmed_at` and `status = subscribed`. Unsubscribing never needs a confirmation.
-- **Proof of consent** on `lettermint_subscription`: `subscribed_at`, `confirmed_at`, `source` and `consent_version` (which consent text was shown; texts are versioned in the topic config). No IP address, in line with the anonymity decision.
+- **Proof of consent** on `lettermint_subscription`: `subscribed_at`, `confirmed_at`, `source` and `consent_version` (which consent text was shown; texts are versioned in the topic config), one revision per consent change, so re-subscribing never overwrites an earlier confirmation. No IP address, in line with the anonymity decision. Staff with `administer lettermint subscriptions` see the history as a closed "Consent history" table in the user form component (time, topic, status, source, consent version, confirmed).
+- **The consent text is shown where consent is given**: next to each topic's box on the user form component, the preference page and the block, and on the confirm page above the button. It is plain text and escaped; a topic without one shows none.
 - **Pending housekeeping**: one reminder after 3 days; unconfirmed subscriptions are deleted after 30 days.
-- **The confirmation message** is sent through Drupal's mail manager by default (plain text, translatable wording, `hook_mail` keys `confirmation` and `reminder`). With the submodule it is a symfony_mailer email type (`lettermint_campaign.subscription`, its mailer_policy ships in the submodule), so a site lays it out in its own (MJML) layout.
+- **The confirmation message** is sent through Drupal's mail manager by default (plain text, translatable wording, `hook_mail` keys `subscription.confirmation` and `subscription.reminder`). With the submodule it is a symfony_mailer email type (`lettermint_campaign.subscription`, its mailer_policy ships in the submodule), so a site lays it out in its own (MJML) layout.
 - **The confirmation message and its reminder** are in the user's preferred language, also when cron sends the reminder: the confirm URL carries that language, `ConfirmationMailer` sends inside `MailRenderContext` and reloads the topic there for its translated label, and the symfony_mailer variant reads the label in its `build()`, inside symfony_mailer's own language switch.
 - **The campaign mail** is the Twig theme hook `lettermint_campaign_message`, rendered by the campaign's `BroadcastBuilder` with `renderInIsolation()` (symfony_mailer can't render without sending). A site's theme can override the template; the builder renders in the site's default theme and the campaign's language, whatever process runs the queue (see "Render context"). youvo's `yv` theme does: its template is compiled from `mjml/src/campaign.mjml` in the look of the transactional mails (`npm run build` in `mjml/` builds both). `youvo_lettermint`'s `MailLayoutHooks` sets its preview text and website URL, and gives the subscription mails the wrap of the transactional mails.
 - **Migrating existing consent** (decided by Simon for youvo): imported subscriptions get `source = migration` and the original consent date as `confirmed_at`. The import lives in `youvo_lettermint` and goes through `SubscriptionManager::import()`: an active row with the given times and no mail, which never checks `canSubscribe()` or lifts a suppression and leaves any existing row of the user and topic alone.
@@ -918,7 +932,7 @@ One `SubscriptionManager` service (subscribe with double opt-in, unsubscribe, un
 - **Preference page** `/lettermint/preferences/{token}`: works without login through a signed, expiring token per user. It lists the topics as checkboxes plus "unsubscribe from all"; campaign footers link to it as "Manage preferences". This is the backend's first public HTML page, an exception to "backend is staff-only", reachable only with a valid token.
 - **API for the frontend**: `lettermint_subscription` through JSON:API, with an access handler that lets each user read and change only their own subscriptions. The youvo frontend uses it on the profile edit page. Creating a subscription through the API starts double opt-in like the other ways in. The glue keeps `field_newsletter` as a computed field ("subscribed to any topic"), so the existing contract stays.
 
-Lettermint's hosted one-click unsubscribe stays as it is for one topic (see "Unsubscribe and suppressions").
+The one-click unsubscribe of a campaign mail, the site's own `/lettermint/unsubscribe/{topic_id}/{token}` or Lettermint's hosted page by setting, ends only that mail's topic (see "Unsubscribe and suppressions").
 
 ### Permissions
 
@@ -939,7 +953,7 @@ Generic permissions in the `lettermint*` modules; youvo grants them to the `supe
 ### Email changes and user deletion
 
 - **Email change**: nothing to sync to Lettermint, because it has no contacts; each message carries the address it was sent to. Subscriptions belong to the user, so the new address gets the same topics. Suppressions belong to an address, so the old address's suppressions stop mattering; they stay as do-not-mail records. Email health and "delete the suppression on re-subscribe" always look up the user's current address.
-- **User deletion**: subscriptions are deleted, messages anonymized (as after 30 days), suppressions kept.
+- **User deletion**: subscriptions are deleted with all their revisions, messages anonymized (as after 30 days), suppressions kept.
 - *Later*: asking a user with a hard-bounced address to update it.
 
 ### Outages and retries

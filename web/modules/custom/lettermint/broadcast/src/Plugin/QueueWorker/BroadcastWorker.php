@@ -285,6 +285,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       'subject' => $content->subject,
       'html' => $content->html,
       'text' => $content->text,
+      'headers' => $content->headers,
       'metadata' => ['message' => $message->uuid()],
       'tags' => $message->getTags(),
       'settings' => [
@@ -294,6 +295,10 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     ];
     if ($content->text === NULL) {
       unset($item['text']);
+    }
+    // Lettermint expects an object; an empty array would be a list.
+    if ($content->headers === []) {
+      unset($item['headers']);
     }
     $this->payloads->set($message->uuid(), $item);
     return $item;
