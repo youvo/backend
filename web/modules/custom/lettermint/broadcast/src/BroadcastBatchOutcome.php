@@ -7,6 +7,7 @@ use Lettermint\Exceptions\AuthenticationException;
 use Lettermint\Exceptions\ConflictException;
 use Lettermint\Exceptions\ConnectionException;
 use Lettermint\Exceptions\LettermintException;
+use Lettermint\Exceptions\NotFoundException;
 use Lettermint\Exceptions\PermissionException;
 use Lettermint\Exceptions\RateLimitException;
 use Lettermint\Exceptions\RedirectException;
@@ -41,10 +42,13 @@ use Lettermint\Exceptions\ValidationException;
  * - 401 and 403: the token or the plan refuses every request. The emails
  *   listed as accepted are accepted, the others stay open, and the queue is
  *   suspended (QUEUE_SUSPEND).
- * - Any other API error, such as 404 or 413, can't be pinned to an email:
- *   the emails listed as accepted are accepted and all others failed, so
- *   the queue moves on (QUEUE_REQUEUE with none open). A route missing at
- *   Lettermint (404) thus fails the messages of the whole batch.
+ * - A route missing at Lettermint, because `drush lettermint:sync` didn't
+ *   create it yet, refuses every batch of the campaign: suspended like 401
+ *   and 403, so the messages wait for the sync instead of failing. See
+ *   isMissingRoute() for how it is detected.
+ * - Any other API error, such as 413, can't be pinned to an email: the
+ *   emails listed as accepted are accepted and all others failed, so the
+ *   queue moves on (QUEUE_REQUEUE with none open).
  * Other SDK exceptions, such as its own validation, are bugs: they are
  * thrown again.
  */
@@ -152,12 +156,17 @@ class BroadcastBatchOutcome {
     if ($e instanceof ConflictException) {
       return static::fromConflict($e, $keys);
     }
-    if ($e instanceof ValidationException) {
-      return static::fromValidation($e, $keys);
-    }
-    if ($e instanceof AuthenticationException || $e instanceof PermissionException) {
+    $refused = $e instanceof ApiException && (
+      $e instanceof AuthenticationException
+      || $e instanceof PermissionException
+      || static::isMissingRoute($e)
+    );
+    if ($refused) {
       $accepted = static::listedAccepted($e, $keys);
       return new static(accepted: $accepted, queueAction: static::QUEUE_SUSPEND, exception: $e);
+    }
+    if ($e instanceof ValidationException) {
+      return static::fromValidation($e, $keys);
     }
     if ($e instanceof ApiException && in_array($e->status, static::RETRY_LATER_STATUSES, TRUE)) {
       $accepted = static::listedAccepted($e, $keys);
@@ -309,6 +318,38 @@ class BroadcastBatchOutcome {
   }
 
   /* Errors without an email. */
+
+  /**
+   * Checks whether an API error says that the batch's route is missing.
+   *
+   * Lettermint doesn't document the error for an unknown route, and the SDK
+   * lists no 404 for /send/batch (verify-live). So a route error is
+   * recognized by every shape it may plausibly take:
+   * - a 404: the endpoint exists, so it can only mean that something the
+   *   batch names is missing, and the route is the only such thing;
+   * - a 422 whose field errors name a `route` field, at the top level or
+   *   per email (`route`, `0.route`, `messages.0.route`);
+   * - a 422 whose error code or message names the route.
+   * All emails of a batch share their route, so a route error is never
+   * about a single email.
+   */
+  protected static function isMissingRoute(ApiException $e): bool {
+
+    if ($e instanceof NotFoundException) {
+      return TRUE;
+    }
+    if (!$e instanceof ValidationException) {
+      return FALSE;
+    }
+
+    foreach (array_keys($e->errors ?? []) as $field) {
+      if (preg_match('/(^|\.)route(\.|$)/', (string) $field) === 1) {
+        return TRUE;
+      }
+    }
+    $code_names_route = str_contains(strtolower((string) $e->errorCode), 'route');
+    return $code_names_route || preg_match('/\broute\b/i', $e->getMessage()) === 1;
+  }
 
   /**
    * Creates the outcome of an error that names no single email.

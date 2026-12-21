@@ -14,6 +14,7 @@ use GuzzleHttp\Psr7\Response;
 use Lettermint\Exceptions\ServerException;
 use Lettermint\Lettermint;
 use PHPUnit\Framework\Attributes\Group;
+use Psr\Log\LoggerInterface;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
 /**
@@ -80,7 +81,7 @@ class SuppressionSyncTest extends ExistingSiteBase {
     ]);
     $result = $mirror->sync();
 
-    $this->assertSame(count($site_rows) + 2, $result['saved']);
+    $this->assertSame(count($site_rows) + 2, $result['mirrored']);
     $this->assertSame(1, $result['removed']);
     $this->assertNull($this->load($stale_id));
     $this->assertSame('known@example.org', $this->load($known_id)?->getValue());
@@ -88,6 +89,72 @@ class SuppressionSyncTest extends ExistingSiteBase {
     $this->assertNotNull($new);
     $this->assertSame('new@example.org', $new->getValue());
     $this->assertSame('hard_bounce', $new->getReason());
+  }
+
+  /**
+   * Tests that the sync mirrors only the suppressions of the site's project.
+   */
+  public function testSyncFiltersByProject(): void {
+
+    // The site's own rows are listed as rows of its project.
+    $site_rows = $this->siteRows('project-site');
+
+    $team_id = $this->suppressionId();
+    $global_id = $this->suppressionId();
+    $project_id = $this->suppressionId();
+    $route_id = $this->suppressionId();
+    $other_project_id = $this->suppressionId();
+    $other_route_id = $this->suppressionId();
+    $this->seed($other_project_id);
+
+    $mirror = $this->mirror([
+      new Response(200, [], Json::encode([
+        'data' => [
+          ...$site_rows,
+          $this->remote($team_id, 'team@example.org'),
+          ['scope' => 'global'] + $this->remote($global_id, 'global@example.org'),
+          ['scope' => 'project', 'project_id' => 'project-site'] + $this->remote($project_id, 'project@example.org'),
+          // A route row that names no project is kept.
+          ['scope' => 'route', 'route_id' => 'route-site'] + $this->remote($route_id, 'route@example.org'),
+          ['scope' => 'project', 'project_id' => 'project-other'] + $this->remote($other_project_id, 'other@example.org'),
+          ['scope' => 'route', 'project_id' => 'project-other', 'route_id' => 'route-other'] + $this->remote($other_route_id, 'other-route@example.org'),
+        ],
+        'next_cursor' => NULL,
+        'per_page' => 25,
+      ])),
+    ], 'project-site');
+    $result = $mirror->sync();
+
+    $this->assertSame(count($site_rows) + 4, $result['mirrored']);
+    $this->assertSame(1, $result['removed']);
+    $this->assertNotNull($this->load($team_id));
+    $this->assertNotNull($this->load($global_id));
+    $this->assertNotNull($this->load($project_id));
+    $this->assertNotNull($this->load($route_id));
+    $this->assertNull($this->load($other_project_id));
+    $this->assertNull($this->load($other_route_id));
+  }
+
+  /**
+   * Tests that an empty list keeps a filled mirror and logs a warning.
+   */
+  public function testEmptyListKeepsMirror(): void {
+
+    $suppression_id = $this->suppressionId();
+    $this->seed($suppression_id);
+
+    $logger = $this->createMock(LoggerInterface::class);
+    $logger->expects($this->once())->method('warning');
+    $mirror = $this->mirror([
+      new Response(200, [], Json::encode([
+        'data' => [],
+        'next_cursor' => NULL,
+        'per_page' => 25,
+      ])),
+    ], NULL, $logger);
+
+    $this->assertSame(['mirrored' => 0, 'removed' => 0], $mirror->sync());
+    $this->assertNotNull($this->load($suppression_id));
   }
 
   /**
@@ -144,8 +211,12 @@ class SuppressionSyncTest extends ExistingSiteBase {
    *
    * @param \GuzzleHttp\Psr7\Response[] $responses
    *   The responses of the Lettermint API.
+   * @param string|null $project_id
+   *   The project ID of the site, if any.
+   * @param \Psr\Log\LoggerInterface|null $logger
+   *   The logger, or NULL for the site's.
    */
-  protected function mirror(array $responses): SuppressionMirror {
+  protected function mirror(array $responses, ?string $project_id = NULL, ?LoggerInterface $logger = NULL): SuppressionMirror {
     $handler = HandlerStack::create(new MockHandler($responses));
     $handler->push(Middleware::history($this->requests));
     $client = new Lettermint(
@@ -155,16 +226,18 @@ class SuppressionSyncTest extends ExistingSiteBase {
     $factory = $this->createMock(LettermintClientFactory::class);
     $factory->method('get')->willReturn($client);
     $factory->method('hasTeamToken')->willReturn(TRUE);
-    return $this->build($factory);
+    $factory->method('getProjectId')->willReturn($project_id);
+    return $this->build($factory, $logger);
   }
 
   /**
    * Builds the mirror with a client factory and the container services.
    */
-  protected function build(LettermintClientFactory $factory): SuppressionMirror {
+  protected function build(LettermintClientFactory $factory, ?LoggerInterface $logger = NULL): SuppressionMirror {
     return new SuppressionMirror(
       $factory,
       \Drupal::entityTypeManager(),
+      $logger ?? \Drupal::service('logger.channel.lettermint'),
     );
   }
 
@@ -191,10 +264,13 @@ class SuppressionSyncTest extends ExistingSiteBase {
   /**
    * Gets the stored suppressions of the site as the Lettermint API lists them.
    *
+   * @param string|null $project_id
+   *   The project the rows belong to.
+   *
    * @return list<array<string, mixed>>
    *   The suppressions.
    */
-  protected function siteRows(): array {
+  protected function siteRows(?string $project_id = NULL): array {
 
     $storage = \Drupal::entityTypeManager()->getStorage('lettermint_suppression');
     $site_rows = [];
@@ -208,6 +284,7 @@ class SuppressionSyncTest extends ExistingSiteBase {
         'reason' => $suppression->get('reason')->value,
         'scope' => $suppression->get('scope')->value,
         'applies_to' => $suppression->get('applies_to')->value,
+        'project_id' => $project_id,
         'route_id' => $suppression->get('route_id')->value,
         'created_at' => $created_at === NULL ? NULL : gmdate('Y-m-d\TH:i:s\Z', (int) $created_at),
       ];

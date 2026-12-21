@@ -123,7 +123,7 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
           'messages.2' => ['The email is invalid.'],
           'messages.2.subject' => ['The subject is missing.'],
           'messages.7.to' => ['Out of the batch.'],
-          'route' => ['Not an email field.'],
+          'tags' => ['Not an email field.'],
         ]),
         [1 => 'lm-1'], [0, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
       ],
@@ -135,8 +135,31 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
         [], [0, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
       ],
       '422 naming no email' => [
-        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', NULL, NULL, ['route' => ['Unknown.']]),
+        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', NULL, NULL, ['from' => ['Unverified domain.']]),
         [], [0, 1, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
+      ],
+      '422 with a route field error' => [
+        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', NULL, NULL, ['route' => ['Unknown.']]),
+        [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
+      ],
+      '422 with route errors per email' => [
+        new ValidationException(422, 'Invalid.', 'VALIDATION_ERROR', $accepted_first, NULL, [
+          '1.route' => ['The selected route is invalid.'],
+          'messages.2.route' => ['The selected route is invalid.'],
+        ]),
+        [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
+      ],
+      '422 with a route error code' => [
+        new ValidationException(422, 'Invalid.', 'ROUTE_NOT_FOUND'),
+        [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
+      ],
+      '422 with a route message' => [
+        new ValidationException(422, 'The Route "digest" does not exist.', 'VALIDATION_ERROR'),
+        [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
+      ],
+      '422 naming routes in a word' => [
+        new ValidationException(422, 'Rerouted addresses are invalid.', 'VALIDATION_ERROR', NULL, NULL, ['0.to' => ['Invalid.']]),
+        [], [0], [], BroadcastBatchOutcome::QUEUE_REQUEUE,
       ],
       '422 with all accepted' => [
         new ValidationException(422, 'Invalid.', NULL, [
@@ -154,7 +177,7 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
         new PermissionException(403, 'No.', 'FEATURE_NOT_AVAILABLE', $accepted_first),
         [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
       ],
-      '404' => [new NotFoundException(404, 'Gone.'), [], [0, 1, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE],
+      '404' => [new NotFoundException(404, 'Gone.'), [], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND],
       '408' => [new ApiException(408, 'Request Timeout'), [], [], [], BroadcastBatchOutcome::QUEUE_BACKOFF],
       '425 with accepted' => [
         new ApiException(425, 'Too Early', NULL, $accepted_first),

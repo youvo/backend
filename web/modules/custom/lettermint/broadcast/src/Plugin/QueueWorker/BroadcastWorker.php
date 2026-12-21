@@ -44,7 +44,8 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * minutes, queued again at once, left in the suspended queue or delayed.
  * A message whose first attempt was UNKNOWN_AFTER seconds ago becomes
  * outcome_unknown instead of backing off again. An attempt that suspends
- * the queue (401, 403) was refused and doesn't count as the first.
+ * the queue (401, 403, missing route) was refused and doesn't count as the
+ * first.
  *
  * A site without a sending token sends nothing. A development site may set
  * $settings['lettermint']['deliver_tests_locally'] = TRUE: test messages then
@@ -568,12 +569,12 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
   /**
    * Clears the first attempt of messages whose only attempt was refused.
    *
-   * A suspending outcome (401 or 403) proves that Lettermint refused the
-   * open messages. So an open message first attempted by this request
-   * counts as never attempted: its retries don't run out after
-   * UNKNOWN_AFTER, and once its payload expires it is built again instead
-   * of becoming outcome_unknown. Messages attempted before keep their time:
-   * an earlier attempt may have been accepted.
+   * A suspending outcome (401, 403 or a missing route) proves that
+   * Lettermint refused the open messages. So an open message first
+   * attempted by this request counts as never attempted: its retries don't
+   * run out after UNKNOWN_AFTER, and once its payload expires it is built
+   * again instead of becoming outcome_unknown. Messages attempted before
+   * keep their time: an earlier attempt may have been accepted.
    *
    * @param int[] $message_ids
    *   The IDs of the open messages.

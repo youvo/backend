@@ -40,7 +40,9 @@ class PrivacyHooks {
   /**
    * Implements hook_cron().
    *
-   * Removes personal data from messages and events after 30 days, once a day.
+   * Removes personal data from messages and events after 30 days, once a
+   * day. A cleanup that runs out of time continues on the next cron run, so
+   * a large campaign is caught up within a few runs.
    */
   #[Hook('cron')]
   public function cronPrivacyCleanup(): void {
@@ -51,8 +53,9 @@ class PrivacyHooks {
       return;
     }
 
-    $this->privacyCleanup->run($request_time);
-    $this->state->set(static::CLEANUP_STATE, $request_time);
+    if ($this->privacyCleanup->run($request_time)) {
+      $this->state->set(static::CLEANUP_STATE, $request_time);
+    }
   }
 
   /**
@@ -60,7 +63,7 @@ class PrivacyHooks {
    */
   #[Hook('user_delete')]
   public function userDelete(UserInterface $account): void {
-    $this->privacyCleanup->anonymizeUser((int) $account->id());
+    $this->privacyCleanup->anonymizeUser($account);
   }
 
 }

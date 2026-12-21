@@ -2,16 +2,18 @@
 
 namespace Drupal\lettermint\Service;
 
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\user\UserInterface;
 
 /**
  * Removes the personal data from Lettermint messages and events.
  *
  * Messages lose their user, email, bounce reason and idempotency key, which
  * may name the user. Processed events lose their recipient, user agent,
- * payload and destination URL, which may carry a personal token. Everything
- * else stays for the metrics.
+ * payload, destination URL, which may carry a personal token, and anchor
+ * text, which may be personalized. Everything else stays for the metrics.
  * Unprocessed events keep their payload, because processing still needs it.
  */
 class PrivacyCleanup {
@@ -27,35 +29,63 @@ class PrivacyCleanup {
   const int BATCH_SIZE = 500;
 
   /**
-   * The maximum number of batches in one run.
+   * The seconds one run may take, as long as expired rows are left.
+   *
+   * Like the time core's cron gives a queue. A run stops after the batch
+   * that passes it.
    */
-  const int MAX_BATCHES = 20;
+  const int TIME_LIMIT = 15;
 
   public function __construct(
     protected Connection $database,
     protected EntityTypeManagerInterface $entityTypeManager,
+    protected TimeInterface $time,
   ) {}
 
   /**
    * Anonymizes all messages of a user and their processed events.
+   *
+   * Events without a message, such as suppression events or events of mail
+   * sent without our metadata, are found by the user's addresses: the
+   * account's and those of their messages.
    */
-  public function anonymizeUser(int $uid): void {
+  public function anonymizeUser(UserInterface $account): void {
 
-    $message_ids = $this->database
+    $messages = $this->database
       ->select('lettermint_message', 'm')
-      ->fields('m', ['id'])
-      ->condition('m.user', $uid)
+      ->fields('m', ['id', 'email'])
+      ->condition('m.user', $account->id())
       ->execute()
-      ->fetchCol();
-    if (empty($message_ids)) {
+      ->fetchAllKeyed();
+    $message_ids = array_keys($messages);
+    // As given and lowercased: not every database compares case-insensitively.
+    $addresses = [];
+    foreach ([$account->getEmail(), ...array_values($messages)] as $address) {
+      if ($address) {
+        $addresses[$address] = $address;
+        $addresses[mb_strtolower($address)] = mb_strtolower($address);
+      }
+    }
+    $addresses = array_values($addresses);
+    if ($message_ids === [] && $addresses === []) {
       return;
     }
 
-    $event_ids = $this->database
-      ->select('lettermint_event', 'e')
+    $query = $this->database->select('lettermint_event', 'e');
+    $owned = $query->orConditionGroup();
+    if ($message_ids !== []) {
+      $owned->condition('e.message', $message_ids, 'IN');
+    }
+    if ($addresses !== []) {
+      $unlinked = $query->andConditionGroup()
+        ->isNull('e.message')
+        ->condition('e.recipient', $addresses, 'IN');
+      $owned->condition($unlinked);
+    }
+    $event_ids = $query
       ->fields('e', ['id'])
-      ->condition('e.message', $message_ids, 'IN')
       ->condition('e.processed', 1)
+      ->condition($owned)
       ->execute()
       ->fetchCol();
 
@@ -68,40 +98,31 @@ class PrivacyCleanup {
    *
    * A message expires by its acceptance, or by its creation when it was never
    * accepted. An event expires with its message, as soon as its message is
-   * anonymized, or by its occurrence when it has no message. Messages and
-   * events share the batch limit; the next run continues.
+   * anonymized, or by its occurrence when it has no message. A run works in
+   * batches until nothing expired is left or TIME_LIMIT is used up; messages
+   * go first, and the next run continues.
    *
    * @param int $now
    *   The current time.
    *
-   * @return int
-   *   The number of changed rows.
+   * @return bool
+   *   TRUE when nothing expired is left, FALSE when the time ran out.
    */
-  public function run(int $now): int {
+  public function run(int $now): bool {
 
     $cutoff = $now - static::RETENTION;
-    $changed = 0;
-    $batches = 0;
-
-    while ($batches < static::MAX_BATCHES) {
-      $ids = $this->expiredMessageIds($cutoff);
-      if (empty($ids)) {
-        break;
+    $deadline = $this->time->getCurrentMicroTime() + static::TIME_LIMIT;
+    do {
+      $message_ids = $this->expiredMessageIds($cutoff);
+      $event_ids = $message_ids === [] ? $this->expiredEventIds($cutoff) : [];
+      if ($message_ids === [] && $event_ids === []) {
+        return TRUE;
       }
-      $changed += $this->anonymizeMessages($ids);
-      $batches++;
-    }
+      $this->anonymizeMessages($message_ids);
+      $this->anonymizeEvents($event_ids);
+    } while ($this->time->getCurrentMicroTime() < $deadline);
 
-    while ($batches < static::MAX_BATCHES) {
-      $ids = $this->expiredEventIds($cutoff);
-      if (empty($ids)) {
-        break;
-      }
-      $changed += $this->anonymizeEvents($ids);
-      $batches++;
-    }
-
-    return $changed;
+    return FALSE;
   }
 
   /**
@@ -109,13 +130,14 @@ class PrivacyCleanup {
    *
    * @param list<int|string> $ids
    *   The message IDs.
-   *
-   * @return int
-   *   The number of changed rows.
    */
-  protected function anonymizeMessages(array $ids): int {
+  protected function anonymizeMessages(array $ids): void {
 
-    $changed = $this->database
+    if ($ids === []) {
+      return;
+    }
+
+    $this->database
       ->update('lettermint_message')
       ->fields([
         'user' => NULL,
@@ -128,38 +150,32 @@ class PrivacyCleanup {
     $this->entityTypeManager
       ->getStorage('lettermint_message')
       ->resetCache($ids);
-
-    return (int) $changed;
   }
 
   /**
-   * Removes the recipient, user agent, payload and destination URL from events.
+   * Removes the recipient, user agent, payload, link URL and text from events.
    *
    * @param list<int|string> $ids
    *   The event IDs.
-   *
-   * @return int
-   *   The number of changed rows.
    */
-  protected function anonymizeEvents(array $ids): int {
+  protected function anonymizeEvents(array $ids): void {
 
-    if (empty($ids)) {
-      return 0;
+    if ($ids === []) {
+      return;
     }
 
-    $changed = $this->database
+    $this->database
       ->update('lettermint_event')
       ->fields([
         'recipient' => NULL,
         'user_agent' => NULL,
         'payload' => NULL,
         'destination_url' => NULL,
+        'anchor_text' => NULL,
       ])
       ->condition('id', $ids, 'IN')
       ->execute();
     $this->entityTypeManager->getStorage('lettermint_event')->resetCache($ids);
-
-    return (int) $changed;
   }
 
   /**
@@ -202,7 +218,8 @@ class PrivacyCleanup {
       ->isNotNull('e.recipient')
       ->isNotNull('e.user_agent')
       ->isNotNull('e.payload')
-      ->isNotNull('e.destination_url');
+      ->isNotNull('e.destination_url')
+      ->isNotNull('e.anchor_text');
     // An anonymized message has no email; its later events expire at once.
     $anonymized_message = $query->andConditionGroup()
       ->isNotNull('m.id')
