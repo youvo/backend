@@ -28,8 +28,10 @@ use Symfony\Component\HttpFoundation\Response;
  * rotated secret, clock drift or a proxy that drops a header, the deliveries
  * arrive again once the cause is fixed. The same goes for the webhook switch:
  * while it is off, events are answered with 503, so Lettermint retries them
- * for about 14 hours. An event type the site doesn't listen to is answered
- * with 200 and dropped; the health check reports the mismatch.
+ * for about 14 hours; after about 72 hours of failures it disables the
+ * webhook and the events of that time are lost. An event type the site
+ * doesn't listen to is answered with 200 and dropped; the health check
+ * reports the mismatch.
  */
 class WebhookController implements ContainerInjectionInterface {
 

@@ -9,12 +9,12 @@ Date: 2026-11-08. Status: ideation in discussion. Decisions so far are marked "d
 - **Generic tracking**: every message we send, transactional or broadcast, is one `lettermint_message` in the base module. Webhooks, tracking, links and stats work the same for both route types.
 - **Webhook events copy Lettermint one to one**: `message.delivered` → `MessageDeliveredEvent`. Listening is configurable, overall and per event.
 - **Only prod sends** through Lettermint. Bounces are tested on prod with Lettermint's test addresses.
-- **One broadcast route per topic**, right away: `monthly-digest`, `quarterly-update`, `organization-know-how` for the topics `monthly_digest`, `quarterly_update`, `organization_know_how`. Topics live on our side; each points to its route. Lettermint's hosted unsubscribe then means "this topic", and Lettermint's analytics show engagement per topic.
+- **One broadcast route per topic**, right away: `monthly-digest`, `quarterly-update`, `organization-know-how` for the topics `monthly_digest`, `quarterly_update`, `organization_know_how`. Topics live on our side; each points to its route. A route-scoped unsubscribe or complaint at Lettermint (hosted unsubscribe only with the setting `hosted`, see "Unsubscribe and suppressions") then means "this topic", and Lettermint's analytics show engagement per topic.
 - **Audience = the topic's subscribers.** Content is composed per recipient later (creative skills ↔ project skills, organization causes).
 - **Abstract promoted content**: projects first, courses, blog posts or know-how articles later, through promotion plugins.
 - **User-independent stats**: no link between a person's clicks and their later actions. Impact is observed in aggregate (campaign sent → more applications). No per-person engagement data.
 - **Tracking with one setting per user** on the profile, on by default (consent was obtained earlier).
-- **At most 10,000 recipients per campaign.** Sending takes minutes; the audience is a snapshot at the start of sending and is final: consent isn't checked again per recipient (Simon, 2026-12-07; a short re-check was built and removed again for simplicity). Lettermint's unsubscribe suppressions still block an address that unsubscribed through a mail link.
+- **At most 10,000 recipients per campaign.** Sending takes minutes; the audience is a snapshot at the start of sending and is final: consent isn't checked again per recipient (Simon, 2026-12-07; a short re-check was built and removed again for simplicity). With the setting unsubscribe `hosted`, Lettermint's unsubscribe suppressions still block an address that unsubscribed through a mail link; with `own` (the default) there is none, so a message already queued for that address still goes out.
 - **One staff member** can schedule and send a campaign; no second approval.
 - **Clicks are matched to what we recorded at send time** (the exact URL per link), not by parsing URL patterns.
 - **No grouping of campaigns** for now. Stats across campaigns come later as filtered stats (topic, tags, period).
@@ -365,11 +365,11 @@ A topic is a config entity: label, description for the preference UI, who may su
 | `status` | `subscribed`, `pending` (double opt-in), `unsubscribed` |
 | `subscribed_at`, `confirmed_at`, `unsubscribed_at` | Consent audit |
 | `consent_version` | Which consent text was shown |
-| `source` | `registration`, `profile`, `preferences`, `api`, `unsubscribe` (an unsubscribe link: Lettermint's hosted page or the site's one-click link), `spam_complaint`, `staff`, `migration` |
+| `source` | `registration`, `profile`, `preferences`, `api`, `unsubscribe` (an unsubscribe link: Lettermint's hosted page or the site's one-click link), `spam_complaint`, `staff`, `migration`, `expired` (a subscribe again that was not confirmed within 30 days; only the housekeeping sets it) |
 | `reminded_at` | Last reminder to confirm; not revisioned, a reminder is no consent change |
 | `revision_created` | Time of the consent change of a revision |
 
-The entity is revisionable, and its revisions are the consent history (added 2026-12-21): every consent change (subscribe, confirm, unsubscribe, a complaint, import, the routed JSON:API and staff writes) saves a new revision of the status and consent fields. A subscribe after an unsubscribe starts a new pending revision without `confirmed_at`, and the earlier revision keeps its confirmation and source. The reminder and the pending housekeeping change the current revision in place.
+The entity is revisionable, and its revisions are the consent history (added 2026-12-21): every consent change (subscribe, confirm, unsubscribe, a complaint, import, the routed JSON:API and staff writes) saves a new revision of the status and consent fields. A subscribe after an unsubscribe starts a new pending revision without `confirmed_at`, and the earlier revision keeps its confirmation and source. The reminder changes the current revision in place. The pending housekeeping deletes a first subscribe that was never confirmed; a subscribe again that expired goes back to `unsubscribed` in a new revision with source `expired`, so the pending revision keeps its source.
 
 `field_newsletter` becomes a computed field ("subscribed to any topic") over the subscriptions, so the JSON:API contract stays. *Built in phase 6:* the computed `lettermint_newsletter` carries the JSON:API name `newsletter`; it reads true with a subscribed or pending row; a write acts only when it changes the value (true subscribes to all offered topics, false unsubscribes from all, as `profile` on the own account). The stored `field_newsletter` stays hidden until the prod migration has run (`drush youvo-lettermint:migrate-newsletter`: `source = migration`, `confirmed_at` NULL, because the legacy consent was opt-out without a date). At sign-up, `newsletter: true` subscribes the creative to all offered topics as `registration`; the registration mail names them and its one-time link confirms them.
 
@@ -390,7 +390,7 @@ Lettermint scopes unsubscribes, complaints, tracking defaults and engagement sta
 
 What this gives us:
 
-- **The hosted unsubscribe means "this topic"**, which matches our subscriptions one to one. No preference page is needed just to keep the other topics.
+- **An unsubscribe on a route means "this topic"**, which matches our subscriptions one to one: the site's own one-click link (setting `own`, the default) names the topic, and with `hosted` Lettermint's hosted page applies to the route. No preference page is needed just to keep the other topics.
 - **Complaints only block that topic.**
 - **Lettermint's analytics show opens and clicks per topic** (they can't be split by tag, only by route).
 - **Reputation and stats per topic** in the Lettermint dashboard.
@@ -433,7 +433,8 @@ draft ──(test sends)──▶ scheduled ──cron at scheduled_at──▶ 
    - An idempotency conflict fails the whole batch with 409 and sends nothing.
    - A 5xx with unknown outcome locks the key for 24 h: mark `outcome_unknown`, later list the campaign's messages via `GET /messages?filter[tags][0][name]=campaign&…` and match `metadata.message` (metadata itself is not filterable).
    - 429 with `Retry-After`: requeue.
-   - 422: the field errors (`messages.N.…` or `N.…`) name the failed emails; without them, the email after the listed accepted ones failed. A 422 that names no email, and any other 4xx such as 404 or a JSON 413, fails every email not listed as accepted, so the queue moves on. (Built 2026-12-20.)
+   - 408 and 425 (Lettermint asks to send again later): emails listed as accepted are settled, the rest are sent again after a back-off, like a 5xx. (Built 2026-12-21.)
+   - 422: the field errors (`messages.N.…` or `N.…`) name the failed emails; without them, the email after the listed accepted ones failed. A 422 that names no email, and any other 4xx such as 404 or a JSON 413, fails every email not listed as accepted, so the queue moves on. (Built 2026-12-20.) So a broadcast route missing at Lettermint (404) fails every message of the campaign: run `drush lettermint:sync` before sending, which creates the routes.
    - 401 and 403 (token or plan): emails listed as accepted are settled; the rest stay `queued`, the queue is suspended, and the refused attempt doesn't count as their first. So a long outage doesn't turn them `outcome_unknown`: a payload that expired meanwhile is simply built again. (The stored payload still expires 24 h after its build, so a timeout right after a long refusal can end as `outcome_unknown` early; that is safe.) (Built 2026-12-20.)
 5. When all messages are past `queued`, the campaign becomes `sent`.
 
@@ -717,7 +718,7 @@ It runs on prod only, by hand or as a deploy step, with the sync token (below). 
 
 Other modules add their own problems with `hook_lettermint_health_problems_alter()`; `lettermint_broadcast` adds "Broadcast stalled" there.
 
-Lettermint retries each delivery 12 times over ~14 h by itself, so a failure the cron sees means our endpoint was down for long. Staff then retry from the dashboard or with `drush lettermint:webhook:retry` (sync token, `POST /webhooks/{webhookId}/deliveries/{deliveryId}/retry`), within 7 days. The command waits 6 s between retries, because Lettermint allows 10 per minute and IP. A 429 (e.g. another run in the same minute) makes it wait as long as `Retry-After` says, 60 s without the header, and retry that delivery once; a second 429 is reported for its delivery. (Core's flood service can't pace this: it stamps events with the request time, which stays fixed for a whole drush run.) There is no separate reconciliation over message events.
+Lettermint retries each delivery 12 times over ~14 h by itself, so a failure the cron sees means our endpoint was down for long. Staff then retry from the dashboard or with `drush lettermint:webhook:retry` (sync token, `POST /webhooks/{webhookId}/deliveries/{deliveryId}/retry`), within 7 days. The command waits 6 s between retries, because Lettermint allows 10 per minute and IP. A 429 (e.g. another run in the same minute) makes it wait as long as `Retry-After` says, at most 120 s, 60 s without the header, and retry that delivery once; a second 429 is reported for its delivery. (Core's flood service can't pace this: it stamps events with the request time, which stays fixed for a whole drush run.) There is no separate reconciliation over message events.
 
 **Tokens** (decided by Simon: two Team API tokens, plus the sending token):
 
@@ -788,7 +789,7 @@ webhook:
 ```
 
 - **A switched-off event** is still verified and answered with 2xx, then dropped: nothing stored, nothing dispatched. A 4xx/5xx would make Lettermint retry it for nothing. If Lettermint still sends it, the subscriptions differ, which the health check reports.
-- **`enabled: false` pauses receiving.** Every signed event is answered with 503, so Lettermint retries it for about 14 h and nothing is lost if the switch comes back on in time. Deliveries that ran out of retries are failed; `drush lettermint:webhook:retry --failed` sends them again within 7 days. The webhook at Lettermint stays enabled. Test deliveries are still answered. `processing: false` is the milder pause: events are stored and queued, and processed once it is back on.
+- **`enabled: false` pauses receiving, and only briefly.** Every signed event is answered with 503, so Lettermint retries it for about 14 h and nothing is lost if the switch comes back on in time. Deliveries that ran out of retries are failed; `drush lettermint:webhook:retry --failed` sends them again within 7 days. After about 72 h of failures Lettermint disables the webhook, and the events of that time are lost for good; `drush lettermint:sync` enables it again afterwards. Test deliveries are still answered. `processing: false` is the milder pause: events are stored and queued, and processed once it is back on.
 - **Sync to Lettermint**: `drush lettermint:sync` pushes the event list and the delivery mode to our webhook through the Team API, so Lettermint doesn't send switched-off events at all; dropping on our side is only a safety net.
 - **Modules declare what they need** (e.g. the base accumulator needs delivered, bounces, opens, clicks; the campaign module needs unsubscribed and spam complaints). The settings form and the status report warn when a needed event is off.
 - **Health**: the hourly cron checks the webhook and its failed deliveries and alerts staff (see "Lettermint configuration from the CMS"). A disabled webhook loses events for good.
@@ -874,9 +875,9 @@ Stats are counts over these rows and never need the user, which is why nulling t
 
 ### Unsubscribe and suppressions
 
-On a broadcast route, **Lettermint owns the unsubscribe**: it adds a hosted unsubscribe link and the `List-Unsubscribe` / `List-Unsubscribe-Post` headers (one-click, RFC 8058) automatically. A click creates a **route-scoped** suppression (`reason: unsubscribe`, `applies_to: broadcast`) and fires `message.unsubscribed` + `suppression.added`. The message status doesn't change.
+Who handles the unsubscribe is a setting (below); `own` is the default. With **`hosted`, Lettermint owns the unsubscribe** on a broadcast route: it adds a hosted unsubscribe link and the `List-Unsubscribe` / `List-Unsubscribe-Post` headers (one-click, RFC 8058) automatically. A click creates a **route-scoped** suppression (`reason: unsubscribe`, `applies_to: broadcast`) and fires `message.unsubscribed` + `suppression.added`. The message status doesn't change.
 
-Consequences:
+Consequences with `hosted` (5 and 6 hold in both modes):
 
 1. **One broadcast route = one unsubscribe scope = one topic.** The hosted link means "no more of this topic".
 2. **We mirror that**: `MessageUnsubscribedEvent` → the user's subscription to the route's topic becomes `unsubscribed` (source `unsubscribe`). The suppression lands in the mirror through `suppression.added`.
@@ -887,8 +888,10 @@ Consequences:
 
 **Who handles the unsubscribe is a setting** (`lettermint_campaign.settings:unsubscribe`, form under Configuration › Web services › Lettermint › Lettermint campaign settings; decided by Simon: "We need both options. Should be configurable."):
 
-- **`own`** (default): the builder sends `List-Unsubscribe: <https://…/lettermint/unsubscribe/{topic_id}/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` on every real message; test messages get none. Lettermint keeps a mail's own `List-Unsubscribe` header and, when the body has no unsubscribe link, adds one with that URL. The route takes the RFC 8058 POST (body `List-Unsubscribe=One-Click`, no cookies, no form token) and unsubscribes the user from that topic at once with source `unsubscribe`, answering 200 `text/plain`; a repeat changes nothing. Any other request (a person, a link scanner) gets a form whose button unsubscribes, with a link to the preference page; an invalid link shows a hint to use a newer mail, a one-click POST on it gets 404. The route has `_disable_route_normalizer`, because providers don't follow redirects. The token (`ConsentTokens::PURPOSE_UNSUBSCRIBE`) names the user and is bound to the topic in the URL; it is valid for ten years, in practice for as long as people keep the mail, since it can only end one subscription.
-- **`hosted`**: the site sends no list headers, so Lettermint's hosted page, its one-click headers and the consequences below apply.
+- **`own`** (default): the builder sends `List-Unsubscribe: <https://…/lettermint/unsubscribe/{topic_id}/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` on every real message; test messages get none. Lettermint keeps a mail's own `List-Unsubscribe` header and, when the body has no unsubscribe link, adds one with that URL. The route takes the RFC 8058 POST (body `List-Unsubscribe=One-Click`, no cookies, no form token) and unsubscribes the user from that topic at once with source `unsubscribe`, answering 200 `text/plain`; a repeat changes nothing. Any other request (a person, a link scanner) gets a form whose button unsubscribes. It has no link to the preference page: the unsubscribe link is valid for ten years and must not grant more than ending this one subscription. An invalid link shows a hint to use a newer mail, a one-click POST on it gets 404. The route has `_disable_route_normalizer`, because providers don't follow redirects. The token (`ConsentTokens::PURPOSE_UNSUBSCRIBE`) names the user and is bound to the topic in the URL; it is valid for ten years, in practice for as long as people keep the mail, since it can only end one subscription.
+- **`hosted`**: the site sends no list headers, so Lettermint's hosted page, its one-click headers and the consequences above apply.
+
+The unsubscribe URL must be https. A queue run without the site's URL, such as `drush cron` without `--uri`, builds `http://default/…` URLs; then the builder sends no list headers for those messages, so Lettermint's hosted unsubscribe applies as with `hosted`, and logs a warning once per queue item. Run cron and the queue with the site's URL: `drush cron --uri=https://example.org` (or `DRUSH_OPTIONS_URI`). No status report check: a web request can't see the URL that cron gets.
 
 Why `own` is the default: it gives RFC 8058 one-click (which Gmail and Yahoo require from bulk senders) whatever the template says, and works without the webhook. With `hosted`, a template link that Lettermint takes for an unsubscribe link becomes the mail's own link: Lettermint puts it in `List-Unsubscribe` and adds **no** `List-Unsubscribe-Post`. The price of `own`: Lettermint never learns about these unsubscribes. There is no `message.unsubscribed`, so the messages' `unsubscribed_at` stays empty and the campaign stats count no unsubscribes, and there is no route suppression, so messages already queued still go out (see "Sending a campaign"). Our subscription status, which builds the audience, is what keeps later campaigns away.
 
@@ -920,7 +923,7 @@ It changes neither `language.default`, the language negotiator nor the account. 
 
 - **URLs and content translations don't follow the switch.** Callers pass the language: the preference and confirm URLs get a `language` option (`ConsentTokens`), and the builder hands promotions the entity's translation from `getTranslationFromContext()`, so `toUrl()` in `url()` and the label and teaser use it. A link row stores its URL on the first build, so retries reuse that URL.
 - **No `#cache` keys in campaign renders.** The negotiated language doesn't change, so a render-cached element would be cached under the process's language. The template and the promotions' teasers must not render cached elements.
-- **drush needs `--uri`** (or `DRUSH_OPTIONS_URI`) for the absolute URLs; otherwise they start with `http://default`.
+- **drush needs `--uri`** (or `DRUSH_OPTIONS_URI`) for the absolute URLs, also for `drush cron`; otherwise they start with `http://default`, and campaign mails get no one-click headers (see "Unsubscribe and suppressions").
 - **Twig debug comments end up in mails**: with `twig.config: debug: true` the rendered HTML carries the theme debug comments into the stored payload. Dev sites only.
 
 ### Preferences: block, page and API

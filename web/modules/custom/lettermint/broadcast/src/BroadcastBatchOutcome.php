@@ -26,6 +26,9 @@ use Lettermint\Exceptions\ValidationException;
  * - Timeout, connection error, 5xx, unreadable response or redirect: the
  *   outcome is unknown (QUEUE_BACKOFF). A 5xx settles the emails it lists as
  *   accepted.
+ * - 408 and 425: Lettermint did not process the request yet; the emails it
+ *   lists as accepted are accepted, the others are sent again after a
+ *   back-off (QUEUE_BACKOFF).
  * - 409: nothing was sent. An email whose key may have sent it before, or
  *   was used with other content, is unknown. An email whose key is still
  *   being processed, and every email not in conflict, is retried
@@ -40,7 +43,8 @@ use Lettermint\Exceptions\ValidationException;
  *   suspended (QUEUE_SUSPEND).
  * - Any other API error, such as 404 or 413, can't be pinned to an email:
  *   the emails listed as accepted are accepted and all others failed, so
- *   the queue moves on (QUEUE_REQUEUE with none open).
+ *   the queue moves on (QUEUE_REQUEUE with none open). A route missing at
+ *   Lettermint (404) thus fails the messages of the whole batch.
  * Other SDK exceptions, such as its own validation, are bugs: they are
  * thrown again.
  */
@@ -50,6 +54,13 @@ class BroadcastBatchOutcome {
    * The seconds a rate-limited item waits when Lettermint names no time.
    */
   const int RATE_LIMIT_DELAY = 60;
+
+  /**
+   * The HTTP statuses of a request Lettermint asks to send again later.
+   *
+   * 408 Request Timeout and 425 Too Early.
+   */
+  const array RETRY_LATER_STATUSES = [408, 425];
 
   /**
    * Queue action: a new item resends the open emails after a back-off.
@@ -147,6 +158,10 @@ class BroadcastBatchOutcome {
     if ($e instanceof AuthenticationException || $e instanceof PermissionException) {
       $accepted = static::listedAccepted($e, $keys);
       return new static(accepted: $accepted, queueAction: static::QUEUE_SUSPEND, exception: $e);
+    }
+    if ($e instanceof ApiException && in_array($e->status, static::RETRY_LATER_STATUSES, TRUE)) {
+      $accepted = static::listedAccepted($e, $keys);
+      return new static(accepted: $accepted, queueAction: static::QUEUE_BACKOFF, exception: $e);
     }
     if ($e instanceof ApiException) {
       return static::failRemaining($e, static::listedAccepted($e, $keys), $keys);

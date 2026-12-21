@@ -348,6 +348,7 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
         static::SOURCE_SPAM_COMPLAINT => 'Spam complaint',
         static::SOURCE_STAFF => 'Staff',
         static::SOURCE_MIGRATION => 'Migration',
+        static::SOURCE_EXPIRED => 'Confirmation expired',
       ])
       ->setRevisionable(TRUE);
 

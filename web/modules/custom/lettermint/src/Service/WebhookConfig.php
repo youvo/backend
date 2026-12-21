@@ -47,11 +47,13 @@ class WebhookConfig {
   /**
    * Checks whether the site accepts webhook requests at all.
    *
-   * The switch pauses receiving: while it is off, the endpoint answers every
-   * signed event with 503 and Lettermint retries the delivery for about 14
-   * hours. Deliveries that ran out of retries are failed; they can be sent
-   * again with drush lettermint:webhook:retry --failed within 7 days. The
-   * webhook at Lettermint stays enabled.
+   * The switch pauses receiving, and only briefly: while it is off, the
+   * endpoint answers every signed event with 503 and Lettermint retries the
+   * delivery for about 14 hours. Deliveries that ran out of retries are
+   * failed; they can be sent again with drush lettermint:webhook:retry
+   * --failed within 7 days. After about 72 hours of failures Lettermint
+   * disables the webhook, and the events of that time are lost; drush
+   * lettermint:sync enables it again.
    */
   public function isEnabled(): bool {
     $config = $this->configFactory->get('lettermint.settings');

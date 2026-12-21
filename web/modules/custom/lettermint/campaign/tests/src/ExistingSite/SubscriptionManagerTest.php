@@ -987,14 +987,14 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertSame([], $this->mailsTo($users['remind']));
 
     // A first subscribe is deleted; a subscribe again goes back to
-    // unsubscribed and keeps the earlier unsubscribe time. The source stays
-    // the one of the subscribe again, which replaced the earlier one.
+    // unsubscribed and keeps the earlier unsubscribe time, with the source
+    // "expired".
     $this->assertSame(2, $manager->deletePending($now));
     $this->assertNull(Subscription::load($expire->id()));
     $after = $this->reload($resubscribed);
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $after->getStatus());
     $this->assertSame($before->getUnsubscribedAt(), $after->getUnsubscribedAt());
-    $this->assertSame(SubscriptionInterface::SOURCE_PREFERENCES, $after->getSource());
+    $this->assertSame(SubscriptionInterface::SOURCE_EXPIRED, $after->getSource());
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($remind));
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($fresh));
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscribed));

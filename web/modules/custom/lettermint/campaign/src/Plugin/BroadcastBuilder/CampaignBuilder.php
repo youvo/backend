@@ -47,7 +47,9 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * With the setting unsubscribe "own", a real message gets the one-click
  * List-Unsubscribe headers with the site's unsubscribe URL; with "hosted",
  * and for test messages, it gets none, so Lettermint's hosted page applies.
- * The plain-text part is converted from the HTML.
+ * An unsubscribe URL that is not https, such as http://default/… from a
+ * cron run without --uri, gives no headers either, with a warning once per
+ * builder. The plain-text part is converted from the HTML.
  *
  * A message whose campaign or topic is gone throws, which fails only that
  * message.
@@ -72,6 +74,11 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
    * The seconds to wait for another build that holds a message's lock.
    */
   const int LOCK_WAIT = 5;
+
+  /**
+   * Whether this builder logged an unsubscribe URL that is not https.
+   */
+  protected bool $insecureUrlLogged = FALSE;
 
   public function __construct(
     array $configuration,
@@ -263,7 +270,7 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
    *
    * @return array<string, string>
    *   The List-Unsubscribe headers (RFC 8058), or none with the setting
-   *   unsubscribe "hosted".
+   *   unsubscribe "hosted" or an unsubscribe URL that is not https.
    */
   protected function unsubscribeHeaders(UserInterface $recipient, TopicInterface $topic, string $langcode): array {
 
@@ -275,6 +282,10 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
     }
 
     $url = $this->consentTokens->unsubscribeUrl($recipient, $topic, $langcode);
+    if (!str_starts_with($url, 'https://')) {
+      $this->logInsecureUrl($url);
+      return [];
+    }
     return [
       'List-Unsubscribe' => '<' . $url . '>',
       'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
@@ -448,6 +459,23 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
       ->warning('The promotion plugin @plugin of campaign @campaign no longer exists; it is skipped.', [
         '@plugin' => $plugin_id,
         '@campaign' => $campaign->id(),
+      ]);
+  }
+
+  /**
+   * Logs an unsubscribe URL that is not https, once per builder.
+   *
+   * Only the scheme and host are logged; the path holds the token.
+   */
+  protected function logInsecureUrl(string $url): void {
+    if ($this->insecureUrlLogged) {
+      return;
+    }
+    $this->insecureUrlLogged = TRUE;
+    $base_url = parse_url($url, PHP_URL_SCHEME) . '://' . parse_url($url, PHP_URL_HOST);
+    $this->logger
+      ->warning('Campaign mails get no List-Unsubscribe headers, so Lettermint\'s hosted unsubscribe applies: the site\'s unsubscribe URL starts with @base_url instead of https. Run cron and the queue with the site\'s URL, such as drush cron --uri=https://example.org.', [
+        '@base_url' => $base_url,
       ]);
   }
 

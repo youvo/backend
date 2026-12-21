@@ -115,7 +115,7 @@ class UnsubscribeTest extends ExistingSiteBase {
     $this->assertStringContainsString('noindex', $robots);
     $this->assertStringContainsString('lettermint-campaign-unsubscribe', $content);
     $this->assertStringContainsString('value="' . $this->t('Unsubscribe') . '"', $content);
-    $this->assertStringContainsString('/lettermint/preferences/', $content);
+    $this->assertStringNotContainsString('/lettermint/preferences/', $content);
     $this->assertStringNotContainsStringIgnoringCase('Example.com', $content);
     $subscription = $this->loadRow($user, $this->topic);
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $subscription->getStatus());
@@ -131,7 +131,7 @@ class UnsubscribeTest extends ExistingSiteBase {
       '%topic' => $this->topic->label(),
     ]);
     $this->assertStringContainsString((string) $result, $content);
-    $this->assertStringContainsString('/lettermint/preferences/', $content);
+    $this->assertStringNotContainsString('/lettermint/preferences/', $content);
     $subscription = $this->loadRow($user, $this->topic);
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $subscription->getStatus());
     $this->assertSame(SubscriptionInterface::SOURCE_UNSUBSCRIBE, $subscription->getSource());

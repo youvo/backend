@@ -44,8 +44,8 @@ msgstr "Webhook"
 msgid "Accept webhook requests"
 msgstr "Webhook-Anfragen annehmen"
 
-msgid "Switch this off to pause receiving. Lettermint retries refused events for about 14 hours; deliveries still refused then fail and can be retried within 7 days with <code>drush lettermint:webhook:retry --failed</code>."
-msgstr "Ausschalten, um den Empfang zu pausieren. Lettermint wiederholt abgewiesene Ereignisse etwa 14 Stunden lang; danach noch abgewiesene Zustellungen schlagen fehl und lassen sich innerhalb von 7 Tagen mit <code>drush lettermint:webhook:retry --failed</code> erneut senden."
+msgid "Switch this off to pause receiving, only briefly. Lettermint retries refused events for about 14 hours; deliveries still refused then fail and can be retried within 7 days with <code>drush lettermint:webhook:retry --failed</code>. After about 72 hours of failures Lettermint disables the webhook, and the events of that time are lost; <code>drush lettermint:sync</code> enables it again."
+msgstr "Ausschalten, um den Empfang kurz zu pausieren. Lettermint wiederholt abgewiesene Ereignisse etwa 14 Stunden lang; danach noch abgewiesene Zustellungen schlagen fehl und lassen sich innerhalb von 7 Tagen mit <code>drush lettermint:webhook:retry --failed</code> erneut senden. Nach etwa 72 Stunden mit Fehlern deaktiviert Lettermint den Webhook, und die Ereignisse dieser Zeit gehen verloren; <code>drush lettermint:sync</code> aktiviert ihn wieder."
 
 msgid "Process webhook events"
 msgstr "Webhook-Ereignisse verarbeiten"
@@ -460,8 +460,8 @@ msgstr "Sperre für diese Route hinzugefügt"
 msgid "Suppression affecting this route removed"
 msgstr "Sperre für diese Route entfernt"
 
-msgid "Webhook requests are refused; Lettermint retries them for about 14 hours."
-msgstr "Webhook-Anfragen werden abgewiesen; Lettermint wiederholt sie etwa 14 Stunden lang."
+msgid "Webhook requests are refused; Lettermint retries them for about 14 hours and disables the webhook after about 72 hours, losing the events of that time. Switch receiving back on soon; <code>drush lettermint:sync</code> enables a disabled webhook again."
+msgstr "Webhook-Anfragen werden abgewiesen; Lettermint wiederholt sie etwa 14 Stunden lang und deaktiviert den Webhook nach etwa 72 Stunden, wobei die Ereignisse dieser Zeit verloren gehen. Den Empfang bald wieder einschalten; <code>drush lettermint:sync</code> aktiviert einen deaktivierten Webhook wieder."
 
 msgid "Webhook events are stored but not processed."
 msgstr "Webhook-Ereignisse werden gespeichert, aber nicht verarbeitet."

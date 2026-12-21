@@ -78,6 +78,11 @@ class CampaignBuilderTest extends ExistingSiteBase {
   protected ?LanguageInterface $originalOverride;
 
   /**
+   * The URL scheme of the request context before the test, restored after it.
+   */
+  protected string $originalScheme;
+
+  /**
    * Creates the topic, the promotions and the stub promotion manager.
    */
   protected function setUp(): void {
@@ -112,6 +117,12 @@ class CampaignBuilderTest extends ExistingSiteBase {
     $this->originalOverride = $this->container
       ->get('language_manager')
       ->getConfigOverrideLanguage();
+
+    // Absolute URLs are https, as on a production site, whatever the test
+    // environment's base URL is.
+    $request_context = $this->container->get('router.request_context');
+    $this->originalScheme = $request_context->getScheme();
+    $request_context->setScheme('https');
   }
 
   /**
@@ -123,6 +134,9 @@ class CampaignBuilderTest extends ExistingSiteBase {
     $this->container
       ->get('language_manager')
       ->setConfigOverrideLanguage($this->originalOverride);
+    $this->container
+      ->get('router.request_context')
+      ->setScheme($this->originalScheme);
     parent::tearDown();
   }
 
@@ -298,7 +312,7 @@ class CampaignBuilderTest extends ExistingSiteBase {
     ], $content->headers);
     $topic_id = $this->topic->id();
     $this->assertStringContainsString("/lettermint/unsubscribe/$topic_id/", $unsubscribe_url);
-    $this->assertStringStartsWith('http', $unsubscribe_url);
+    $this->assertStringStartsWith('https://', $unsubscribe_url);
 
     // The text has the links, the subject once, no markup and no zero-width
     // characters, which templates use to pad the preheader.
@@ -331,6 +345,28 @@ class CampaignBuilderTest extends ExistingSiteBase {
       'test' => TRUE,
     ]);
     $this->assertSame([], $own_builder->build($address_message)->headers);
+  }
+
+  /**
+   * Tests that an unsubscribe URL that is not https gives no headers.
+   *
+   * Cron without --uri builds http://default/… URLs, which mail providers
+   * refuse for one-click. The builder warns once, however many messages it
+   * builds.
+   */
+  public function testInsecureUnsubscribeUrlGivesNoHeaders(): void {
+
+    $campaign = $this->createPromotingCampaign();
+    $first = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $second = $this->createCampaignMessage($campaign, $this->createAwkwardUser());
+    $this->container->get('router.request_context')->setScheme('http');
+
+    $this->logger->expects($this->once())
+      ->method('warning')
+      ->with($this->stringContains('--uri='));
+    $builder = $this->createBuilder(UnsubscribeMode::Own);
+    $this->assertSame([], $builder->build($first)->headers);
+    $this->assertSame([], $builder->build($second)->headers);
   }
 
   /**

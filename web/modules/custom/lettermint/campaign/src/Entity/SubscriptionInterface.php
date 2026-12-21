@@ -71,6 +71,13 @@ interface SubscriptionInterface extends ContentEntityInterface {
   const string SOURCE_MIGRATION = 'migration';
 
   /**
+   * A subscribe again was not confirmed in time and went back.
+   *
+   * Only the housekeeping sets it.
+   */
+  const string SOURCE_EXPIRED = 'expired';
+
+  /**
    * Loads the subscription of a user to a topic.
    */
   public static function loadByUserAndTopic(int $uid, string $topic_id): ?SubscriptionInterface;

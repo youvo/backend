@@ -142,17 +142,24 @@ class ConsentHistoryTest extends ExistingSiteBase {
     $pending_again->setStatus(SubscriptionInterface::STATUS_SUBSCRIBED)->save();
     $this->assertCount(6, $this->revisions($subscription));
 
-    // The reminder and the housekeeping change the current revision.
+    // The reminder changes the current revision. The expiry of the subscribe
+    // again is a revision of its own, which leaves the pending one as it was.
     $request_time = $this->container->get('datetime.time')->getRequestTime();
     $now = $request_time - 10 * 365 * 86400;
     $this->backdate($subscription, SubscriptionManager::REMIND_AFTER + 60, $now);
     $this->assertSame(1, $manager->remindPending($now));
     $this->assertSame($now, $this->reload($subscription)->getRemindedAt());
+    $this->assertCount(6, $this->revisions($subscription));
     $this->backdate($subscription, SubscriptionManager::DELETE_AFTER + 60, $now);
     $this->assertSame(1, $manager->deletePending($now));
     $expired = $this->reload($subscription);
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $expired->getStatus());
-    $this->assertCount(6, $this->revisions($subscription));
+    $revisions = $this->revisions($subscription);
+    $this->assertCount(7, $revisions);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $revisions[5]->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_API, $revisions[5]->getSource());
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $revisions[6]->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_EXPIRED, $revisions[6]->getSource());
 
     // Import, unsubscribe from all, subscribe to all, saved choices.
     $other = $this->createAwkwardUser();

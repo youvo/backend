@@ -73,7 +73,7 @@ class LettermintSettingsForm extends ConfigFormBase {
     $form['webhook']['enabled'] = [
       '#type' => 'checkbox',
       '#title' => $this->t('Accept webhook requests'),
-      '#description' => $this->t('Switch this off to pause receiving. Lettermint retries refused events for about 14 hours; deliveries still refused then fail and can be retried within 7 days with <code>drush lettermint:webhook:retry --failed</code>.'),
+      '#description' => $this->t('Switch this off to pause receiving, only briefly. Lettermint retries refused events for about 14 hours; deliveries still refused then fail and can be retried within 7 days with <code>drush lettermint:webhook:retry --failed</code>. After about 72 hours of failures Lettermint disables the webhook, and the events of that time are lost; <code>drush lettermint:sync</code> enables it again.'),
       '#default_value' => $config->get('webhook.enabled'),
     ];
     $form['webhook']['processing'] = [

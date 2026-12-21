@@ -4,10 +4,8 @@ namespace Drupal\lettermint_campaign\Form;
 
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Url;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
-use Drupal\lettermint_campaign\Service\ConsentTokens;
 use Drupal\lettermint_campaign\Service\SubscriptionManager;
 use Drupal\user\UserInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -18,13 +16,12 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Mail scanners open the links in a mail, so the link only shows this form;
  * only its submission unsubscribes. The form keeps no state: it is never
  * cached, so it starts no session for anonymous users, and the result is
- * shown in the rebuilt form of the same request. Both link to the user's
- * preference page.
+ * shown in the rebuilt form of the same request. Neither links to the
+ * preference page: the long-lived unsubscribe link must not grant it.
  */
 class UnsubscribeForm extends FormBase {
 
   public function __construct(
-    protected ConsentTokens $consentTokens,
     protected SubscriptionManager $subscriptionManager,
   ) {}
 
@@ -33,7 +30,6 @@ class UnsubscribeForm extends FormBase {
    */
   public static function create(ContainerInterface $container): static {
     return new static(
-      $container->get('lettermint_campaign.consent_tokens'),
       $container->get('lettermint_campaign.subscription_manager'),
     );
   }
@@ -87,15 +83,6 @@ class UnsubscribeForm extends FormBase {
         '#value' => $this->t('Unsubscribe'),
       ];
     }
-
-    $token = $this->consentTokens->preferences($account);
-    $form['preferences'] = [
-      '#type' => 'link',
-      '#title' => $this->t('Manage all email preferences'),
-      '#url' => Url::fromRoute('lettermint_campaign.preferences', ['token' => $token]),
-      '#prefix' => '<p>',
-      '#suffix' => '</p>',
-    ];
     return $form;
   }
 

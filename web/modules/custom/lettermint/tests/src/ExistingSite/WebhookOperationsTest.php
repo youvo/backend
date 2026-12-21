@@ -80,7 +80,8 @@ class WebhookOperationsTest extends ExistingSiteBase {
    *
    * The retries are paced: the operations wait before each one but the
    * first. A 429 of Lettermint's rate limit waits as long as Retry-After
-   * says and retries once; a second 429 stays the error of its delivery.
+   * says, at most RATE_LIMIT_MAX_WAIT, and retries once; a second 429 stays
+   * the error of its delivery.
    */
   public function testRetry(): void {
 
@@ -91,6 +92,8 @@ class WebhookOperationsTest extends ExistingSiteBase {
       $this->json(['message' => 'Retry queued.', 'delivery_id' => 'delivery-3']),
       new Response(429, [], Json::encode(['message' => 'Too Many Attempts.'])),
       new Response(429, [], Json::encode(['message' => 'Too Many Attempts.'])),
+      new Response(429, ['Retry-After' => '86400'], Json::encode(['message' => 'Too Many Attempts.'])),
+      $this->json(['message' => 'Retry queued.', 'delivery_id' => 'delivery-5']),
     ]);
     $operations = new class(...$arguments) extends WebhookOperations {
 
@@ -115,10 +118,12 @@ class WebhookOperationsTest extends ExistingSiteBase {
       'delivery-2' => 'Delivery not found.',
       'delivery-3' => 'retried',
       'delivery-4' => 'Too Many Attempts.',
-    ], $operations->retry(['delivery-1', 'delivery-2', 'delivery-3', 'delivery-4']));
+      'delivery-5' => 'retried',
+    ], $operations->retry(['delivery-1', 'delivery-2', 'delivery-3', 'delivery-4', 'delivery-5']));
     $interval = WebhookOperations::RETRY_INTERVAL;
     $limited = WebhookOperations::RATE_LIMIT_WAIT;
-    $this->assertSame([$interval, $interval, 7, $interval, $limited], $operations->waits);
+    $max = WebhookOperations::RATE_LIMIT_MAX_WAIT;
+    $this->assertSame([$interval, $interval, 7, $interval, $limited, $interval, $max], $operations->waits);
   }
 
   /**

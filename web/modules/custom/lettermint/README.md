@@ -134,10 +134,16 @@ for further information.
 5. Check the setup at Configuration » Web services » Lettermint
    (`/admin/config/services/lettermint`) and on the status report, and
    grant the module permissions to the roles that need them.
+6. With Lettermint Campaign, choose who handles the unsubscribe at
+   `/admin/config/services/lettermint/campaigns`: `own` (the default) sends
+   the site's one-click `List-Unsubscribe` headers; `hosted` sends none, so
+   Lettermint's hosted unsubscribe page applies.
 
 Cron runs the webhook event queue, the broadcast and campaign queues, the
 hourly health check, the nightly suppression sync and the cleanup of
-personal data after 30 days, so cron must run regularly.
+personal data after 30 days, so cron must run regularly. Run it with the
+site's URL, such as `drush cron --uri=https://example.org`: the campaign
+mails' links and unsubscribe headers are built during cron.
 
 
 ## Troubleshooting
@@ -155,6 +161,10 @@ personal data after 30 days, so cron must run regularly.
   address changed; update the allowlist of both team tokens.
 - **Failed webhook deliveries:** retry them within 7 days with
   `drush lettermint:webhook:retry --failed`.
+- **Campaign mails have no List-Unsubscribe headers, and the log says the
+  unsubscribe URL is not https:** cron runs without the site's URL, so the
+  links start with `http://default`. Run it as
+  `drush cron --uri=https://example.org` (or set `DRUSH_OPTIONS_URI`).
 - **Uninstalling Lettermint Transactional is refused:** a `system.mail`
   interface still uses its mail plugin. Choose another plugin first, or
   no mail of the site would go out.

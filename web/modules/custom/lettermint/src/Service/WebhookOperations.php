@@ -33,6 +33,11 @@ class WebhookOperations {
   const int RATE_LIMIT_WAIT = 60;
 
   /**
+   * The most seconds to wait after a rate limit answer, whatever it says.
+   */
+  const int RATE_LIMIT_MAX_WAIT = 120;
+
+  /**
    * The address an exported event gets instead of the real one.
    */
   const string EXPORT_RECIPIENT = 'ok@lettermint.dev';
@@ -248,6 +253,9 @@ class WebhookOperations {
   /**
    * Retries one delivery, once more after Lettermint's rate limit.
    *
+   * The wait after a 429 is at least 1 and at most RATE_LIMIT_MAX_WAIT
+   * seconds.
+   *
    * @throws \Lettermint\Exceptions\LettermintException
    *   When the retry fails, or is limited a second time.
    */
@@ -256,8 +264,10 @@ class WebhookOperations {
       $client->webhooks->deliveries->retry($webhook_id, $delivery_id);
     }
     catch (RateLimitException $e) {
-      // Another run used up the limit: wait as Lettermint says, then once more.
-      $this->wait($e->retryAfter ?? static::RATE_LIMIT_WAIT);
+      // Another run used up the limit: wait as Lettermint says, within
+      // bounds, then once more.
+      $seconds = $e->retryAfter ?? static::RATE_LIMIT_WAIT;
+      $this->wait(min(max($seconds, 1), static::RATE_LIMIT_MAX_WAIT));
       $client->webhooks->deliveries->retry($webhook_id, $delivery_id);
     }
   }

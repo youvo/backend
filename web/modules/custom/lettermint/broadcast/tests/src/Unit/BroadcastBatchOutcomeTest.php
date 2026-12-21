@@ -155,6 +155,11 @@ class BroadcastBatchOutcomeTest extends UnitTestCase {
         [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_SUSPEND,
       ],
       '404' => [new NotFoundException(404, 'Gone.'), [], [0, 1, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE],
+      '408' => [new ApiException(408, 'Request Timeout'), [], [], [], BroadcastBatchOutcome::QUEUE_BACKOFF],
+      '425 with accepted' => [
+        new ApiException(425, 'Too Early', NULL, $accepted_first),
+        [0 => 'lm-0'], [], [], BroadcastBatchOutcome::QUEUE_BACKOFF,
+      ],
       '413 with accepted' => [
         new ApiException(413, 'Too large.', NULL, $accepted_first),
         [0 => 'lm-0'], [1, 2], [], BroadcastBatchOutcome::QUEUE_REQUEUE,

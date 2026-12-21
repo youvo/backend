@@ -368,8 +368,9 @@ class SubscriptionManager {
    * Ends the subscriptions still pending after 30 days.
    *
    * A first subscribe that was never confirmed is deleted. A subscribe again
-   * after an unsubscribe goes back to unsubscribed and keeps the time of the
-   * earlier unsubscribe, so the row stays as proof of it.
+   * after an unsubscribe goes back to unsubscribed in a new revision with the
+   * source "expired" and keeps the time of the earlier unsubscribe, so the
+   * row stays as proof of it.
    *
    * @return int
    *   The number of deleted or unsubscribed subscriptions.
@@ -393,7 +394,9 @@ class SubscriptionManager {
         $never_confirmed[] = $subscription;
         continue;
       }
+      $this->startConsentRevision($subscription);
       $subscription->setStatus(SubscriptionInterface::STATUS_UNSUBSCRIBED)
+        ->setSource(SubscriptionInterface::SOURCE_EXPIRED)
         ->markSavedByManager()
         ->save();
     }
