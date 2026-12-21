@@ -45,16 +45,17 @@ class WebhookConfigHooks {
   /**
    * Implements hook_runtime_requirements().
    *
-   * Warns while the webhook is switched off or processing is paused. Both
-   * are meant for emergencies, deploys and migrations, not as a lasting
-   * state. Nothing is listed while all is fine.
+   * Warns while receiving or processing is paused. Both are meant for
+   * emergencies, deploys and migrations, not as a lasting state: events
+   * refused for longer than Lettermint retries them must be retried by hand.
+   * Nothing is listed while all is fine.
    */
   #[Hook('runtime_requirements')]
   public function runtimeRequirements(): array {
 
     $items = [];
     if (!$this->webhookConfig->isEnabled()) {
-      $items[] = $this->t('Webhook requests are not accepted; Lettermint events are lost.');
+      $items[] = $this->t('Webhook requests are refused; Lettermint retries them for about 14 hours.');
     }
     if (!$this->webhookConfig->processes()) {
       $items[] = $this->t('Webhook events are stored but not processed.');

@@ -73,6 +73,7 @@ class LettermintSettingsForm extends ConfigFormBase {
     $form['webhook']['enabled'] = [
       '#type' => 'checkbox',
       '#title' => $this->t('Accept webhook requests'),
+      '#description' => $this->t('Switch this off to pause receiving. Lettermint retries refused events for about 14 hours; deliveries still refused then fail and can be retried within 7 days with <code>drush lettermint:webhook:retry --failed</code>.'),
       '#default_value' => $config->get('webhook.enabled'),
     ];
     $form['webhook']['processing'] = [
@@ -80,6 +81,13 @@ class LettermintSettingsForm extends ConfigFormBase {
       '#title' => $this->t('Process webhook events'),
       '#description' => $this->t('Switch this off during deploys and migrations to store incoming events without dispatching them.'),
       '#default_value' => $config->get('webhook.processing'),
+    ];
+    $form['webhook']['delivery_mode'] = [
+      '#type' => 'select',
+      '#title' => $this->t('Delivery mode'),
+      '#description' => $this->t('The messages whose events the webhook sends: those of a live project, of a sandbox project, or both. <code>drush lettermint:sync</code> applies it to the webhook.'),
+      '#options' => $this->deliveryModes(),
+      '#default_value' => $config->get('webhook.delivery_mode'),
     ];
 
     $form['webhook']['events'] = $this->buildEvents();
@@ -105,6 +113,7 @@ class LettermintSettingsForm extends ConfigFormBase {
     $this->config('lettermint.settings')
       ->set('webhook.enabled', (bool) $values['enabled'])
       ->set('webhook.processing', (bool) $values['processing'])
+      ->set('webhook.delivery_mode', $values['delivery_mode'])
       ->set('webhook.events', $events)
       ->save();
 
@@ -222,6 +231,7 @@ class LettermintSettingsForm extends ConfigFormBase {
     // In the order and the words of the webhook form in Lettermint. The values
     // to copy are code.
     $site_name = (string) $this->config('system.site')->get('name');
+    $delivery_mode = $this->webhookConfig->getDeliveryMode();
     $settings = [
       [$this->t('Name'), $this->code($site_name)],
       [$this->t('Endpoint URL'), $this->code($url)],
@@ -229,7 +239,7 @@ class LettermintSettingsForm extends ConfigFormBase {
       [$this->t('Enabled'), $this->t('On')],
       [$this->t('Include machine events'), $this->t('Off')],
       [$this->t('Events'), $this->t('The webhook events checked below')],
-      [$this->t('Delivery mode'), $this->t('Live')],
+      [$this->t('Delivery mode'), $this->deliveryModes()[$delivery_mode]],
     ];
 
     $steps = [
@@ -288,6 +298,20 @@ class LettermintSettingsForm extends ConfigFormBase {
         '#limit_validation_errors' => [],
         '#access' => $this->webhookStatus->canCheckHealth(),
       ],
+    ];
+  }
+
+  /**
+   * Gets the delivery modes of the webhook, in the words of Lettermint.
+   *
+   * @return array<string, \Drupal\Core\StringTranslation\TranslatableMarkup>
+   *   The labels, keyed by the value of delivery_mode_filter.
+   */
+  protected function deliveryModes(): array {
+    return [
+      'live' => $this->t('Live'),
+      'sandbox' => $this->t('Sandbox'),
+      'both' => $this->t('Both'),
     ];
   }
 

@@ -140,10 +140,12 @@ class WebhookControllerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that events the site doesn't listen to are acknowledged only.
+   * Tests the answers to events the site doesn't take.
    *
-   * Required events are always on, so the switched-off event is an optional
-   * one.
+   * An event type the site doesn't listen to is acknowledged and dropped.
+   * Required events are always on, so it is an optional one. While the
+   * webhook is switched off, every event is refused with 503, so Lettermint
+   * retries it.
    */
   public function testSwitchedOff(): void {
 
@@ -159,7 +161,7 @@ class WebhookControllerTest extends ExistingSiteBase {
 
       $config->set('webhook.events', $events)->set('webhook.enabled', FALSE)->save();
       $envelope = $this->trackedEnvelope('message.delivered');
-      $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
+      $this->assertSame(503, $this->postWebhook($envelope)->getStatusCode());
       $this->assertSame([], $this->rowIds($envelope['id']));
     }
     finally {

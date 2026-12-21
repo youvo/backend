@@ -146,6 +146,9 @@ class WebhooksController implements ContainerInjectionInterface {
     if (!empty($verdict['test'])) {
       $build['verdict']['#rows'][] = [$this->t('Test delivery'), $yes];
     }
+    if (!empty($verdict['paused'])) {
+      $build['verdict']['#rows'][] = [$this->t('Receiving paused'), $yes];
+    }
     if (!empty($verdict['body_too_large'])) {
       $build['verdict']['#rows'][] = [$this->t('Body too large'), $yes];
     }
@@ -356,6 +359,7 @@ class WebhooksController implements ContainerInjectionInterface {
       $signature === NULL => $this->t('no secret'),
       !$signature['valid'] => $this->t('signature invalid: @reason', ['@reason' => $signature['reason']]),
       !empty($verdict['test']) => $this->t('test delivery'),
+      !empty($verdict['paused']) => $this->t('receiving paused'),
       ($verdict['accepted'] ?? TRUE) === FALSE => $this->t('not listened'),
       !empty($verdict['duplicate']) => $this->t('duplicate'),
       ($verdict['stored_event_id'] ?? NULL) !== NULL => $this->t('stored'),

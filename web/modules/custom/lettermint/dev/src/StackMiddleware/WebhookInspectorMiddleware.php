@@ -128,6 +128,10 @@ class WebhookInspectorMiddleware implements HttpKernelInterface {
       if ($event_type === 'webhook.test' || ($envelope['test'] ?? NULL) === TRUE) {
         $verdict['test'] = TRUE;
       }
+      // Switched off, the controller refuses every delivery with a 503.
+      elseif (!$this->webhookConfig->isEnabled()) {
+        $verdict['paused'] = TRUE;
+      }
       else {
         $verdict['accepted'] = $this->webhookConfig->accepts($event_type ?? '');
       }

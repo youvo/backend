@@ -85,6 +85,22 @@ class LettermintSettingsFormTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the delivery mode of the webhook is saved.
+   */
+  public function testDeliveryMode(): void {
+
+    $this->drupalLogin($this->createUser(['administer lettermint']));
+    $this->drupalGet('admin/config/services/lettermint');
+    $save = (string) $this->t('Save configuration');
+    $this->submitForm(['webhook[delivery_mode]' => 'sandbox'], $save);
+
+    $delivery_mode = $this->getSettings()->get('webhook.delivery_mode');
+    $this->assertSame('sandbox', $delivery_mode);
+    $this->assertSession()
+      ->fieldValueEquals('webhook[delivery_mode]', 'sandbox');
+  }
+
+  /**
    * Gets the editable settings.
    */
   protected function getSettings(): Config {

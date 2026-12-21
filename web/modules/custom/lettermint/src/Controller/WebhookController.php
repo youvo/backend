@@ -26,7 +26,10 @@ use Symfony\Component\HttpFoundation\Response;
  * Lettermint retries only some answers, such as 5xx, and gives up a delivery
  * on any other 4xx. A failed signature check therefore answers 503: after a
  * rotated secret, clock drift or a proxy that drops a header, the deliveries
- * arrive again once the cause is fixed.
+ * arrive again once the cause is fixed. The same goes for the webhook switch:
+ * while it is off, events are answered with 503, so Lettermint retries them
+ * for about 14 hours. An event type the site doesn't listen to is answered
+ * with 200 and dropped; the health check reports the mismatch.
  */
 class WebhookController implements ContainerInjectionInterface {
 
@@ -99,6 +102,9 @@ class WebhookController implements ContainerInjectionInterface {
       // Lettermint can send a test of any event type, with fake data.
       if (($envelope['test'] ?? NULL) === TRUE) {
         return new Response('', 200);
+      }
+      if (!$this->webhookConfig->isEnabled()) {
+        return new Response('', 503);
       }
       if (!$this->webhookConfig->accepts($payload->event)) {
         return new Response('', 200);

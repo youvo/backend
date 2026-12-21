@@ -13,7 +13,8 @@ use Lettermint\Types\WebhookData;
  * Syncs the config routes and the webhook settings to Lettermint.
  *
  * The plan lists the changes; apply() writes the ones it may apply. Route
- * type drift and remote routes without config are only reported.
+ * type drift, a different default route and remote routes without config
+ * are only reported.
  *
  * Both keep a map from route slug to Lettermint route ID in State, since
  * suppressions and webhooks name routes by their ID. State, not config,
@@ -111,9 +112,13 @@ class LettermintSync {
 
     $changes = [];
     $route_ids = [];
+    $remote_default = NULL;
     $routes = LettermintRoute::loadMultiple();
     foreach ($client->routes->iterate($project_id) as $remote_route) {
       $route_ids[$remote_route->slug] = $remote_route->id;
+      if ($remote_route->is_default) {
+        $remote_default = $remote_route->slug;
+      }
       $route = $routes[$remote_route->slug] ?? NULL;
       unset($routes[$remote_route->slug]);
       if ($route !== NULL) {
@@ -131,6 +136,11 @@ class LettermintSync {
       }
     }
     $this->state->set(static::ROUTE_IDS_STATE, $route_ids);
+
+    $default_change = $this->defaultRouteChange($remote_default, $route_ids);
+    if ($default_change !== NULL) {
+      $changes[] = $default_change;
+    }
 
     foreach ($routes as $route) {
       $tracking = $this->tracking($route->tracksOpens(), $route->tracksClicks());
@@ -257,6 +267,36 @@ class LettermintSync {
   }
 
   /**
+   * Compares the local default route with the default route of the project.
+   *
+   * Mail without a route goes to the project's default route at Lettermint,
+   * so both should be the same. Lettermint changes it only in the dashboard
+   * or with a token that may change projects, so this is only reported. A
+   * default route that is not at Lettermint yet is left to create_route.
+   *
+   * @param string|null $remote_default
+   *   The slug of the project's default route.
+   * @param array<string, string> $route_ids
+   *   The Lettermint route IDs, keyed by slug.
+   *
+   * @return array{action: string, target: string, details: string}|null
+   *   The note, or NULL when the default routes match or there is none.
+   */
+  protected function defaultRouteChange(?string $remote_default, array $route_ids): ?array {
+
+    $default = LettermintRoute::loadDefault();
+    if ($default === NULL || !isset($route_ids[$default->id()]) || $default->id() === $remote_default) {
+      return NULL;
+    }
+
+    return [
+      'action' => 'default_route',
+      'target' => $default->id(),
+      'details' => sprintf("The default route at Lettermint is \"%s\".\nMail without a route header goes there. Make this route the default in the Lettermint dashboard.", $remote_default ?? 'none'),
+    ];
+  }
+
+  /**
    * Describes the values that differ, as "key: remote -> local".
    *
    * @param array<string, mixed> $remote
@@ -300,8 +340,9 @@ class LettermintSync {
   /**
    * Compares the webhook with the webhook config.
    *
-   * The events are compared as a set. The webhook sends no machine events and
-   * only events of live messages.
+   * The events are compared as a set. The webhook stays enabled, because the
+   * site's own switch pauses receiving, sends no machine events and filters
+   * the delivery mode as configured.
    *
    * @return array{action: string, target: string, details: string, payload: array<string, mixed>}|null
    *   The change, or NULL when the webhook is in sync.
@@ -310,9 +351,9 @@ class LettermintSync {
 
     $events = $this->webhookConfig->getEvents();
     $local = [
-      'enabled' => $this->webhookConfig->isEnabled(),
+      'enabled' => TRUE,
       'include_machine_events' => FALSE,
-      'delivery_mode_filter' => 'live',
+      'delivery_mode_filter' => $this->webhookConfig->getDeliveryMode(),
     ];
     $differences = $this->differences([
       'enabled' => $webhook->enabled,

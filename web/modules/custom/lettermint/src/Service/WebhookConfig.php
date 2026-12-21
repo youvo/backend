@@ -36,6 +36,9 @@ class WebhookConfig {
 
   /**
    * Checks whether events of a type are stored.
+   *
+   * FALSE while the webhook is switched off, and for an event type the site
+   * doesn't listen to.
    */
   public function accepts(string $type): bool {
     return $this->isEnabled() && in_array($type, $this->getEvents(), TRUE);
@@ -43,6 +46,12 @@ class WebhookConfig {
 
   /**
    * Checks whether the site accepts webhook requests at all.
+   *
+   * The switch pauses receiving: while it is off, the endpoint answers every
+   * signed event with 503 and Lettermint retries the delivery for about 14
+   * hours. Deliveries that ran out of retries are failed; they can be sent
+   * again with drush lettermint:webhook:retry --failed within 7 days. The
+   * webhook at Lettermint stays enabled.
    */
   public function isEnabled(): bool {
     $config = $this->configFactory->get('lettermint.settings');
@@ -51,9 +60,24 @@ class WebhookConfig {
 
   /**
    * Checks whether stored events are processed.
+   *
+   * Unlike isEnabled(), this pauses only the processing: received events are
+   * stored and queued, and processed once the switch is back on.
    */
   public function processes(): bool {
     return (bool) $this->configFactory->get('lettermint.settings')->get('webhook.processing');
+  }
+
+  /**
+   * Gets the delivery mode filter of the webhook.
+   *
+   * @return string
+   *   "live", "sandbox" or "both": the events of which messages the webhook
+   *   sends, as Lettermint names its delivery_mode_filter.
+   */
+  public function getDeliveryMode(): string {
+    $config = $this->configFactory->get('lettermint.settings');
+    return (string) $config->get('webhook.delivery_mode');
   }
 
   /**

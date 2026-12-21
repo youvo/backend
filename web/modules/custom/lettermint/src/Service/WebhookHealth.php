@@ -3,14 +3,13 @@
 namespace Drupal\lettermint\Service;
 
 use Drupal\Core\Database\Connection;
-use Drupal\Core\Database\Query\SelectInterface;
+use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\State\StateInterface;
 use Drupal\Core\Utility\Error;
-use Drupal\lettermint\Entity\LettermintMessageInterface;
-use Drupal\lettermint\Entity\LettermintRouteInterface;
 use Drupal\lettermint\Event\WebhookHealthEvent;
 use Lettermint\Exceptions\LettermintException;
 use Lettermint\Lettermint;
+use Lettermint\Types\WebhookData;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -19,7 +18,8 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  *
  * Each problem is a sentence that starts with a fixed prefix and stays the
  * same while the situation is unchanged, so a repeated problem dispatches no
- * new event.
+ * new event. Other modules add their problems with
+ * hook_lettermint_health_problems_alter().
  */
 class WebhookHealth {
 
@@ -39,19 +39,6 @@ class WebhookHealth {
   const int RECENT_SENDS = 86400;
 
   /**
-   * The seconds a broadcast may wait without any acceptance.
-   *
-   * Twice DELAY: the check runs in cron before the queues, and cron may run
-   * only hourly, so a broadcast enqueued just after a run waits an hour.
-   */
-  const int BROADCAST_PROGRESS_WINDOW = 7200;
-
-  /**
-   * The seconds during which an unknown broadcast outcome is a problem.
-   */
-  const int UNKNOWN_RECENT = 604800;
-
-  /**
    * The delivery statuses that count as failed.
    */
   const array FAILED_STATUSES = [
@@ -67,17 +54,17 @@ class WebhookHealth {
     protected Connection $database,
     protected EventDispatcherInterface $eventDispatcher,
     protected LoggerInterface $logger,
+    protected ModuleHandlerInterface $moduleHandler,
     protected StateInterface $state,
     protected WebhookConfig $webhookConfig,
   ) {}
 
   /**
-   * Checks the webhook, its deliveries, the stored events and broadcasts.
+   * Checks the webhook, its deliveries and the stored events.
    *
-   * The check runs only with a team token and a webhook ID. The broadcast
-   * check also needs a sending token, because without one the broadcast
-   * queue waits by design. An error of the Lettermint API becomes a problem
-   * with a fixed text and is logged; the local checks still run.
+   * The check runs only with a team token and a webhook ID. An error of the
+   * Lettermint API becomes a problem with a fixed text and is logged; the
+   * local checks and those of other modules still run.
    *
    * @param int $now
    *   The current time.
@@ -102,17 +89,7 @@ class WebhookHealth {
     $deliveries_since = $since;
     try {
       $webhook = $client->webhooks->retrieve($webhook_id);
-      if (!$webhook->enabled) {
-        $problems[] = 'Webhook disabled: Lettermint sends no events to this site.';
-      }
-      $events_problem = $this->eventsProblem($webhook->events);
-      if ($events_problem !== NULL) {
-        $problems[] = $events_problem;
-      }
-      $call_problem = $this->callProblem($webhook->last_called_at, $now);
-      if ($call_problem !== NULL) {
-        $problems[] = $call_problem;
-      }
+      $problems = $this->webhookProblems($webhook, $now);
       $failed_deliveries = $this->failedDeliveries($client, $webhook_id, $since);
       if (!empty($failed_deliveries)) {
         $problems[] = 'Failed deliveries: Lettermint could not deliver events to this site since the last check.';
@@ -128,9 +105,7 @@ class WebhookHealth {
     if ($this->webhookConfig->processes() && $this->hasStuckEvents($now)) {
       $problems[] = 'Stuck events: stored webhook events wait for processing for more than an hour.';
     }
-    if ($this->clientFactory->hasSendingToken() && $this->hasStalledBroadcast($now)) {
-      $problems[] = 'Broadcast stalled: broadcast messages wait for sending with none accepted for more than two hours, or their outcome became unknown in the last seven days.';
-    }
+    $this->moduleHandler->alter('lettermint_health_problems', $problems, $now);
 
     return [
       'problems' => $problems,
@@ -207,6 +182,24 @@ class WebhookHealth {
   /* Lettermint API checks. */
 
   /**
+   * Lists the problems of the webhook's settings and of its last call.
+   *
+   * @return string[]
+   *   The problems.
+   */
+  protected function webhookProblems(WebhookData $webhook, int $now): array {
+    $problems = [
+      $webhook->enabled ? NULL : 'Webhook disabled: Lettermint sends no events to this site.',
+      $this->eventsProblem($webhook->events),
+      $this->urlProblem($webhook->url),
+      $this->scopeProblem($webhook->scope, $webhook->project_ids),
+      $this->deliveryModeProblem($webhook->delivery_mode_filter),
+      $this->callProblem($webhook->last_called_at, $now),
+    ];
+    return array_values(array_filter($problems));
+  }
+
+  /**
    * Describes how the events of the webhook differ from the configured ones.
    *
    * @param string[] $events
@@ -233,6 +226,74 @@ class WebhookHealth {
     }
 
     return 'Webhook events differ: ' . implode('; ', $differences) . '.';
+  }
+
+  /**
+   * Describes a webhook that posts to another URL than this site's.
+   *
+   * The scheme is not compared: Lettermint posts only to HTTPS, while cron
+   * from drush or a site behind a proxy may build http URLs. Cron from drush
+   * without --uri builds URLs on the host "default"; then only the paths are
+   * compared.
+   *
+   * @return string|null
+   *   The problem, or NULL when the URLs match.
+   */
+  protected function urlProblem(string $remote_url): ?string {
+
+    $url = $this->webhookConfig->getUrl();
+    if (parse_url($url, PHP_URL_HOST) === 'default') {
+      $url = parse_url($url, PHP_URL_PATH);
+      $remote_url = parse_url($remote_url, PHP_URL_PATH);
+    }
+    $without_scheme = static fn (?string $url): string => preg_replace('#^https?://#', '', (string) $url);
+    if ($without_scheme($remote_url) === $without_scheme($url)) {
+      return NULL;
+    }
+
+    return 'Webhook URL differs: Lettermint posts to ' . $remote_url . ', not to ' . $url . '.';
+  }
+
+  /**
+   * Describes a webhook that doesn't apply to exactly the site's project.
+   *
+   * A wider scope sends the events of other projects too, a narrower one
+   * misses events. Without a project ID in settings.php, nothing is compared.
+   *
+   * @param string $scope
+   *   The scope of the webhook.
+   * @param string[] $project_ids
+   *   The projects of the webhook.
+   *
+   * @return string|null
+   *   The problem, or NULL when the scope matches.
+   */
+  protected function scopeProblem(string $scope, array $project_ids): ?string {
+
+    $project_id = $this->clientFactory->getProjectId();
+    if ($project_id === NULL || ($scope === 'project' && $project_ids === [$project_id])) {
+      return NULL;
+    }
+
+    $projects = $project_ids ? implode(', ', $project_ids) : 'none';
+    return 'Webhook scope differs: ' . $scope . ' with the projects ' . $projects
+      . ', not the project ' . $project_id . ' only.';
+  }
+
+  /**
+   * Describes a webhook that filters another delivery mode than configured.
+   *
+   * @return string|null
+   *   The problem, or NULL when the delivery modes match.
+   */
+  protected function deliveryModeProblem(string $delivery_mode): ?string {
+
+    $configured = $this->webhookConfig->getDeliveryMode();
+    if ($delivery_mode === $configured) {
+      return NULL;
+    }
+
+    return 'Webhook delivery mode differs: ' . $delivery_mode . ', not ' . $configured . '.';
   }
 
   /**
@@ -307,69 +368,6 @@ class WebhookHealth {
       ->execute()
       ->fetchField();
     return $stuck !== FALSE;
-  }
-
-  /**
-   * Checks whether broadcast sending makes no progress or has unknown outcomes.
-   *
-   * A broadcast stalls when a message waits for more than
-   * BROADCAST_PROGRESS_WINDOW seconds and no broadcast message was accepted
-   * in that time, so a large broadcast that keeps sending is fine. A recent
-   * unknown outcome counts too. Test sends count for neither.
-   */
-  protected function hasStalledBroadcast(int $now): bool {
-    $no_progress = $this->hasWaitingBroadcast($now)
-      && !$this->hasRecentBroadcastAcceptance($now);
-    return $no_progress || $this->hasRecentUnknownBroadcast($now);
-  }
-
-  /**
-   * Checks whether a non-test broadcast message waits for too long.
-   */
-  protected function hasWaitingBroadcast(int $now): bool {
-    $waiting = $this->broadcastQuery()
-      ->condition('m.status', LettermintMessageInterface::STATUS_QUEUED)
-      ->condition('m.created', $now - static::BROADCAST_PROGRESS_WINDOW, '<')
-      ->execute()
-      ->fetchField();
-    return $waiting !== FALSE;
-  }
-
-  /**
-   * Checks whether a non-test broadcast was accepted in the progress window.
-   */
-  protected function hasRecentBroadcastAcceptance(int $now): bool {
-    $window = [$now - static::BROADCAST_PROGRESS_WINDOW, $now];
-    $accepted = $this->broadcastQuery()
-      ->condition('m.accepted_at', $window, 'BETWEEN')
-      ->execute()
-      ->fetchField();
-    return $accepted !== FALSE;
-  }
-
-  /**
-   * Checks whether a non-test broadcast outcome became unknown recently.
-   */
-  protected function hasRecentUnknownBroadcast(int $now): bool {
-    $window = [$now - static::UNKNOWN_RECENT, $now];
-    $unknown = $this->broadcastQuery()
-      ->condition('m.status', LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN)
-      ->condition('m.outcome_unknown_at', $window, 'BETWEEN')
-      ->execute()
-      ->fetchField();
-    return $unknown !== FALSE;
-  }
-
-  /**
-   * Starts a query for one non-test broadcast message.
-   */
-  protected function broadcastQuery(): SelectInterface {
-    return $this->database
-      ->select('lettermint_message', 'm')
-      ->fields('m', ['id'])
-      ->condition('m.message_type', LettermintRouteInterface::ROUTE_TYPE_BROADCAST)
-      ->condition('m.test', 0)
-      ->range(0, 1);
   }
 
 }
