@@ -110,7 +110,7 @@ class LettermintMail implements MailInterface, ContainerFactoryPluginInterface {
     try {
       $lettermint_message = $this->createMessage($message);
       if ($lettermint_message !== NULL) {
-        $headers = $this->transactionalMessages->headers($lettermint_message);
+        $headers = $this->headers($lettermint_message);
         $message['headers'] = $headers + $message['headers'];
         $uuid = $lettermint_message->uuid();
       }
@@ -150,6 +150,33 @@ class LettermintMail implements MailInterface, ContainerFactoryPluginInterface {
     }
     $mail = $this->transactionalMail($message);
     return $this->transactionalMessages->create($mail);
+  }
+
+  /**
+   * Gets the Lettermint headers of a message, with one tags header.
+   *
+   * The headers of the mail manager are keyed by name, so the tags header
+   * goes out once. Tags that don't fit into it are left out of the mail,
+   * with a warning; the message still records them.
+   *
+   * @return array<string, string>
+   *   The header values, keyed by header name.
+   */
+  protected function headers(LettermintMessageInterface $lettermint_message): array {
+
+    $headers = $this->transactionalMessages->headers($lettermint_message);
+    $tag_headers = $this->transactionalMessages
+      ->tagHeaders($lettermint_message);
+    if ($tag_headers) {
+      $headers[TransactionalMessages::TAGS_HEADER] = $tag_headers[0];
+    }
+    if (count($tag_headers) > 1) {
+      $this->logger
+        ->warning('Tags of the Lettermint message @uuid are left out of the mail: they don\'t fit into one header.', [
+          '@uuid' => $lettermint_message->uuid(),
+        ]);
+    }
+    return $headers;
   }
 
   /**

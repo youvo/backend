@@ -7,6 +7,7 @@ use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\KeyValueStore\KeyValueExpirableFactoryInterface;
 use Drupal\Core\KeyValueStore\KeyValueStoreExpirableInterface;
+use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Event\LettermintWebhook;
@@ -47,6 +48,7 @@ class CheckRuns {
     protected AccountProxyInterface $currentUser,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected KeyValueExpirableFactoryInterface $keyValueExpirable,
+    protected LockBackendInterface $lock,
     protected TimeInterface $time,
     protected UuidInterface $uuid,
   ) {}
@@ -113,7 +115,8 @@ class CheckRuns {
    * Records a processed webhook event on the run of its message.
    *
    * Only test messages tagged "check" with a known run count; other messages
-   * are ignored.
+   * are ignored. The run is read and written under a lock, since the events
+   * of one run may be processed at the same time.
    *
    * @param int $message_id
    *   The ID of the message the event belongs to.
@@ -123,6 +126,10 @@ class CheckRuns {
    *   The webhook of the event.
    * @param int $time
    *   The time the event occurred.
+   *
+   * @throws \RuntimeException
+   *   When the run stays locked; the event then stays unprocessed with the
+   *   error, like any failed event.
    */
   public function record(int $message_id, string $event_id, LettermintWebhook $webhook, int $time): void {
 
@@ -132,25 +139,27 @@ class CheckRuns {
       return;
     }
     $run_id = $message->isTest() ? $message->getTag('check') : NULL;
-    $run = $run_id === NULL ? NULL : $this->load($run_id);
-    if ($run === NULL || !isset($run['messages'][$message_id])) {
+    if ($run_id === NULL) {
       return;
     }
 
-    $received = $run['messages'][$message_id]['received'];
-    if (in_array($event_id, array_column($received, 'event_id'), TRUE)) {
-      return;
+    $lock_name = static::COLLECTION . ':' . $run_id;
+    if (!$this->lock->acquire($lock_name)) {
+      $this->lock->wait($lock_name);
+      if (!$this->lock->acquire($lock_name)) {
+        throw new \RuntimeException('The check run is locked.');
+      }
     }
-    $run['messages'][$message_id]['received'][] = [
-      'event_id' => $event_id,
-      'webhook' => $webhook,
-      'time' => $time,
-    ];
-
-    // A run never outlives its messages.
-    $now = $this->time->getCurrentTime();
-    $expire = $run['started_at'] + static::EXPIRE - $now;
-    $this->store()->setWithExpire($run_id, $run, $expire);
+    try {
+      $this->addReceived($run_id, $message_id, [
+        'event_id' => $event_id,
+        'webhook' => $webhook,
+        'time' => $time,
+      ]);
+    }
+    finally {
+      $this->lock->release($lock_name);
+    }
   }
 
   /**
@@ -273,6 +282,38 @@ class CheckRuns {
       ...LettermintCheckScenarioInterface::TEST_ADDRESSES,
       ...$this->staffInboxes(),
     ];
+  }
+
+  /* Recording. */
+
+  /**
+   * Adds a received event to a message of a run, once per event ID.
+   *
+   * The caller holds the lock of the run.
+   *
+   * @param string $run_id
+   *   The run ID.
+   * @param int $message_id
+   *   The ID of the message.
+   * @param array{event_id: string, webhook: \Drupal\lettermint\Event\LettermintWebhook, time: int} $received
+   *   The received event.
+   */
+  protected function addReceived(string $run_id, int $message_id, array $received): void {
+
+    $run = $this->load($run_id);
+    if ($run === NULL || !isset($run['messages'][$message_id])) {
+      return;
+    }
+    $event_ids = array_column($run['messages'][$message_id]['received'], 'event_id');
+    if (in_array($received['event_id'], $event_ids, TRUE)) {
+      return;
+    }
+    $run['messages'][$message_id]['received'][] = $received;
+
+    // A run never outlives its messages.
+    $now = $this->time->getCurrentTime();
+    $expire = $run['started_at'] + static::EXPIRE - $now;
+    $this->store()->setWithExpire($run_id, $run, $expire);
   }
 
   /* Evaluation. */

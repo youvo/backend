@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\lettermint\Unit;
 
+use Drupal\Core\Http\ClientFactory;
 use Drupal\Core\Site\Settings;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\Tests\UnitTestCase;
@@ -30,7 +31,7 @@ class LettermintClientFactoryTest extends UnitTestCase {
    */
   public function testNoTokens(): void {
     new Settings([]);
-    $factory = new LettermintClientFactory();
+    $factory = $this->factory();
     $this->assertNull($factory->get());
     $this->assertNull($factory->getSync());
     $this->assertNull($factory->getWebhookSecret());
@@ -58,7 +59,7 @@ class LettermintClientFactoryTest extends UnitTestCase {
         'project_id' => 'project-1',
       ],
     ]);
-    $factory = new LettermintClientFactory();
+    $factory = $this->factory();
     $client = $factory->get();
     $this->assertInstanceOf(Lettermint::class, $client);
     $this->assertSame($client, $factory->get());
@@ -85,7 +86,7 @@ class LettermintClientFactoryTest extends UnitTestCase {
       new Settings([
         'lettermint' => array_fill_keys($keys, $empty),
       ]);
-      $factory = new LettermintClientFactory();
+      $factory = $this->factory();
       $this->assertNull($factory->get());
       $this->assertNull($factory->getSync());
       $this->assertNull($factory->getWebhookSecret());
@@ -99,7 +100,7 @@ class LettermintClientFactoryTest extends UnitTestCase {
         'team_token' => FALSE,
       ],
     ]);
-    $factory = new LettermintClientFactory();
+    $factory = $this->factory();
     $this->assertInstanceOf(Lettermint::class, $factory->get());
   }
 
@@ -108,9 +109,38 @@ class LettermintClientFactoryTest extends UnitTestCase {
    */
   public function testHasSendingToken(): void {
     new Settings(['lettermint' => ['team_token' => 'lm_team_test']]);
-    $this->assertFalse((new LettermintClientFactory())->hasSendingToken());
+    $this->assertFalse($this->factory()->hasSendingToken());
     new Settings(['lettermint' => ['sending_token' => static::SENDING_TOKEN]]);
-    $this->assertTrue((new LettermintClientFactory())->hasSendingToken());
+    $this->assertTrue($this->factory()->hasSendingToken());
+  }
+
+  /**
+   * Tests that the clients send through an HTTP client of core's factory.
+   *
+   * That client carries the site's HTTP client settings, such as a proxy.
+   */
+  public function testCoreHttpClient(): void {
+
+    new Settings([
+      'lettermint' => [
+        'sending_token' => static::SENDING_TOKEN,
+        'sync_token' => 'lm_team_sync',
+      ],
+    ]);
+    $handler = new MockHandler([
+      new Response(200, ['Content-Type' => 'text/plain'], 'pong'),
+      new Response(200, ['Content-Type' => 'text/plain'], 'pong'),
+    ]);
+    $http_client = new Client(['handler' => HandlerStack::create($handler)]);
+    $http_client_factory = $this->createMock(ClientFactory::class);
+    $http_client_factory->expects($this->once())
+      ->method('fromOptions')
+      ->willReturn($http_client);
+    $factory = new LettermintClientFactory($http_client_factory);
+
+    $this->assertSame('pong', $factory->get()?->emails->ping());
+    $this->assertSame('pong', $factory->getSync()?->ping());
+    $this->assertCount(0, $handler);
   }
 
   /**
@@ -124,7 +154,7 @@ class LettermintClientFactoryTest extends UnitTestCase {
         'sync_token' => 'lm_team_sync',
       ],
     ]);
-    $factory = new LettermintClientFactory();
+    $factory = $this->factory();
     $cached_client = $factory->get();
     $cached_sync_client = $factory->getSync();
 
@@ -148,6 +178,16 @@ class LettermintClientFactoryTest extends UnitTestCase {
     $this->assertNotSame($cached_sync_client, $sync_client);
     $this->assertSame('pong', $sync_client->ping());
     $this->assertCount(0, $handler);
+  }
+
+  /**
+   * Creates a factory whose core HTTP client is never used.
+   */
+  protected function factory(): LettermintClientFactory {
+    $http_client_factory = $this->createMock(ClientFactory::class);
+    $http_client_factory->method('fromOptions')
+      ->willReturn(new Client(['handler' => new MockHandler()]));
+    return new LettermintClientFactory($http_client_factory);
   }
 
 }

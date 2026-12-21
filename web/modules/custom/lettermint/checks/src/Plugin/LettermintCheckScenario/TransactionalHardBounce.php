@@ -11,7 +11,7 @@ use Drupal\lettermint_checks\Attribute\LettermintCheckScenario;
 #[LettermintCheckScenario(
   id: 'transactional_hard_bounce',
   label: new TranslatableMarkup('Transactional: hard bounce'),
-  description: new TranslatableMarkup('Sends a mail through the mailer of the site to hardbounce@lettermint.dev. Passes on the hard bounce and its suppression, or on "suppressed" when an earlier run suppressed the address.'),
+  description: new TranslatableMarkup('Sends a mail through the mailer of the site to hardbounce@lettermint.dev. Passes on the hard bounce, or on "suppressed" when an earlier run suppressed the address.'),
   weight: 1,
 )]
 class TransactionalHardBounce extends TransactionalScenarioBase {

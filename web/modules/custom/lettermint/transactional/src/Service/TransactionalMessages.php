@@ -42,7 +42,7 @@ class TransactionalMessages {
   const string TAGS_HEADER = 'X-LM-Tags';
 
   /**
-   * The most bytes Lettermint accepts in the tags header.
+   * The most bytes Lettermint accepts in one tags header.
    */
   const int TAGS_MAX_BYTES = 900;
 
@@ -148,7 +148,7 @@ class TransactionalMessages {
   }
 
   /**
-   * Gets the Lettermint headers of the message.
+   * Gets the Lettermint headers of the message, without its tags.
    *
    * The mail goes out on the route the message records, so a slug unknown to
    * Lettermint makes it reject the mail. Opens and clicks the message doesn't
@@ -158,29 +158,15 @@ class TransactionalMessages {
    *
    * @return array<string, string>
    *   The header values, keyed by header name.
+   *
+   * @see static::tagHeaders()
    */
   public function headers(LettermintMessageInterface $message): array {
 
-    $headers = [static::ROUTE_HEADER => $message->getRouteId()];
-    $pairs = [];
-    foreach ($message->getTags() as $tag) {
-      $pair = $tag['name'] . '=' . $tag['value'];
-      $header = implode(', ', [...$pairs, $pair]);
-      if (strlen($header) > static::TAGS_MAX_BYTES) {
-        $this->logger
-          ->warning('The tag @name of the Lettermint message @uuid is left out of the header: the header is over its size limit.', [
-            '@name' => $tag['name'],
-            '@uuid' => $message->uuid(),
-          ]);
-        continue;
-      }
-      $pairs[] = $pair;
-    }
-    if ($pairs) {
-      $headers[static::TAGS_HEADER] = implode(', ', $pairs);
-    }
-    $headers[static::METADATA_HEADER] = $message->uuid();
-
+    $headers = [
+      static::ROUTE_HEADER => $message->getRouteId(),
+      static::METADATA_HEADER => $message->uuid(),
+    ];
     if (!$message->tracksOpens()) {
       $headers[static::TRACK_OPENS_HEADER] = 'false';
     }
@@ -188,6 +174,41 @@ class TransactionalMessages {
       $headers[static::TRACK_CLICKS_HEADER] = 'false';
     }
     return $headers;
+  }
+
+  /**
+   * Gets the values of the tags headers of the message.
+   *
+   * Lettermint accepts the tags header several times, each value up to its
+   * byte limit, so the tags are split over as many headers as they need. A
+   * mailer that can send the header only once sends the first value and
+   * leaves the other tags out.
+   *
+   * @return list<string>
+   *   The header values, each a list of "name=value" pairs; empty when the
+   *   message has no tags.
+   */
+  public function tagHeaders(LettermintMessageInterface $message): array {
+
+    $values = [];
+    $value = '';
+    foreach ($message->getTags() as $tag) {
+      $pair = $tag['name'] . '=' . $tag['value'];
+      if ($value === '') {
+        $value = $pair;
+      }
+      elseif (strlen($value . ', ' . $pair) <= static::TAGS_MAX_BYTES) {
+        $value .= ', ' . $pair;
+      }
+      else {
+        $values[] = $value;
+        $value = $pair;
+      }
+    }
+    if ($value !== '') {
+      $values[] = $value;
+    }
+    return $values;
   }
 
   /**

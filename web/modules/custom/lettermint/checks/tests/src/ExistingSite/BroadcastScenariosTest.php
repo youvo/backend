@@ -117,7 +117,8 @@ class BroadcastScenariosTest extends ExistingSiteBase {
   /**
    * Tests that the batch and the spam complaint runs pass with webhooks.
    *
-   * The out-of-band bounce passes on "suppressed", as after an earlier run.
+   * The hard bounces pass without a suppression and the out-of-band bounce
+   * without a delivery, since the docs promise neither for test addresses.
    */
   public function testScenariosPass(): void {
 
@@ -138,13 +139,12 @@ class BroadcastScenariosTest extends ExistingSiteBase {
     $this->deliver(LettermintWebhook::MessageSoftBounced, $soft, $data($soft));
     $hard = $messages[LettermintCheckScenarioInterface::HARD_BOUNCE];
     $this->deliver(LettermintWebhook::MessageHardBounced, $hard, $data($hard));
-    $this->deliverSuppression(LettermintCheckScenarioInterface::HARD_BOUNCE);
     $spam = $messages[LettermintCheckScenarioInterface::SPAM_COMPLAINT];
     $this->deliver($delivered, $spam, $data($spam));
     $this->assertStatus(CheckStatus::Waiting, $run_id);
     $this->deliver(LettermintWebhook::MessageSpamComplaint, $spam, $data($spam));
     $dsn = $messages[LettermintCheckScenarioInterface::DSN];
-    $this->deliver(LettermintWebhook::MessageSuppressed, $dsn, $data($dsn));
+    $this->deliver(LettermintWebhook::MessageHardBounced, $dsn, $data($dsn));
     $this->assertStatus(CheckStatus::Passed, $run_id);
 
     $run_id = $this->start('broadcast_spam_complaint');

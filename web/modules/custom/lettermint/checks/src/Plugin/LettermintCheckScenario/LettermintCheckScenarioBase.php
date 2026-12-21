@@ -99,15 +99,18 @@ abstract class LettermintCheckScenarioBase extends PluginBase implements Letterm
         'delivery_status' => DeliveryStatus::Delivered->value,
         'message_id' => TRUE,
       ]),
+      // The docs say test addresses don't count toward bounce rates, so a
+      // hard bounce of one may create no suppression: suppression.added is
+      // recorded when it comes, but not required. Verify live.
       static::HARD_BOUNCE => CheckExpectation::events([
         LettermintWebhook::MessageHardBounced,
-        LettermintWebhook::SuppressionAdded,
       ], $hard_bounced)->orEvents($suppressed),
       static::SOFT_BOUNCE => CheckExpectation::events([
         LettermintWebhook::MessageSoftBounced,
       ]),
+      // The docs list only message.hard_bounced for the out-of-band bounce;
+      // a delivery before it is not required. Verify live.
       static::DSN => CheckExpectation::events([
-        LettermintWebhook::MessageDelivered,
         LettermintWebhook::MessageHardBounced,
       ], $hard_bounced)->orEvents($suppressed),
       static::SPAM_COMPLAINT => CheckExpectation::events([

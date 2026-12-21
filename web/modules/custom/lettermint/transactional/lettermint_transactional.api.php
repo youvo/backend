@@ -34,7 +34,9 @@ use Drupal\lettermint_transactional\TransactionalMail;
  *   The mail, as its mailer describes it. Its public properties are "module"
  *   and "key" (the hook_mail() module and key; the key is empty when the mail
  *   has none), "to", "cc" and "bcc" (lists of addresses), "account" (the
- *   recipient's account, or NULL), "params" and "langcode". mailId() gives
+ *   recipient's account, or NULL), "params" and "langcode". A symfony_mailer
+ *   email has its tag split at the first dot into module and key, so a mail
+ *   keeps its key only where its mailer tag is "module.key". mailId() gives
  *   "module.key", or "module" without a key. The message's "mail" tag holds
  *   it with every character other than letters, digits, "_" and "-" replaced
  *   by "-", cut to 64 characters: "module-key".

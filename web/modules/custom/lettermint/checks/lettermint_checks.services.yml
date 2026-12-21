@@ -13,6 +13,7 @@ services:
       - '@current_user'
       - '@entity_type.manager'
       - '@keyvalue.expirable'
+      - '@lock'
       - '@datetime.time'
       - '@uuid'
   Drupal\lettermint_checks\Service\CheckRuns: '@lettermint_checks.check_runs'

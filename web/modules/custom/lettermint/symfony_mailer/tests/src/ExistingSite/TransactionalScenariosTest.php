@@ -125,8 +125,9 @@ class TransactionalScenariosTest extends ExistingSiteBase {
   /**
    * Tests that each scenario passes with the webhooks Lettermint sends.
    *
-   * The hard bounce passes with both outcomes: the bounce and suppression of
-   * a first run, and "suppressed" once an earlier run suppressed the address.
+   * The hard bounce passes with both outcomes: the bounce of a first run,
+   * which needs no suppression, and "suppressed" once an earlier run
+   * suppressed the address. The out-of-band bounce needs no delivery.
    */
   public function testScenariosPass(): void {
 
@@ -145,8 +146,6 @@ class TransactionalScenariosTest extends ExistingSiteBase {
     $run_id = $this->start('transactional_hard_bounce');
     $message = $this->runMessages($run_id)[0];
     $this->deliver($hard_bounced, $message);
-    $this->assertStatus(CheckStatus::Waiting, $run_id);
-    $this->deliverSuppression(LettermintCheckScenarioInterface::HARD_BOUNCE);
     $this->assertStatus(CheckStatus::Passed, $run_id);
 
     $run_id = $this->start('transactional_hard_bounce');
@@ -161,8 +160,6 @@ class TransactionalScenariosTest extends ExistingSiteBase {
 
     $run_id = $this->start('transactional_out_of_band_bounce');
     $message = $this->runMessages($run_id)[0];
-    $this->deliver($delivered, $message);
-    $this->assertStatus(CheckStatus::Waiting, $run_id);
     $this->deliver($hard_bounced, $message);
     $this->assertStatus(CheckStatus::Passed, $run_id);
   }

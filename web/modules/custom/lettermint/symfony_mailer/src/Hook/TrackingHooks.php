@@ -60,6 +60,11 @@ class TrackingHooks {
       foreach ($headers as $name => $value) {
         $email->addTextHeader($name, $value);
       }
+      // Lettermint reads every tags header, so all tags go out.
+      $tag_headers = $this->transactionalMessages->tagHeaders($message);
+      foreach ($tag_headers as $value) {
+        $email->addTextHeader(TransactionalMessages::TAGS_HEADER, $value);
+      }
     }
     catch (\Throwable $e) {
       $this->logFailure($email, $e);

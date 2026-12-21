@@ -11,3 +11,6 @@ msgstr ""
 
 msgid "Lettermint (tracked SMTP)"
 msgstr "Lettermint (SMTP mit Tracking)"
+
+msgid "The Lettermint mail plugin sends the mails of %interfaces; choose another mail plugin for them in the system.mail configuration first"
+msgstr "Das Lettermint-Mail-Plugin versendet die Mails von %interfaces; zuerst in der Konfiguration system.mail ein anderes Mail-Plugin dafür wählen"

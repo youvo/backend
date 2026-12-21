@@ -6,6 +6,7 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\KeyValueStore\KeyValueExpirableFactoryInterface;
+use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint_checks\Plugin\LettermintCheckScenario\LettermintCheckScenarioInterface;
@@ -66,6 +67,7 @@ class CheckRecipientsTest extends UnitTestCase {
       $current_user,
       $this->createMock(EntityTypeManagerInterface::class),
       $this->createMock(KeyValueExpirableFactoryInterface::class),
+      $this->createMock(LockBackendInterface::class),
       $this->createMock(TimeInterface::class),
       $this->createMock(UuidInterface::class),
     );

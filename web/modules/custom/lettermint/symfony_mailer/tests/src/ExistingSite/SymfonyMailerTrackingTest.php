@@ -10,6 +10,8 @@ use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint_symfony_mailer\Service\SymfonyCheckMailer;
 use Drupal\lettermint_symfony_mailer\Service\SymfonyConfirmationMailer;
 use Drupal\lettermint_symfony_mailer\Service\SymfonyMailerTransport;
+use Drupal\mailer_policy\Entity\MailerPolicy;
+use Drupal\mailer_transport\Entity\Transport;
 use Drupal\symfony_mailer\Address;
 use Drupal\symfony_mailer\EmailInterface;
 use Drupal\symfony_mailer\MailerPlusInterface;
@@ -47,7 +49,10 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
   /**
    * The sent mails, one entry per mail.
    *
-   * @var list<array{headers: array<string, string>, error: string}>
+   * The headers hold the last value of each Lettermint header, the tags all
+   * values of the repeatable tags header.
+   *
+   * @var list<array{headers: array<string, string>, tags: list<string>, error: string}>
    */
   protected array $sentMails = [];
 
@@ -95,7 +100,15 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
             $headers[$name] = $header->getBodyAsString();
           }
         }
-        $this->sentMails[] = ['headers' => $headers, 'error' => $email->getError()];
+        $tags = [];
+        foreach ($email->getHeaders()->all('X-LM-Tags') as $header) {
+          $tags[] = $header->getBodyAsString();
+        }
+        $this->sentMails[] = [
+          'headers' => $headers,
+          'tags' => $tags,
+          'error' => $email->getError(),
+        ];
       },
     ));
 
@@ -148,6 +161,39 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the transport check follows the mailer policies of a tag.
+   *
+   * A policy of the tag or of a parent sets the transport; other tags use
+   * the default transport, which on this site is not Lettermint.
+   */
+  public function testTransportOfMailerPolicy(): void {
+
+    $transport_id = 'lettermint_test_' . mb_strtolower($this->randomMachineName());
+    $lettermint_transport = Transport::create([
+      'id' => $transport_id,
+      'label' => 'Lettermint test',
+      'plugin' => 'dsn',
+      'configuration' => ['dsn' => 'null://smtp.lettermint.co'],
+    ]);
+    $lettermint_transport->save();
+    $this->markEntityForCleanup($lettermint_transport);
+    $policy = MailerPolicy::create([
+      'id' => 'lettermint_symfony_mailer.test',
+      'configuration' => [
+        'email_transport' => ['value' => $transport_id],
+      ],
+    ]);
+    $policy->save();
+    $this->markEntityForCleanup($policy);
+
+    $transport = $this->container->get('lettermint_transactional.transport');
+    $this->assertTrue($transport->sendsThroughLettermint('lettermint_symfony_mailer', 'test'));
+    $this->assertTrue($transport->sendsThroughLettermint('lettermint_symfony_mailer', 'test.child'));
+    $this->assertFalse($transport->sendsThroughLettermint('lettermint_symfony_mailer', 'other'));
+    $this->assertFalse($transport->sendsThroughLettermint('lettermint_symfony_mailer', ''));
+  }
+
+  /**
    * Tests that a mail to one recipient creates a message with headers.
    */
   public function testMailCreatesMessage(): void {
@@ -176,11 +222,12 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
     $this->assertCount(1, $this->sentMails);
     $this->assertSame([
       'X-Lettermint-Route' => 'outgoing',
-      'X-LM-Tags' => 'mail=lettermint_symfony_mailer-test',
       'X-LM-Metadata-message' => $message->uuid(),
       'X-LM-Override-Track-Opens' => 'false',
       'X-LM-Override-Track-Clicks' => 'false',
+      'X-LM-Tags' => 'mail=lettermint_symfony_mailer-test',
     ], $this->sentMails[0]['headers']);
+    $this->assertSame(['mail=lettermint_symfony_mailer-test'], $this->sentMails[0]['tags']);
   }
 
   /**
@@ -214,15 +261,14 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that tags beyond the header's byte limit are left out of it.
+   * Tests that tags beyond the byte limit of a header go into another one.
    */
-  public function testTagsOverLimitLeftOut(): void {
+  public function testTagsSplitOverHeaders(): void {
 
     $message = LettermintMessage::create([
       'message_type' => 'transactional',
       'route' => 'outgoing',
     ]);
-    $message->setTracking(['opens' => TRUE, 'clicks' => TRUE]);
     $message->addTag('mail', 'ok');
     $pairs = ['mail=ok'];
     foreach (range(1, 14) as $number) {
@@ -232,31 +278,22 @@ class SymfonyMailerTrackingTest extends ExistingSiteBase {
       $pairs[] = $name . '=' . $value;
     }
 
-    // Two recipients, so the module adds no headers of its own.
+    // Two recipients, so the module adds no headers of its own. The tags
+    // headers are added like the build hook adds them.
     $transactional_messages = $this->container
       ->get('lettermint_transactional.messages');
     $add_headers = static function (EmailInterface $email) use ($message, $transactional_messages): void {
-      foreach ($transactional_messages->headers($message) as $name => $value) {
-        $email->addTextHeader($name, $value);
+      foreach ($transactional_messages->tagHeaders($message) as $value) {
+        $email->addTextHeader('X-LM-Tags', $value);
       }
     };
     $this->assertTrue($this->sendMail(['one@example.org', 'two@example.org'], $add_headers));
 
     // Each long pair takes 70 of the 900 bytes, so twelve fit after "mail".
     $this->assertSame([
-      'X-Lettermint-Route' => 'outgoing',
-      'X-LM-Tags' => implode(', ', array_slice($pairs, 0, 13)),
-      'X-LM-Metadata-message' => $message->uuid(),
-    ], $this->sentMails[0]['headers']);
-    $warnings = [];
-    foreach ($this->logRecords as $record) {
-      if ($record['level'] === RfcLogLevel::WARNING) {
-        $warnings[] = strtr($record['message'], $record['context']);
-      }
-    }
-    $this->assertCount(2, $warnings);
-    $this->assertStringContainsString('t13', $warnings[0]);
-    $this->assertStringContainsString('t14', $warnings[1]);
+      implode(', ', array_slice($pairs, 0, 13)),
+      implode(', ', array_slice($pairs, 13)),
+    ], $this->sentMails[0]['tags']);
   }
 
   /**

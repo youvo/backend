@@ -11,7 +11,7 @@ use Drupal\lettermint_checks\Attribute\LettermintCheckScenario;
 #[LettermintCheckScenario(
   id: 'transactional_out_of_band_bounce',
   label: new TranslatableMarkup('Transactional: out-of-band bounce'),
-  description: new TranslatableMarkup('Sends a mail through the mailer of the site to dsn@lettermint.dev. Passes once Lettermint reports the delivery, then the hard bounce, or on "suppressed" when an earlier run suppressed the address.'),
+  description: new TranslatableMarkup('Sends a mail through the mailer of the site to dsn@lettermint.dev. Passes once Lettermint reports the hard bounce that follows the delivery, or on "suppressed" when an earlier run suppressed the address.'),
   weight: 3,
 )]
 class TransactionalOutOfBandBounce extends TransactionalScenarioBase {

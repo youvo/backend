@@ -21,7 +21,7 @@ class LettermintSymfonyMailerServiceProvider extends ServiceProviderBase {
   /**
    * Makes the Lettermint services send and read through symfony_mailer.
    *
-   * The transport service reads symfony_mailer's default transport. When
+   * The transport service reads the transport of the mailer policies. When
    * lettermint_campaign is installed, its confirmation mailer sends through
    * the mailer policy, when lettermint_checks is installed, its check mailer
    * sends through symfony_mailer, and when lettermint_broadcast is installed,

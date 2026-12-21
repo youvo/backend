@@ -130,8 +130,8 @@ msgstr "Manuell"
 msgid "Transactional: out-of-band bounce"
 msgstr "Transaktional: nachträglicher Bounce"
 
-msgid "Sends a mail through the mailer of the site to dsn@lettermint.dev. Passes once Lettermint reports the delivery, then the hard bounce, or on \"suppressed\" when an earlier run suppressed the address."
-msgstr "Sendet eine E-Mail über den Mailer der Website an dsn@lettermint.dev. Besteht, sobald Lettermint die Zustellung und danach den Hard Bounce meldet, oder bei „suppressed“, wenn ein früherer Durchlauf die Adresse gesperrt hat."
+msgid "Sends a mail through the mailer of the site to dsn@lettermint.dev. Passes once Lettermint reports the hard bounce that follows the delivery, or on \"suppressed\" when an earlier run suppressed the address."
+msgstr "Sendet eine E-Mail über den Mailer der Website an dsn@lettermint.dev. Besteht, sobald Lettermint den Hard Bounce nach der Zustellung meldet, oder bei „suppressed“, wenn ein früherer Durchlauf die Adresse gesperrt hat."
 
 msgid "Broadcast: engagement"
 msgstr "Broadcast: Interaktion"
@@ -178,8 +178,8 @@ msgstr "Es gibt keine transaktionale Standard-Route."
 msgid "Transactional: hard bounce"
 msgstr "Transaktional: Hard Bounce"
 
-msgid "Sends a mail through the mailer of the site to hardbounce@lettermint.dev. Passes on the hard bounce and its suppression, or on \"suppressed\" when an earlier run suppressed the address."
-msgstr "Sendet eine E-Mail über den Mailer der Website an hardbounce@lettermint.dev. Besteht beim Hard Bounce und dessen Sperre, oder bei „suppressed“, wenn ein früherer Durchlauf die Adresse gesperrt hat."
+msgid "Sends a mail through the mailer of the site to hardbounce@lettermint.dev. Passes on the hard bounce, or on \"suppressed\" when an earlier run suppressed the address."
+msgstr "Sendet eine E-Mail über den Mailer der Website an hardbounce@lettermint.dev. Besteht beim Hard Bounce, oder bei „suppressed“, wenn ein früherer Durchlauf die Adresse gesperrt hat."
 
 msgid "Broadcast: mixed batch"
 msgstr "Broadcast: gemischter Stapel"
