@@ -5,7 +5,6 @@ namespace Drupal\lettermint_campaign\Service;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountInterface;
-use Drupal\Core\Url;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint\Service\LettermintSync;
 use Drupal\lettermint\Service\SuppressionMirror;
@@ -603,7 +602,8 @@ class SubscriptionManager {
    * Sends the mail with the confirm link to the user's current address.
    *
    * The link is signed for exactly that address, so it stops working when
-   * the user changes it.
+   * the user changes it. It is in the user's preferred language, like the
+   * mail, also when cron sends the reminder.
    */
   protected function sendConfirmation(SubscriptionInterface $subscription, bool $reminder): void {
 
@@ -614,10 +614,9 @@ class SubscriptionManager {
     }
 
     $email = (string) $account->getEmail();
-    $token = $this->consentTokens->confirmation($subscription, $email);
-    $confirm_url = Url::fromRoute('lettermint_campaign.confirm', ['token' => $token])
-      ->setAbsolute()
-      ->toString();
+    $langcode = $account->getPreferredLangcode();
+    $confirm_url = $this->consentTokens
+      ->confirmationUrl($subscription, $email, $langcode);
     $this->confirmationMailer
       ->sendConfirmation($account, $topic, $confirm_url, $reminder);
   }

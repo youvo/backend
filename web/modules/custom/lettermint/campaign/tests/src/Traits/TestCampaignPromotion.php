@@ -46,6 +46,11 @@ class TestCampaignPromotion extends CampaignPromotionBase {
   public array $teasers = [];
 
   /**
+   * A callback that teaser() calls with the entity, to probe its context.
+   */
+  public ?\Closure $onTeaser = NULL;
+
+  /**
    * Whether select() throws instead of returning the items.
    */
   public bool $failsToSelect = FALSE;
@@ -113,12 +118,15 @@ class TestCampaignPromotion extends CampaignPromotionBase {
   }
 
   /**
-   * Gets the teaser the test gave the entity, else none.
+   * Calls the test's probe, then gets the teaser the test gave, if any.
    *
    * @return array{subtitle: string|null, description: string|null, image_url: string|null}
    *   The teaser.
    */
   public function teaser(EntityInterface $entity): array {
+    if ($this->onTeaser !== NULL) {
+      ($this->onTeaser)($entity);
+    }
     return $this->teasers[$entity->id()] ?? parent::teaser($entity);
   }
 

@@ -1,0 +1,13 @@
+uuid: 03718774-f37a-482d-bef7-b7ba30fc9504
+langcode: en
+status: true
+dependencies:
+  module:
+    - lettermint_campaign
+_core:
+  default_config_hash: fngrShpU5gBRZO_yiZnxNZc_-tUzU4AL6jzIvP9OBCk
+id: lettermint_campaign.lettermint_campaign
+target_entity_type_id: lettermint_campaign
+target_bundle: lettermint_campaign
+default_langcode: site_default
+language_alterable: true

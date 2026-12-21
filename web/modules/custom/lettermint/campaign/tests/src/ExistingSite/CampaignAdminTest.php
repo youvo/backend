@@ -5,6 +5,8 @@ namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Form\FormState;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Language\LanguageInterface;
+use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint_campaign\CampaignPromotionManager;
 use Drupal\lettermint_campaign\Entity\Campaign;
@@ -94,14 +96,30 @@ class CampaignAdminTest extends ExistingSiteBase {
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()
       ->optionExists('audience[plugin_id]', 'topic_subscribers');
-    $this->submitForm([
+    // On a multilingual site the language select offers only configured
+    // languages and starts at the site's default.
+    $language_manager = $this->container->get('language_manager');
+    $default_langcode = $language_manager->getDefaultLanguage()->getId();
+    $other_langcodes = array_diff(array_keys($language_manager->getLanguages()), [$default_langcode]);
+    $values = [
       'label[0][value]' => $label,
       'subject[0][value]' => "O'Neil's news",
       'preheader[0][value]' => 'What is new',
       'body[0][value]' => "Hello O'Neil & friends",
       'topic' => $this->topic->id(),
-    ], (string) $this->t('Save'));
+    ];
+    $expected_langcode = $default_langcode;
+    if ($other_langcodes !== []) {
+      $this->assertSession()
+        ->fieldValueEquals('langcode[0][value]', $default_langcode);
+      $this->assertSession()
+        ->optionNotExists('langcode[0][value]', LanguageInterface::LANGCODE_NOT_SPECIFIED);
+      $expected_langcode = reset($other_langcodes);
+      $values['langcode[0][value]'] = $expected_langcode;
+    }
+    $this->submitForm($values, (string) $this->t('Save'));
     $campaign = $this->loadCampaignByLabel($label);
+    $this->assertSame($expected_langcode, $campaign->language()->getId());
     $this->assertSame(CampaignInterface::STATUS_DRAFT, $campaign->getStatus());
     $this->assertSame("O'Neil's news", $campaign->getSubject());
     $this->assertSame('What is new', $campaign->getPreheader());
@@ -164,6 +182,30 @@ class CampaignAdminTest extends ExistingSiteBase {
     $this->assertSession()->pageTextContains((string) $past_message);
     $campaign = $this->reloadCampaign($campaign);
     $this->assertSame(CampaignInterface::STATUS_DRAFT, $campaign->getStatus());
+  }
+
+  /**
+   * Tests that the list and the schedule form warn without a sending token.
+   */
+  public function testWarnsWithoutSendingToken(): void {
+
+    $campaign = $this->createCampaign(['topic' => $this->topic->id()]);
+    $warning = (string) $this->t('No Lettermint sending token is set. Scheduled campaigns start at their time, but their emails wait until a sending token is set in settings.php.');
+    $settings = Settings::getAll();
+    $lettermint = $settings['lettermint'] ?? [];
+
+    try {
+      new Settings(['lettermint' => ['sending_token' => NULL] + $lettermint] + $settings);
+      $output = $this->renderListAndScheduleForm($campaign);
+      $this->assertSame(2, substr_count($output, $warning));
+
+      new Settings(['lettermint' => ['sending_token' => 'lm_sending_test'] + $lettermint] + $settings);
+      $output = $this->renderListAndScheduleForm($campaign);
+      $this->assertStringNotContainsString($warning, $output);
+    }
+    finally {
+      new Settings($settings);
+    }
   }
 
   /**
@@ -408,6 +450,21 @@ class CampaignAdminTest extends ExistingSiteBase {
     finally {
       $this->container->get('account_switcher')->switchBack();
     }
+  }
+
+  /**
+   * Renders the campaign list and a campaign's schedule form in the process.
+   */
+  protected function renderListAndScheduleForm(CampaignInterface $campaign): string {
+    $list = $this->container
+      ->get('entity_type.manager')
+      ->getListBuilder('lettermint_campaign')
+      ->render();
+    $form = $this->container
+      ->get('entity.form_builder')
+      ->getForm($campaign, 'schedule');
+    $renderer = $this->container->get('renderer');
+    return $renderer->renderInIsolation($list) . $renderer->renderInIsolation($form);
   }
 
   /**

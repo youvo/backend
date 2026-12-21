@@ -24,7 +24,8 @@ use Drupal\views\EntityViewsData;
  * Defines the campaign entity.
  *
  * One curated send to the subscribers of a topic, through the topic's
- * broadcast route.
+ * broadcast route. A campaign is written in one language, its langcode; every
+ * message of it renders in that language.
  */
 #[ContentEntityType(
   id: 'lettermint_campaign',
@@ -36,6 +37,7 @@ use Drupal\views\EntityViewsData;
     'id' => 'id',
     'uuid' => 'uuid',
     'label' => 'label',
+    'langcode' => 'langcode',
     'owner' => 'uid',
   ],
   handlers: [
@@ -333,6 +335,17 @@ class Campaign extends ContentEntityBase implements CampaignInterface {
       ->setLabel(new TranslatableMarkup('Body'))
       ->setDescription(new TranslatableMarkup('The text above the promoted content. Use absolute URLs for links.'))
       ->setDisplayOptions('form', ['type' => 'text_textarea', 'weight' => 4]);
+
+    // The whole mail renders in this language. Only configured languages: a
+    // locked one such as "Not specified" has no templates or URLs of its own.
+    $fields['langcode'] = BaseFieldDefinition::create('language')
+      ->setLabel(new TranslatableMarkup('Language'))
+      ->setDescription(new TranslatableMarkup('The language of the mail: its texts, links and footer.'))
+      ->setDisplayOptions('form', [
+        'type' => 'language_select',
+        'weight' => 5,
+        'settings' => ['include_locked' => FALSE],
+      ]);
 
     $fields['audience'] = BaseFieldDefinition::create('lettermint_campaign_plugin')
       ->setLabel(new TranslatableMarkup('Audience'))

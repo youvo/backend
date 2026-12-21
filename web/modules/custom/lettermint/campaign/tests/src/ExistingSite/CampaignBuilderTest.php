@@ -5,6 +5,8 @@ namespace Drupal\Tests\lettermint_campaign\ExistingSite;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Plugin\Exception\PluginNotFoundException;
 use Drupal\Component\Utility\Html;
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
@@ -68,6 +70,11 @@ class CampaignBuilderTest extends ExistingSiteBase {
   protected LoggerInterface&MockObject $logger;
 
   /**
+   * The config override language before the test, restored after it.
+   */
+  protected ?LanguageInterface $originalOverride;
+
+  /**
    * Creates the topic, the promotions and the stub promotion manager.
    */
   protected function setUp(): void {
@@ -93,15 +100,26 @@ class CampaignBuilderTest extends ExistingSiteBase {
 
     $time = $this->createMock(TimeInterface::class);
     $time->method('getCurrentTime')->willReturn(time());
-    $this->consentTokens = new ConsentTokens(Settings::getHashSalt(), $time);
+    $this->consentTokens = new ConsentTokens(
+      $this->container->get('language_manager'),
+      Settings::getHashSalt(),
+      $time,
+    );
     $this->logger = $this->createMock(LoggerInterface::class);
+    $this->originalOverride = $this->container
+      ->get('language_manager')
+      ->getConfigOverrideLanguage();
   }
 
   /**
-   * Deletes the topic after its campaigns.
+   * Deletes the topic after its campaigns and restores the render context.
    */
   protected function tearDown(): void {
     $this->deleteCampaignTopics();
+    $this->container->get('theme.manager')->resetActiveTheme();
+    $this->container
+      ->get('language_manager')
+      ->setConfigOverrideLanguage($this->originalOverride);
     parent::tearDown();
   }
 
@@ -172,7 +190,8 @@ class CampaignBuilderTest extends ExistingSiteBase {
     $this->assertStringContainsString('A preheader &amp; more', $content->html);
     $body = 'Hello O&#039;Neil &amp; &lt;b&gt;friends&lt;/b&gt;';
     $this->assertStringContainsString($body, $content->html);
-    $preferences_url = $this->consentTokens->preferencesUrl($recipient);
+    $preferences_url = $this->consentTokens
+      ->preferencesUrl($recipient, $campaign->language()->getId());
     $this->assertStringContainsString(Html::escape($preferences_url), $content->html);
     // Every link is absolute; a site's theme may add its own, such as a logo.
     preg_match_all('/href="([^"]*)"/', $content->html, $matches);
@@ -239,7 +258,8 @@ class CampaignBuilderTest extends ExistingSiteBase {
     $staff_content = $builder->build($staff_message);
     $this->assertSame('[Test] Spring news', $staff_content->subject);
     $this->assertStringNotContainsString('/lettermint/preferences/', $staff_content->html);
-    $staff_preferences_url = $this->consentTokens->preferencesUrl($staff);
+    $staff_preferences_url = $this->consentTokens
+      ->preferencesUrl($staff, $campaign->language()->getId());
     $this->assertStringNotContainsString(Html::escape($staff_preferences_url), $staff_content->html);
 
     $this->assertSame([NULL, (int) $staff->id()], $this->firstPromotion->recipientIds);
@@ -334,6 +354,110 @@ class CampaignBuilderTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a campaign renders in its language and the default theme.
+   *
+   * The process has another theme and an English config override, as after
+   * an admin page with automated_cron. Each recipient prefers the other
+   * language: the campaign's language wins. Both are back after the builds.
+   */
+  public function testRendersInCampaignLanguageAndDefaultTheme(): void {
+
+    $language_manager = $this->container->get('language_manager');
+    $english = $language_manager->getLanguage('en');
+    if ($english === NULL || $language_manager->getLanguage('de') === NULL) {
+      $this->markTestSkipped('The site has no German and English languages.');
+    }
+    $default_theme = (string) $this->container
+      ->get('config.factory')
+      ->get('system.theme')
+      ->get('default');
+    $other_themes = array_diff(
+      array_keys($this->container->get('theme_handler')->listInfo()),
+      [$default_theme],
+    );
+    if ($other_themes === []) {
+      $this->markTestSkipped('The site has only one theme.');
+    }
+    $other_theme = in_array('gin', $other_themes, TRUE) ? 'gin' : reset($other_themes);
+
+    $theme_manager = $this->container->get('theme.manager');
+    $active_theme = $this->container
+      ->get('theme.initialization')
+      ->getActiveThemeByName($other_theme);
+    $theme_manager->setActiveTheme($active_theme);
+    $language_manager->setConfigOverrideLanguage($english);
+    $translation = $this->container->get('string_translation');
+    /** @var \ArrayObject<int, array<string, string>> $teaser_contexts */
+    $teaser_contexts = new \ArrayObject();
+    $probe = static function (EntityInterface $entity) use ($teaser_contexts, $theme_manager, $translation): void {
+      $teaser_contexts[] = [
+        'theme' => $theme_manager->getActiveTheme()->getName(),
+        'langcode' => $entity->language()->getId(),
+        'string' => (string) $translation->translate('Manage preferences'),
+      ];
+    };
+    $this->firstPromotion->onTeaser = $probe;
+
+    // A translatable target with an English translation.
+    $target = $this->createAwkwardUser([], ['langcode' => 'de']);
+    $target->addTranslation('en')->save();
+    $this->firstPromotion->items = [new PromotionItem($target, 'editorial')];
+    $builder = $this->createBuilder();
+
+    $other_langcodes = ['de' => 'en', 'en' => 'de'];
+    $preferences_paths = [];
+    foreach ($other_langcodes as $langcode => $other_langcode) {
+      $campaign = $this->createPromotingCampaign();
+      $campaign->set('langcode', $langcode)->save();
+      $recipient = $this->createAwkwardUser([], [
+        'preferred_langcode' => $other_langcode,
+      ]);
+      $this->assertSame($other_langcode, $recipient->getPreferredLangcode());
+      $message = $this->createCampaignMessage($campaign, $recipient);
+      $teaser_contexts->exchangeArray([]);
+
+      $html = $builder->build($message)->html;
+
+      $string = $translation
+        ->translate('Manage preferences', [], ['langcode' => $langcode]);
+      $expected_context = [
+        'theme' => $default_theme,
+        'langcode' => $langcode,
+        'string' => (string) $string,
+      ];
+      $this->assertSame([$expected_context], $teaser_contexts->getArrayCopy());
+      $preferences_url = $this->consentTokens
+        ->preferencesUrl($recipient, $langcode);
+      $this->assertStringContainsString(Html::escape($preferences_url), $html);
+      $preferences_paths[$langcode] = strstr($preferences_url, '/lettermint/', TRUE);
+      $target_url = $target->getTranslation($langcode)
+        ->toUrl()
+        ->setAbsolute()
+        ->toString();
+      $links = $this->messageLinks($message);
+      $this->assertSame($target_url, reset($links)->getDestinationUrl());
+      $this->assertStringContainsString(Html::escape($target_url), $html);
+    }
+    // The site tells the languages apart in strings and URLs.
+    $this->assertNotSame($preferences_paths['de'], $preferences_paths['en']);
+    $german = $translation
+      ->translate('Manage preferences', [], ['langcode' => 'de']);
+    $this->assertNotSame('Manage preferences', (string) $german);
+
+    // The theme and the config override are back; the string language is
+    // back at the negotiated language, as the request subscriber sets it.
+    $restored_theme = $theme_manager->getActiveTheme();
+    $this->assertSame($other_theme, $restored_theme->getName());
+    $restored_override = $language_manager->getConfigOverrideLanguage();
+    $this->assertSame('en', $restored_override?->getId());
+    $current_langcode = $language_manager->getCurrentLanguage()->getId();
+    $current_string = $translation
+      ->translate('Manage preferences', [], ['langcode' => $current_langcode]);
+    $default_string = $translation->translate('Manage preferences');
+    $this->assertSame((string) $current_string, (string) $default_string);
+  }
+
+  /**
    * Tests that a target gone since selection renders with its stored URL.
    */
   public function testMissingTargetRendersUrl(): void {
@@ -423,10 +547,12 @@ class CampaignBuilderTest extends ExistingSiteBase {
       'lettermint_campaign',
       [],
       $this->consentTokens,
+      $this->container->get('entity.repository'),
       $this->container->get('entity_type.manager'),
       $this->container->get('lock'),
       $this->logger,
       $this->promotionManager,
+      $this->container->get('lettermint.mail_render_context'),
       $this->container->get('renderer'),
     );
   }

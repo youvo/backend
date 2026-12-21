@@ -1,0 +1,10 @@
+langcode: en
+status: true
+dependencies:
+  module:
+    - lettermint_campaign
+id: lettermint_campaign.lettermint_campaign
+target_entity_type_id: lettermint_campaign
+target_bundle: lettermint_campaign
+default_langcode: site_default
+language_alterable: true

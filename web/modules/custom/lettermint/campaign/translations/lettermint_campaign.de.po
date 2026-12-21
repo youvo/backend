@@ -321,6 +321,9 @@ msgstr "Kampagnen"
 msgid "The internal title, which recipients never see."
 msgstr "Der interne Titel, den Empfänger nie sehen."
 
+msgid "The language of the mail: its texts, links and footer."
+msgstr "Die Sprache der E-Mail: ihre Texte, Links und Fußzeile."
+
 msgid "The subscribers of the topic receive the campaign through its route and from its sender."
 msgstr "Die Abonnenten des Themas erhalten die Kampagne über dessen Route und von dessen Absender."
 
@@ -512,3 +515,6 @@ msgid "based on 1 tracked message"
 msgid_plural "based on @count tracked messages"
 msgstr[0] "basierend auf 1 erfassten Nachricht"
 msgstr[1] "basierend auf @count erfassten Nachrichten"
+
+msgid "No Lettermint sending token is set. Scheduled campaigns start at their time, but their emails wait until a sending token is set in settings.php."
+msgstr "Es ist kein Lettermint Sending-Token gesetzt. Geplante Kampagnen starten zu ihrer Zeit, aber ihre E-Mails warten, bis ein Sending-Token in der settings.php gesetzt ist."

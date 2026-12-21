@@ -3,13 +3,16 @@
 namespace Drupal\lettermint_campaign\Plugin\BroadcastBuilder;
 
 use Drupal\Component\Plugin\Exception\PluginNotFoundException;
+use Drupal\Core\Entity\EntityRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Plugin\PluginBase;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint\Service\MailRenderContext;
 use Drupal\lettermint_broadcast\Attribute\BroadcastBuilder;
 use Drupal\lettermint_broadcast\BroadcastContent;
 use Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface;
@@ -30,9 +33,11 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * lock per message keeps two concurrent builds from both writing rows. The
  * message itself is never saved here.
  *
- * The mail renders in the theme and language of the process that runs the
- * broadcast queue. Run cron under drush, which uses the default theme, so a
- * site theme's override of the template applies.
+ * The mail renders in the campaign's language and the site's default theme,
+ * whatever theme and language the process that runs the broadcast queue has:
+ * the selection, the topic, the promoted entities' translations and every
+ * URL follow the campaign's language. The rendered elements must not carry
+ * #cache keys, see MailRenderContext.
  *
  * A message whose campaign or topic is gone throws, which fails only that
  * message.
@@ -63,10 +68,12 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
     $plugin_id,
     $plugin_definition,
     protected ConsentTokens $consentTokens,
+    protected EntityRepositoryInterface $entityRepository,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected LockBackendInterface $lock,
     protected LoggerInterface $logger,
     protected CampaignPromotionManager $promotionManager,
+    protected MailRenderContext $renderContext,
     protected RendererInterface $renderer,
   ) {
     parent::__construct($configuration, $plugin_id, $plugin_definition);
@@ -81,10 +88,12 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
       $plugin_id,
       $plugin_definition,
       $container->get('lettermint_campaign.consent_tokens'),
+      $container->get('entity.repository'),
       $container->get('entity_type.manager'),
       $container->get('lock'),
       $container->get('logger.channel.lettermint'),
       $container->get('plugin.manager.lettermint_campaign_promotion'),
+      $container->get('lettermint.mail_render_context'),
       $container->get('renderer'),
     );
   }
@@ -102,20 +111,39 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
       throw new \RuntimeException('A campaign message must be saved before it is built.');
     }
     $campaign = $this->loadCampaign($message);
+    $recipient = $this->loadRecipient($message);
+
+    $render = fn (LanguageInterface $language): BroadcastContent =>
+      $this->render($message, $campaign, $recipient, $language->getId());
+    return $this->renderContext->run($campaign->language()->getId(), $render);
+  }
+
+  /* Rendering. */
+
+  /**
+   * Renders the mail of a campaign message inside the render context.
+   *
+   * The topic is loaded here, so its config translation applies.
+   *
+   * @throws \RuntimeException
+   *   When the campaign's topic is gone or another build holds the lock.
+   */
+  protected function render(LettermintMessageInterface $message, CampaignInterface $campaign, ?UserInterface $recipient, string $langcode): BroadcastContent {
+
     $topic = $campaign->getTopic();
     if ($topic === NULL) {
       throw new \RuntimeException(sprintf('The topic of campaign %s of message %s is gone.', $campaign->id(), $message->id()));
     }
 
-    $recipient = $this->loadRecipient($message);
     $links = $this->loadLinks($message);
     if ($links === []) {
-      $links = $this->selectOnce($message, $campaign, $recipient);
+      $links = $this->selectOnce($message, $campaign, $recipient, $langcode);
     }
 
     $preferences_url = NULL;
     if ($recipient !== NULL && !$message->isTest()) {
-      $preferences_url = $this->consentTokens->preferencesUrl($recipient);
+      $preferences_url = $this->consentTokens
+        ->preferencesUrl($recipient, $langcode);
     }
     $body = NULL;
     if ($campaign->getBody() !== '') {
@@ -130,7 +158,7 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
       '#subject' => $campaign->getSubject(),
       '#preheader' => $campaign->getPreheader(),
       '#body' => $body,
-      '#items' => $this->renderItems($links),
+      '#items' => $this->renderItems($links, $langcode),
       '#preferences_url' => $preferences_url,
     ];
     $html = (string) $this->renderer->renderInIsolation($build);
@@ -146,105 +174,24 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
     );
   }
 
-  /* Selection. */
-
-  /**
-   * Writes the links of a message that has none, under the message's lock.
-   *
-   * The rows are checked again under the lock: a concurrent build may have
-   * written them meanwhile.
-   *
-   * @return \Drupal\lettermint\Entity\LettermintMessageLinkInterface[]
-   *   The links in message order.
-   *
-   * @throws \RuntimeException
-   *   When another build holds the lock after a short wait.
-   */
-  protected function selectOnce(LettermintMessageInterface $message, CampaignInterface $campaign, ?UserInterface $recipient): array {
-
-    $lock_name = 'lettermint_campaign_build:' . $message->id();
-    $timeout = static::LOCK_TIMEOUT;
-    if (!$this->lock->acquire($lock_name, $timeout)) {
-      $still_locked = $this->lock->wait($lock_name, static::LOCK_WAIT);
-      if ($still_locked || !$this->lock->acquire($lock_name, $timeout)) {
-        throw new \RuntimeException(sprintf('Another build holds the lock of message %s.', $message->id()));
-      }
-    }
-
-    try {
-      $links = $this->loadLinks($message);
-      if ($links === []) {
-        $this->writeLinks($message, $campaign, $recipient);
-        $links = $this->loadLinks($message);
-      }
-      return $links;
-    }
-    finally {
-      $this->lock->release($lock_name);
-    }
-  }
-
-  /**
-   * Selects the promoted entities and writes them as the message's links.
-   *
-   * Every promotion selects and gives the URLs of its entities before the
-   * first row is written, so a promotion whose select() or url() throws
-   * leaves no rows. A promotion whose plugin is gone is skipped.
-   */
-  protected function writeLinks(LettermintMessageInterface $message, CampaignInterface $campaign, ?UserInterface $recipient): void {
-
-    $rows = [];
-    foreach ($campaign->getPromotions() as $promotion) {
-      $plugin_id = $promotion['plugin_id'];
-      $settings = $promotion['settings'];
-      try {
-        $plugin = $this->promotionManager
-          ->createInstance($plugin_id, $settings);
-      }
-      catch (PluginNotFoundException) {
-        $this->logMissingPlugin($plugin_id, $campaign);
-        continue;
-      }
-      if (!$plugin instanceof CampaignPromotionInterface) {
-        $this->logMissingPlugin($plugin_id, $campaign);
-        continue;
-      }
-      foreach ($plugin->select($campaign, $recipient, $settings) as $item) {
-        $rows[] = [
-          'message' => $message->id(),
-          'destination_url' => $plugin->url($item->entity),
-          'target_type' => $item->entity->getEntityTypeId(),
-          'target_id' => (string) $item->entity->id(),
-          'position' => count($rows) + 1,
-          'reason' => $item->reason,
-          'plugin' => $plugin->getPluginId(),
-        ];
-      }
-    }
-
-    $storage = $this->entityTypeManager->getStorage('lettermint_message_link');
-    foreach ($rows as $row) {
-      $storage->create($row)->save();
-    }
-  }
-
-  /* Rendering. */
-
   /**
    * Gets the label, the stored URL and the teaser of each link.
    *
-   * The label and the teaser come from the target entity as it is now, the
-   * teaser from the promotion that selected it. A target that is gone shows
-   * its stored URL, so the message still renders the same links; it has no
-   * teaser, nor has a target whose promotion plugin is gone.
+   * The label and the teaser come from the target entity as it is now, in
+   * its translation of the campaign's language, the teaser from the promotion
+   * that selected it. A target that is gone shows its stored URL, so the
+   * message still renders the same links; it has no teaser, nor has a target
+   * whose promotion plugin is gone.
    *
    * @param \Drupal\lettermint\Entity\LettermintMessageLinkInterface[] $links
    *   The links in message order.
+   * @param string $langcode
+   *   The campaign's language.
    *
    * @return list<array{label: string, url: string, subtitle: string|null, description: string|null, image_url: string|null}>
    *   The items of the template.
    */
-  protected function renderItems(array $links): array {
+  protected function renderItems(array $links, string $langcode): array {
 
     $promotions = [];
     $items = [];
@@ -265,6 +212,8 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
       ];
       $plugin_id = (string) $link->get('plugin')->value;
       if ($target !== NULL) {
+        $target = $this->entityRepository
+          ->getTranslationFromContext($target, $langcode);
         $promotions[$plugin_id] ??= $this->loadPromotion($plugin_id);
         $teaser = $promotions[$plugin_id]?->teaser($target) ?? $teaser;
       }
@@ -289,6 +238,92 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
       return NULL;
     }
     return $plugin instanceof CampaignPromotionInterface ? $plugin : NULL;
+  }
+
+  /* Selection. */
+
+  /**
+   * Writes the links of a message that has none, under the message's lock.
+   *
+   * The rows are checked again under the lock: a concurrent build may have
+   * written them meanwhile.
+   *
+   * @return \Drupal\lettermint\Entity\LettermintMessageLinkInterface[]
+   *   The links in message order.
+   *
+   * @throws \RuntimeException
+   *   When another build holds the lock after a short wait.
+   */
+  protected function selectOnce(LettermintMessageInterface $message, CampaignInterface $campaign, ?UserInterface $recipient, string $langcode): array {
+
+    $lock_name = 'lettermint_campaign_build:' . $message->id();
+    $timeout = static::LOCK_TIMEOUT;
+    if (!$this->lock->acquire($lock_name, $timeout)) {
+      $still_locked = $this->lock->wait($lock_name, static::LOCK_WAIT);
+      if ($still_locked || !$this->lock->acquire($lock_name, $timeout)) {
+        throw new \RuntimeException(sprintf('Another build holds the lock of message %s.', $message->id()));
+      }
+    }
+
+    try {
+      $links = $this->loadLinks($message);
+      if ($links === []) {
+        $this->writeLinks($message, $campaign, $recipient, $langcode);
+        $links = $this->loadLinks($message);
+      }
+      return $links;
+    }
+    finally {
+      $this->lock->release($lock_name);
+    }
+  }
+
+  /**
+   * Selects the promoted entities and writes them as the message's links.
+   *
+   * Every promotion selects and gives the URLs of its entities before the
+   * first row is written, so a promotion whose select() or url() throws
+   * leaves no rows. A promotion whose plugin is gone is skipped. url() gets
+   * the entity's translation in the campaign's language, so the stored URL
+   * links to that translation.
+   */
+  protected function writeLinks(LettermintMessageInterface $message, CampaignInterface $campaign, ?UserInterface $recipient, string $langcode): void {
+
+    $rows = [];
+    foreach ($campaign->getPromotions() as $promotion) {
+      $plugin_id = $promotion['plugin_id'];
+      $settings = $promotion['settings'];
+      try {
+        $plugin = $this->promotionManager
+          ->createInstance($plugin_id, $settings);
+      }
+      catch (PluginNotFoundException) {
+        $this->logMissingPlugin($plugin_id, $campaign);
+        continue;
+      }
+      if (!$plugin instanceof CampaignPromotionInterface) {
+        $this->logMissingPlugin($plugin_id, $campaign);
+        continue;
+      }
+      foreach ($plugin->select($campaign, $recipient, $settings) as $item) {
+        $translation = $this->entityRepository
+          ->getTranslationFromContext($item->entity, $langcode);
+        $rows[] = [
+          'message' => $message->id(),
+          'destination_url' => $plugin->url($translation),
+          'target_type' => $item->entity->getEntityTypeId(),
+          'target_id' => (string) $item->entity->id(),
+          'position' => count($rows) + 1,
+          'reason' => $item->reason,
+          'plugin' => $plugin->getPluginId(),
+        ];
+      }
+    }
+
+    $storage = $this->entityTypeManager->getStorage('lettermint_message_link');
+    foreach ($rows as $row) {
+      $storage->create($row)->save();
+    }
   }
 
   /* Loading. */

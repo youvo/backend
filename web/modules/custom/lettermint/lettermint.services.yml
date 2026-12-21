@@ -3,6 +3,8 @@ services:
   # Lettermint API client and logging.
   lettermint.client_factory:
     class: Drupal\lettermint\Service\LettermintClientFactory
+    arguments:
+      - '@http_client_factory'
   Drupal\lettermint\Service\LettermintClientFactory: '@lettermint.client_factory'
 
   logger.channel.lettermint:
@@ -60,6 +62,17 @@ services:
     tags:
       - { name: event_subscriber }
 
+  # Rendering: the theme and language of mails rendered outside a request.
+  lettermint.mail_render_context:
+    class: Drupal\lettermint\Service\MailRenderContext
+    arguments:
+      - '@config.factory'
+      - '@language_manager'
+      - '@theme.initialization'
+      - '@theme.manager'
+      - '@string_translation'
+  Drupal\lettermint\Service\MailRenderContext: '@lettermint.mail_render_context'
+
   # Suppressions: the mirror of Lettermint's suppression list.
   lettermint.suppression_mirror:
     class: Drupal\lettermint\Service\SuppressionMirror
@@ -92,6 +105,7 @@ services:
       - '@database'
       - '@event_dispatcher'
       - '@logger.channel.lettermint'
+      - '@module_handler'
       - '@state'
       - '@lettermint.webhook_config'
   Drupal\lettermint\Service\WebhookHealth: '@lettermint.webhook_health'

@@ -3,6 +3,7 @@
 namespace Drupal\lettermint_campaign\Service;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\Url;
@@ -40,6 +41,7 @@ class ConsentTokens {
   const int CONFIRMATION_LIFETIME = 604800;
 
   public function __construct(
+    protected LanguageManagerInterface $languageManager,
     protected string $salt,
     protected TimeInterface $time,
   ) {}
@@ -47,8 +49,8 @@ class ConsentTokens {
   /**
    * Creates the service with the site's hash salt.
    */
-  public static function fromSettings(TimeInterface $time): static {
-    return new static(Settings::getHashSalt(), $time);
+  public static function fromSettings(LanguageManagerInterface $language_manager, TimeInterface $time): static {
+    return new static($language_manager, Settings::getHashSalt(), $time);
   }
 
   /**
@@ -61,12 +63,13 @@ class ConsentTokens {
 
   /**
    * Gets the absolute URL of a user's preference page, for mail footers.
+   *
+   * The URL is in the language of the mail, not of the process that renders
+   * it, such as cron.
    */
-  public function preferencesUrl(AccountInterface $account): string {
+  public function preferencesUrl(AccountInterface $account, string $langcode): string {
     $token = $this->preferences($account);
-    return Url::fromRoute('lettermint_campaign.preferences', ['token' => $token])
-      ->setAbsolute()
-      ->toString();
+    return $this->absoluteUrl('lettermint_campaign.preferences', $token, $langcode);
   }
 
   /**
@@ -80,6 +83,21 @@ class ConsentTokens {
   public function confirmation(SubscriptionInterface $subscription, string $email): string {
     $id = (int) $subscription->id();
     return $this->sign(static::PURPOSE_CONFIRMATION, $id, static::CONFIRMATION_LIFETIME, $email);
+  }
+
+  /**
+   * Gets the absolute URL of a confirm page, for the confirmation mail.
+   *
+   * @param \Drupal\lettermint_campaign\Entity\SubscriptionInterface $subscription
+   *   The pending subscription.
+   * @param string $email
+   *   The address the confirmation mail goes to.
+   * @param string $langcode
+   *   The language of the mail.
+   */
+  public function confirmationUrl(SubscriptionInterface $subscription, string $email, string $langcode): string {
+    $token = $this->confirmation($subscription, $email);
+    return $this->absoluteUrl('lettermint_campaign.confirm', $token, $langcode);
   }
 
   /**
@@ -143,6 +161,21 @@ class ConsentTokens {
       return NULL;
     }
     return $verified['expires'] - static::CONFIRMATION_LIFETIME;
+  }
+
+  /**
+   * Builds the absolute URL of a token route in a language.
+   *
+   * Without the language option the URL would get the negotiated language of
+   * the process.
+   */
+  protected function absoluteUrl(string $route_name, string $token, string $langcode): string {
+    $options = [
+      'absolute' => TRUE,
+      'language' => $this->languageManager->getLanguage($langcode),
+    ];
+    $url = Url::fromRoute($route_name, ['token' => $token], $options);
+    return $url->toString();
   }
 
   /**

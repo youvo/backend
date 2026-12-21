@@ -3,6 +3,7 @@
 namespace Drupal\Tests\lettermint_campaign\Unit;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Service\ConsentTokens;
@@ -108,7 +109,11 @@ class ConsentTokensTest extends UnitTestCase {
     }
 
     // Another salt signs differently.
-    $other_salt = new ConsentTokens('other-salt', $this->time(static::NOW));
+    $other_salt = new ConsentTokens(
+      $this->createMock(LanguageManagerInterface::class),
+      'other-salt',
+      $this->time(static::NOW),
+    );
     $this->assertNull($other_salt->verifyConfirmation("$id.$expires.$hmac", static::EMAIL));
   }
 
@@ -139,7 +144,11 @@ class ConsentTokensTest extends UnitTestCase {
    * Builds the tokens service at a fixed time.
    */
   protected function tokens(int $now): ConsentTokens {
-    return new ConsentTokens('test-salt', $this->time($now));
+    return new ConsentTokens(
+      $this->createMock(LanguageManagerInterface::class),
+      'test-salt',
+      $this->time($now),
+    );
   }
 
   /**

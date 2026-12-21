@@ -447,7 +447,11 @@ class PreferencesTest extends ExistingSiteBase {
     $direct_topic = $this->directTopic;
     $user = $this->createAwkwardUser();
     $this->subscribe($user, $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
-    $url = $this->tokens->preferencesUrl($user);
+    $langcode = $this->container
+      ->get('language_manager')
+      ->getDefaultLanguage()
+      ->getId();
+    $url = $this->tokens->preferencesUrl($user, $langcode);
     $this->assertMatchesRegularExpression('#^https?://[^/]+/lettermint/preferences/[0-9]+\.[0-9]+\.[0-9a-f]{64}$#', $url);
 
     $path = (string) parse_url($url, PHP_URL_PATH);
@@ -673,7 +677,11 @@ class PreferencesTest extends ExistingSiteBase {
   protected function tokensAt(int $now): ConsentTokens {
     $time = $this->createMock(TimeInterface::class);
     $time->method('getCurrentTime')->willReturn($now);
-    return new ConsentTokens(Settings::getHashSalt(), $time);
+    return new ConsentTokens(
+      $this->container->get('language_manager'),
+      Settings::getHashSalt(),
+      $time,
+    );
   }
 
   /**

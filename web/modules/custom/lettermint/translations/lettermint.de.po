@@ -44,6 +44,9 @@ msgstr "Webhook"
 msgid "Accept webhook requests"
 msgstr "Webhook-Anfragen annehmen"
 
+msgid "Switch this off to pause receiving. Lettermint retries refused events for about 14 hours; deliveries still refused then fail and can be retried within 7 days with <code>drush lettermint:webhook:retry --failed</code>."
+msgstr "Ausschalten, um den Empfang zu pausieren. Lettermint wiederholt abgewiesene Ereignisse etwa 14 Stunden lang; danach noch abgewiesene Zustellungen schlagen fehl und lassen sich innerhalb von 7 Tagen mit <code>drush lettermint:webhook:retry --failed</code> erneut senden."
+
 msgid "Process webhook events"
 msgstr "Webhook-Ereignisse verarbeiten"
 
@@ -106,6 +109,15 @@ msgstr "Zustellmodus"
 
 msgid "Live"
 msgstr "Live"
+
+msgid "Sandbox"
+msgstr "Sandbox"
+
+msgid "Both"
+msgstr "Beide"
+
+msgid "The messages whose events the webhook sends: those of a live project, of a sandbox project, or both. <code>drush lettermint:sync</code> applies it to the webhook."
+msgstr "Die Nachrichten, deren Ereignisse der Webhook sendet: die eines Live-Projekts, eines Sandbox-Projekts oder beider. <code>drush lettermint:sync</code> überträgt die Einstellung auf den Webhook."
 
 msgid "In the Lettermint dashboard, open Webhooks and create a webhook with the settings above. Lettermint only delivers to public HTTPS URLs."
 msgstr "Im Lettermint-Dashboard „Webhooks“ öffnen und einen Webhook mit den obigen Einstellungen anlegen. Lettermint stellt nur an öffentliche HTTPS-URLs zu."
@@ -448,8 +460,8 @@ msgstr "Sperre für diese Route hinzugefügt"
 msgid "Suppression affecting this route removed"
 msgstr "Sperre für diese Route entfernt"
 
-msgid "Webhook requests are not accepted; Lettermint events are lost."
-msgstr "Webhook-Anfragen werden nicht angenommen; Lettermint-Ereignisse gehen verloren."
+msgid "Webhook requests are refused; Lettermint retries them for about 14 hours."
+msgstr "Webhook-Anfragen werden abgewiesen; Lettermint wiederholt sie etwa 14 Stunden lang."
 
 msgid "Webhook events are stored but not processed."
 msgstr "Webhook-Ereignisse werden gespeichert, aber nicht verarbeitet."
@@ -468,3 +480,9 @@ msgstr "Zustand des Lettermint-Webhooks"
 
 msgid "Lettermint webhook receiving"
 msgstr "Empfang des Lettermint-Webhooks"
+
+msgid "Lettermint PHP SDK"
+msgstr "Lettermint-PHP-SDK"
+
+msgid "The Lettermint module needs the Lettermint PHP SDK. Install it with Composer: <code>composer require lettermint/lettermint-php</code>."
+msgstr "Das Lettermint-Modul benötigt das Lettermint-PHP-SDK. Installation mit Composer: <code>composer require lettermint/lettermint-php</code>."

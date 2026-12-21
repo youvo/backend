@@ -18,6 +18,7 @@ services:
     class: Drupal\lettermint_campaign\Service\ConsentTokens
     factory: ['Drupal\lettermint_campaign\Service\ConsentTokens', 'fromSettings']
     arguments:
+      - '@language_manager'
       - '@datetime.time'
   Drupal\lettermint_campaign\Service\ConsentTokens: '@lettermint_campaign.consent_tokens'
 
@@ -25,7 +26,9 @@ services:
   lettermint_campaign.confirmation_mailer:
     class: Drupal\lettermint_campaign\Service\ConfirmationMailer
     arguments:
+      - '@entity_type.manager'
       - '@plugin.manager.mail'
+      - '@lettermint.mail_render_context'
   Drupal\lettermint_campaign\Service\ConfirmationMailerInterface: '@lettermint_campaign.confirmation_mailer'
 
   # Webhooks: unsubscribes and spam complaints from Lettermint.

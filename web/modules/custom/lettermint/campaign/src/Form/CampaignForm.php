@@ -9,6 +9,7 @@ use Drupal\Core\Entity\EntityRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeBundleInfoInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Form\SubformState;
+use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Plugin\PluginFormInterface;
 use Drupal\lettermint_campaign\CampaignAudienceManager;
 use Drupal\lettermint_campaign\CampaignPromotionManager;
@@ -20,10 +21,14 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 /**
  * Provides the form to add and edit a campaign.
  *
- * The topic, subject and preheader are base field widgets. The audience
- * and the promotions are built by hand: a select of the audience plugins and
- * a checkbox per promotion plugin, each with the plugin's settings form
- * below it, shown by #states.
+ * The topic, subject, preheader and language are base field widgets. The
+ * language select shows only on a site with more than one language, and
+ * there only while the content language settings of campaigns show it, as
+ * this module's optional config does; otherwise a campaign gets the default
+ * language of those settings, the site's default. The audience and the
+ * promotions are built by hand: a select of the audience plugins and a
+ * checkbox per promotion plugin, each with the plugin's settings form below
+ * it, shown by #states.
  */
 class CampaignForm extends ContentEntityForm {
 
@@ -45,6 +50,7 @@ class CampaignForm extends ContentEntityForm {
     protected CampaignAudienceManager $audienceManager,
     EntityRepositoryInterface $entity_repository,
     EntityTypeBundleInfoInterface $entity_type_bundle_info,
+    protected LanguageManagerInterface $languageManager,
     protected CampaignPromotionManager $promotionManager,
     TimeInterface $time,
   ) {
@@ -59,6 +65,7 @@ class CampaignForm extends ContentEntityForm {
       $container->get('plugin.manager.lettermint_campaign_audience'),
       $container->get('entity.repository'),
       $container->get('entity_type.bundle.info'),
+      $container->get('language_manager'),
       $container->get('plugin.manager.lettermint_campaign_promotion'),
       $container->get('datetime.time'),
     );
@@ -83,6 +90,8 @@ class CampaignForm extends ContentEntityForm {
       return $form;
     }
 
+    // The language module's form alter keeps a FALSE.
+    $form['langcode']['#access'] = $this->languageManager->isMultilingual();
     $this->buildAudience($form, $form_state, $campaign);
 
     $form['promotions'] = [

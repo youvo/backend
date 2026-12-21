@@ -6,10 +6,13 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Logger\RfcLoggerTrait;
 use Drupal\Core\Logger\RfcLogLevel;
+use Drupal\Core\Mail\MailManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Drupal\Core\Url;
+use Drupal\language\ConfigurableLanguageManagerInterface;
 use Drupal\lettermint\Entity\LettermintRoute;
 use Drupal\lettermint\Service\LettermintSync;
 use Drupal\lettermint_campaign\Entity\Subscription;
@@ -17,6 +20,7 @@ use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\Topic;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
 use Drupal\lettermint_campaign\Exception\SubscriptionRefusedException;
+use Drupal\lettermint_campaign\Service\ConfirmationMailer;
 use Drupal\lettermint_campaign\Service\ConsentTokens;
 use Drupal\lettermint_campaign\Service\SubscriptionManager;
 use Drupal\Tests\youvo\Traits\MailInterceptTrait;
@@ -998,6 +1002,73 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the cron reminder is in the recipient's language.
+   *
+   * The process runs in the site's default language. The topic label comes
+   * from the recipient's config translation and the confirm link has the
+   * recipient's language.
+   */
+  public function testReminderInRecipientLanguage(): void {
+
+    $language_manager = $this->container->get('language_manager');
+    if (!$language_manager instanceof ConfigurableLanguageManagerInterface) {
+      $this->markTestSkipped('The site has no language module.');
+    }
+    $english = $language_manager->getLanguage('en');
+    $default_langcode = $language_manager->getDefaultLanguage()->getId();
+    if ($english === NULL || $default_langcode === 'en') {
+      $this->markTestSkipped('The site has no English language besides its default.');
+    }
+    $topic = $this->doubleOptInTopic;
+    $english_label = "O'Neil & English topic " . $this->randomMachineName(8);
+    // Deleting the topic in tearDown() deletes its translation too.
+    $language_manager
+      ->getLanguageConfigOverride('en', $topic->getConfigDependencyName())
+      ->set('label', $english_label)
+      ->save();
+
+    $request_time = $this->container->get('datetime.time')->getRequestTime();
+    $now = $request_time - 10 * 365 * 86400;
+    $user = $this->createAwkwardUser();
+    $user->set('preferred_langcode', 'en')->save();
+    $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $this->backdate($subscription, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->interceptedMails = [];
+
+    $this->assertSame(1, $this->manager->remindPending($now));
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $this->assertStringContainsString($english_label, $mails[0]['subject']);
+    $default_label = (string) $topic->label();
+    $this->assertStringNotContainsString($default_label, $mails[0]['subject']);
+    $confirm_url = Url::fromRoute('lettermint_campaign.confirm', ['token' => 'TOKEN'], [
+      'absolute' => TRUE,
+      'language' => $english,
+    ]);
+    $confirm_prefix = str_replace('TOKEN', '', $confirm_url->toString());
+    $this->assertStringContainsString('href="' . $confirm_prefix, $mails[0]['html']);
+
+    // Core's mail manager switches no language; the core mailer does.
+    $mail_manager = $this->createMock(MailManagerInterface::class);
+    $has_english_label = $this->callback(
+      static fn (array $params) => $params['topic'] === $english_label,
+    );
+    $to = $user->getEmail();
+    $mail_manager->expects($this->once())
+      ->method('mail')
+      ->with('lettermint_campaign', 'reminder', $to, 'en', $has_english_label)
+      ->willReturn(['result' => TRUE]);
+    $core_mailer = new ConfirmationMailer(
+      $this->container->get('entity_type.manager'),
+      $mail_manager,
+      $this->container->get('lettermint.mail_render_context'),
+    );
+    $sent = $core_mailer
+      ->sendConfirmation($user, $topic, 'https://example.org/confirm', TRUE);
+    $this->assertTrue($sent);
+  }
+
+  /**
    * Tests that housekeeping reminds no registration but still ends it.
    *
    * Like testHousekeeping(), the jobs run at a time ten years ago.
@@ -1335,7 +1406,11 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   protected function tokensAt(int $now): ConsentTokens {
     $time = $this->createMock(TimeInterface::class);
     $time->method('getCurrentTime')->willReturn($now);
-    return new ConsentTokens(Settings::getHashSalt(), $time);
+    return new ConsentTokens(
+      $this->container->get('language_manager'),
+      Settings::getHashSalt(),
+      $time,
+    );
   }
 
   /**
