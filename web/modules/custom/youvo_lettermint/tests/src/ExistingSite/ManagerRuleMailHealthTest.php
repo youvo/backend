@@ -6,6 +6,7 @@ use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint\Entity\LettermintRouteInterface;
 use Drupal\lettermint\Service\LettermintSync;
 use Drupal\manager\Plugin\ManagerRule\ManagerRuleInterface;
 use Drupal\organizations\Entity\Organization;
@@ -71,14 +72,22 @@ class ManagerRuleMailHealthTest extends ExistingSiteBase {
     $route_ids = $state->get(LettermintSync::ROUTE_IDS_STATE);
     $transactional = LettermintRoute::loadDefault();
     $this->assertNotNull($transactional);
+    $newsletter = LettermintRoute::create([
+      'id' => 'test-health-' . mb_strtolower($this->randomMachineName()),
+      'label' => 'Test newsletter',
+      'route_type' => LettermintRouteInterface::ROUTE_TYPE_BROADCAST,
+    ]);
+    $newsletter->save();
+    $this->markEntityForCleanup($newsletter);
+    $synced_ids = [
+      $transactional->id() => 'test-transactional',
+      $newsletter->id() => 'test-newsletter',
+    ];
     $email = $this->randomAddress();
     $project = $this->createProject($email);
     $rule = $this->rule();
     try {
-      $state->set(LettermintSync::ROUTE_IDS_STATE, [
-        $transactional->id() => 'test-transactional',
-        'newsletter' => 'test-newsletter',
-      ]);
+      $state->set(LettermintSync::ROUTE_IDS_STATE, $synced_ids);
 
       $this->suppress($email, [
         'scope' => 'route',
@@ -93,6 +102,11 @@ class ManagerRuleMailHealthTest extends ExistingSiteBase {
         'reason' => 'spam_complaint',
       ]);
       $this->assertFalse($rule->applies($project));
+
+      // Without a sync, no route ID is known.
+      $state->set(LettermintSync::ROUTE_IDS_STATE, []);
+      $this->assertTrue($rule->applies($project));
+      $state->set(LettermintSync::ROUTE_IDS_STATE, $synced_ids);
 
       $this->suppress($email, [
         'scope' => 'route',

@@ -156,6 +156,10 @@ class PreferencesForm extends FormBase {
     $checked_ids = array_map('strval', $checked);
     $choices = $this->subscriptionManager
       ->saveChoices($account, $shown_ids, $checked_ids, $source);
+    $kept = [];
+    foreach ($choices['kept'] as $topic) {
+      $kept[] = $topic->label();
+    }
     $pending = [];
     foreach ($choices['pending'] as $topic) {
       $pending[] = $topic->label();
@@ -166,6 +170,11 @@ class PreferencesForm extends FormBase {
     }
 
     $results = [$this->t('Your preferences are saved.')];
+    if ($kept !== []) {
+      $results[] = $this->t('The choice for %topic has changed since this page was opened, so it was left as it is.', [
+        '%topic' => implode(', ', $kept),
+      ]);
+    }
     if ($pending !== []) {
       $results[] = $this->t('Please confirm %topic through the link we sent you.', [
         '%topic' => implode(', ', $pending),

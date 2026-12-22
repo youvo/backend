@@ -56,8 +56,8 @@ class SubscriptionHousekeepingHooks {
       return;
     }
 
-    $reminded = $this->subscriptionManager->remindPending($request_time);
-    if ($reminded < SubscriptionManager::HOUSEKEEPING_LIMIT) {
+    $handled = $this->subscriptionManager->remindPending($request_time);
+    if ($handled < SubscriptionManager::HOUSEKEEPING_LIMIT) {
       $this->state->set(static::REMIND_STATE, $request_time);
     }
   }

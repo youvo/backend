@@ -16,7 +16,8 @@ use Drupal\user\UserInterface;
  * may name the user. Events lose their recipient, user agent, payload,
  * destination URL, which may carry a personal token, and anchor text, which
  * may be personalized. Everything else stays for the metrics. An event that
- * still waits for its processing keeps its data until the retention is over.
+ * still waits for its processing keeps its data until the retention is over;
+ * then it counts as failed, because nothing is left to process.
  */
 class PrivacyCleanup {
 
@@ -37,6 +38,11 @@ class PrivacyCleanup {
    * that passes it.
    */
   const int TIME_LIMIT = 15;
+
+  /**
+   * The error of an event whose data expired before it was processed.
+   */
+  const string EXPIRED_ERROR = 'The data expired before the event was processed.';
 
   public function __construct(
     protected Connection $database,
@@ -162,6 +168,9 @@ class PrivacyCleanup {
   /**
    * Removes the recipient, user agent, payload, link URL and text from events.
    *
+   * An event that still waited for its processing gets an error, so it shows
+   * as failed instead of being processed without its data.
+   *
    * @param list<int|string> $ids
    *   The event IDs.
    */
@@ -171,6 +180,13 @@ class PrivacyCleanup {
       return;
     }
 
+    $this->database
+      ->update('lettermint_event')
+      ->fields(['error' => static::EXPIRED_ERROR])
+      ->condition('id', $ids, 'IN')
+      ->condition('processed', 0)
+      ->isNull('error')
+      ->execute();
     $this->database
       ->update('lettermint_event')
       ->fields([

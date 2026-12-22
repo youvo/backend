@@ -360,6 +360,8 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $stored_first = $this->reloadMessage($first);
     $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_first->getStatus());
     $this->assertSame($attempted_at, $stored_first->getAttemptedAt());
+    // The second one was not sent, so a cancel still reaches it.
+    $this->assertNull($this->reloadMessage($second)->getAttemptedAt());
     $this->assertEqualsCanonicalizing([$first->uuid(), $second->uuid()], array_keys($this->storedPayloads()));
   }
 

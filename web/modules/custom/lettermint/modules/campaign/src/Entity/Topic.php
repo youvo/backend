@@ -215,7 +215,9 @@ class Topic extends ConfigEntityBase implements TopicInterface {
   /**
    * Checks the ID and the route, and versions the consent text.
    *
-   * A config import brings its own version along.
+   * A version never stands for two texts, so it never decreases and a changed
+   * text always gets a higher one. A config import may bring a higher version
+   * along, but not a lower one.
    */
   public function preSave(EntityStorageInterface $storage): void {
     parent::preSave($storage);
@@ -227,8 +229,12 @@ class Topic extends ConfigEntityBase implements TopicInterface {
       throw new \InvalidArgumentException(sprintf('The route "%s" of the topic "%s" is not a broadcast route.', $this->route, $this->id()));
     }
     $original = $this->getOriginal();
-    if (!$this->isSyncing() && !$this->isNew() && $original && $original->getConsentText() !== $this->consent_text) {
-      $this->consent_version = $original->getConsentVersion() + 1;
+    if ($original instanceof TopicInterface) {
+      $lowest_version = $original->getConsentVersion();
+      if ($original->getConsentText() !== $this->consent_text) {
+        $lowest_version++;
+      }
+      $this->consent_version = max($this->consent_version, $lowest_version);
     }
   }
 

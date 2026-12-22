@@ -27,7 +27,8 @@ class EventProcessor {
    */
   public function process(LettermintEventInterface $stored_event): void {
 
-    if ($stored_event->isProcessed()) {
+    // The privacy cleanup empties an event that waited too long.
+    if ($stored_event->isProcessed() || $stored_event->getPayload() === []) {
       return;
     }
 

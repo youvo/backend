@@ -34,6 +34,9 @@ use Drupal\views\EntityViewsData;
   base_table: 'lettermint_message',
   translatable: FALSE,
   admin_permission: 'administer lettermint',
+  // Messages change through direct updates and under MessageLock. Cache rows
+  // would go stale, or be locked along and cause deadlocks.
+  persistent_cache: FALSE,
 )]
 class LettermintMessage extends ContentEntityBase implements LettermintMessageInterface {
 

@@ -67,7 +67,8 @@ class MailHealth {
   /**
    * Checks whether a suppression blocks transactional mails.
    *
-   * One of a single route counts only for a known transactional route.
+   * One of a single route counts unless it is a known broadcast route: the
+   * IDs of the routes are known only after a sync.
    */
   protected function blocksTransactional(LettermintSuppressionInterface $suppression): bool {
 
@@ -81,15 +82,15 @@ class MailHealth {
     $routes = $this->entityTypeManager
       ->getStorage('lettermint_route')
       ->loadByProperties([
-        'route_type' => LettermintRouteInterface::ROUTE_TYPE_TRANSACTIONAL,
+        'route_type' => LettermintRouteInterface::ROUTE_TYPE_BROADCAST,
       ]);
     foreach ($routes as $route) {
       $route_id = $this->lettermintSync->getRouteId((string) $route->id());
       if ($route_id !== NULL && $route_id === $suppression->getRouteId()) {
-        return TRUE;
+        return FALSE;
       }
     }
-    return FALSE;
+    return TRUE;
   }
 
 }

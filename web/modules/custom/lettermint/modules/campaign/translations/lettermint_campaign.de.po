@@ -183,6 +183,9 @@ msgstr "Von allem abmelden"
 msgid "Your preferences are saved."
 msgstr "Die Einstellungen sind gespeichert."
 
+msgid "The choice for %topic has changed since this page was opened, so it was left as it is."
+msgstr "Die Auswahl für %topic wurde seit dem Öffnen dieser Seite geändert und bleibt deshalb unverändert."
+
 msgid "Please confirm %topic through the link we sent you."
 msgstr "Bitte %topic über den Link in der zugesandten E-Mail bestätigen."
 

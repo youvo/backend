@@ -1245,7 +1245,8 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $trusted_hosts = Request::getTrustedHosts();
     Request::setTrustedHosts(['^(?!untrusted\\.).+$']);
     try {
-      $this->assertSame(1, $this->manager->remindPending($now));
+      // The failed one counts, or a full batch would look like the last.
+      $this->assertSame(2, $this->manager->remindPending($now));
     }
     finally {
       Request::setTrustedHosts(array_map(static fn (string $pattern) => substr($pattern, 1, -2), $trusted_hosts));

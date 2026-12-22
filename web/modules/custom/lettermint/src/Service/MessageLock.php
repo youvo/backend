@@ -40,10 +40,10 @@ class MessageLock {
       // Core types forUpdate() as returning a condition, so it ends no chain.
       $query->forUpdate();
       $query->execute()->fetchField();
-      // loadUnchanged() may still answer from the persistent entity cache.
-      $storage = $this->entityTypeManager->getStorage('lettermint_message');
-      $storage->resetCache([$message_id]);
-      $message = $storage->load($message_id);
+      // Reads the row, because messages have no persistent cache.
+      $message = $this->entityTypeManager
+        ->getStorage('lettermint_message')
+        ->loadUnchanged($message_id);
       $result = $message instanceof LettermintMessageInterface
         ? $callback($message)
         : NULL;
