@@ -575,3 +575,12 @@ msgstr "Kampagnen-E-Mails tragen die One-Click-Header List-Unsubscribe mit einem
 
 msgid "Lettermint adds its hosted unsubscribe link and the one-click headers, and reports each unsubscribe by webhook. A link in the mail template that looks like an unsubscribe link counts as the mail's own: Lettermint then puts it in the List-Unsubscribe header without one-click. Word the preference link in the footer as preferences."
 msgstr "Lettermint fügt seinen gehosteten Abmeldelink und die One-Click-Header ein und meldet jede Abmeldung per Webhook. Ein Link im E-Mail-Template, der wie ein Abmeldelink aussieht, gilt als eigener Abmeldelink der E-Mail: Lettermint setzt ihn dann ohne One-Click in den List-Unsubscribe-Header. Den Link in der Fußzeile daher als Link zu den Einstellungen formulieren."
+
+msgid "Site URL"
+msgstr "Website-URL"
+
+msgid "The site the links of the mail point to."
+msgstr "Die Website, auf die die Links der E-Mail zeigen."
+
+msgid "The site the confirmation links point to."
+msgstr "Die Website, auf die die Bestätigungslinks zeigen."

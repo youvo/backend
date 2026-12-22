@@ -2,14 +2,19 @@
 
 namespace Drupal\lettermint\Service;
 
+use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
+use Drupal\Core\Routing\RequestContext;
 use Drupal\Core\StringTranslation\TranslationInterface;
 use Drupal\Core\StringTranslation\TranslationManager;
 use Drupal\Core\Theme\ActiveTheme;
 use Drupal\Core\Theme\ThemeInitializationInterface;
 use Drupal\Core\Theme\ThemeManagerInterface;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * Runs mail rendering in the site's default theme and a given language.
@@ -24,16 +29,118 @@ use Drupal\Core\Theme\ThemeManagerInterface;
  * to them, as a "language" URL option and to getTranslationFromContext().
  * The negotiated language is not changed, so the rendered elements must not
  * carry #cache keys: they would be cached under the process's language.
+ *
+ * The site's URL is a context of its own, see withBaseUrl(): cron has no
+ * request of the site, so the caller passes the base URL the mail belongs
+ * to, taken from the request of the editor or the subscriber.
  */
 class MailRenderContext {
+
+  /**
+   * The host of a process without a request of the site: Drush's default.
+   */
+  const string FALLBACK_HOST = 'default';
+
+  /**
+   * Whether a mail was rendered with a fallback host in this process.
+   */
+  protected bool $fallbackLogged = FALSE;
 
   public function __construct(
     protected ConfigFactoryInterface $configFactory,
     protected LanguageManagerInterface $languageManager,
+    protected LoggerInterface $logger,
+    protected RequestContext $requestContext,
+    protected RequestStack $requestStack,
     protected ThemeInitializationInterface $themeInitialization,
     protected ThemeManagerInterface $themeManager,
     protected TranslationInterface $translation,
   ) {}
+
+  /**
+   * Runs a callback with the URLs of a base URL, then restores the request.
+   *
+   * Absolute URLs come from the router's request context (routed URLs) and
+   * from the current request (unrouted ones such as base: URIs). For the
+   * callback, a request of the base URL is the current one and the request
+   * context follows it; the session stays the one of the process. Calls
+   * nest: a NULL base URL leaves the current one, and so does the base URL
+   * of the current request.
+   *
+   * Without a base URL, a process with Drush's fallback host "default" logs
+   * one warning: its mails would link to that host. Public
+   * file URLs don't follow the base URL; core's file_public_base_url setting
+   * sets theirs. URL language negotiation by domain sets its own base URL.
+   *
+   * @param string|null $base_url
+   *   The scheme, host, port and base path, such as https://example.com/sub,
+   *   or NULL for the current request's.
+   * @param \Closure(): T $callback
+   *   The callback.
+   *
+   * @return T
+   *   The callback's result.
+   *
+   * @template T
+   */
+  public function withBaseUrl(?string $base_url, \Closure $callback): mixed {
+
+    $previous = $this->requestStack->getCurrentRequest();
+    if ($base_url === NULL || !static::isValidBaseUrl($base_url)) {
+      $this->logFallbackHost($previous);
+      return $callback();
+    }
+    $base_url = rtrim($base_url, '/');
+    if ($previous !== NULL && static::baseUrlOf($previous) === $base_url) {
+      return $callback();
+    }
+
+    $base_path = (string) parse_url($base_url, PHP_URL_PATH);
+    $request = Request::create($base_url . '/', 'GET', [], [], [], [
+      'SCRIPT_NAME' => $base_path . '/index.php',
+      'SCRIPT_FILENAME' => 'index.php',
+    ]);
+    if ($previous?->hasSession()) {
+      $request->setSession($previous->getSession());
+    }
+    $this->requestStack->push($request);
+    $this->requestContext->fromRequest($request);
+    try {
+      return $callback();
+    }
+    finally {
+      $this->requestStack->pop();
+      if ($previous !== NULL) {
+        $this->requestContext->fromRequest($previous);
+      }
+    }
+  }
+
+  /**
+   * Gets the base URL of the current request, if it is one of the site.
+   *
+   * @return string|null
+   *   The scheme, host, port and base path, or NULL without a request or
+   *   with Drush's fallback host "default".
+   */
+  public function currentBaseUrl(): ?string {
+    $request = $this->requestStack->getCurrentRequest();
+    if ($request === NULL || $request->getHost() === static::FALLBACK_HOST) {
+      return NULL;
+    }
+    return static::baseUrlOf($request);
+  }
+
+  /**
+   * Checks whether a string is an absolute http(s) URL without query.
+   */
+  public static function isValidBaseUrl(string $base_url): bool {
+    $scheme = parse_url($base_url, PHP_URL_SCHEME);
+    return UrlHelper::isValid($base_url, TRUE)
+      && in_array($scheme, ['http', 'https'], TRUE)
+      && !str_contains($base_url, '?')
+      && !str_contains($base_url, '#');
+  }
 
   /**
    * Runs a callback in the default theme and a language, then restores both.
@@ -96,6 +203,29 @@ class MailRenderContext {
     if ($this->translation instanceof TranslationManager) {
       $this->translation->setDefaultLangcode($langcode);
     }
+  }
+
+  /* Base URL. */
+
+  /**
+   * Gets the scheme, host, port and base path of a request.
+   */
+  protected static function baseUrlOf(Request $request): string {
+    return $request->getSchemeAndHttpHost() . $request->getBasePath();
+  }
+
+  /**
+   * Logs once per process that a mail links to a fallback host.
+   */
+  protected function logFallbackHost(?Request $request): void {
+    if ($this->fallbackLogged || $this->currentBaseUrl() !== NULL) {
+      return;
+    }
+    $this->fallbackLogged = TRUE;
+    $this->logger
+      ->warning('A mail was rendered without a base URL in a process with the host "@host", so its links point there. Run cron with drush --uri, or save the campaign or the subscription in the browser.', [
+        '@host' => $request?->getHost() ?? '',
+      ]);
   }
 
 }

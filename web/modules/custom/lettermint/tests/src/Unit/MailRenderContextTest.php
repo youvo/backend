@@ -4,6 +4,7 @@ namespace Drupal\Tests\lettermint\Unit;
 
 use Drupal\Core\Language\Language;
 use Drupal\Core\Language\LanguageManagerInterface;
+use Drupal\Core\Routing\RequestContext;
 use Drupal\Core\StringTranslation\TranslationManager;
 use Drupal\Core\Theme\ActiveTheme;
 use Drupal\Core\Theme\ThemeInitializationInterface;
@@ -12,9 +13,12 @@ use Drupal\lettermint\Service\MailRenderContext;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
- * Tests that the render context restores the theme and language on failure.
+ * Tests that the render context restores what it switched, also on failure.
  */
 #[CoversClass(MailRenderContext::class)]
 #[Group('lettermint')]
@@ -69,6 +73,9 @@ class MailRenderContextTest extends UnitTestCase {
     $render_context = new MailRenderContext(
       $config_factory,
       $language_manager,
+      $this->createMock(LoggerInterface::class),
+      new RequestContext(),
+      new RequestStack(),
       $theme_initialization,
       $theme_manager,
       $translation,
@@ -86,6 +93,67 @@ class MailRenderContextTest extends UnitTestCase {
     $this->assertSame(['front_theme', 'admin_theme'], $set_themes);
     $this->assertSame(['de', 'en'], $overrides);
     $this->assertSame(['de', 'en'], $default_langcodes);
+  }
+
+  /**
+   * Tests that the URLs follow the base URL and the request comes back.
+   *
+   * Routed URLs read the request context, unrouted ones the current request.
+   * Without a base URL, a process with Drush's fallback host warns once.
+   */
+  public function testBaseUrl(): void {
+
+    $previous = Request::create('http://default/');
+    $request_stack = new RequestStack();
+    $request_stack->push($previous);
+    $request_context = new RequestContext();
+    $request_context->fromRequest($previous);
+    $logger = $this->createMock(LoggerInterface::class);
+    $logger->expects($this->once())
+      ->method('warning')
+      ->with($this->stringContains('--uri'));
+    $render_context = new MailRenderContext(
+      $this->getConfigFactoryStub(),
+      $this->createMock(LanguageManagerInterface::class),
+      $logger,
+      $request_context,
+      $request_stack,
+      $this->createMock(ThemeInitializationInterface::class),
+      $this->createMock(ThemeManagerInterface::class),
+      $this->createMock(TranslationManager::class),
+    );
+    $this->assertNull($render_context->currentBaseUrl());
+
+    $seen = [];
+    try {
+      $render_context->withBaseUrl('https://Mail.example.test:8443/sub/', static function () use ($request_context, $request_stack, $render_context, &$seen): never {
+        $request = $request_stack->getCurrentRequest();
+        $seen = [
+          $request_context->getScheme(),
+          $request_context->getHost(),
+          $request_context->getHttpsPort(),
+          $request_context->getBaseUrl(),
+          $request?->getSchemeAndHttpHost() . $request?->getBasePath(),
+          $render_context->currentBaseUrl(),
+          // A nested call without a base URL keeps this one.
+          $render_context->withBaseUrl(NULL, static fn () => $request_context->getHost()),
+        ];
+        throw new \RuntimeException('The render fails.');
+      });
+    }
+    catch (\RuntimeException $e) {
+      $this->assertSame('The render fails.', $e->getMessage());
+    }
+    $base_url = 'https://mail.example.test:8443/sub';
+    $this->assertSame(['https', 'mail.example.test', 8443, '/sub', $base_url, $base_url, 'mail.example.test'], $seen);
+    $this->assertSame($previous, $request_stack->getCurrentRequest());
+    $this->assertSame('default', $request_context->getHost());
+    $this->assertSame('http', $request_context->getScheme());
+    $this->assertSame('', $request_context->getBaseUrl());
+
+    // Without a base URL the callback runs as it is, with one warning.
+    $this->assertSame('default', $render_context->withBaseUrl(NULL, static fn () => $request_context->getHost()));
+    $this->assertSame('default', $render_context->withBaseUrl('ftp://example.test', static fn () => $request_context->getHost()));
   }
 
 }

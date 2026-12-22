@@ -11,6 +11,7 @@ services:
       - '@entity_type.manager'
       - '@lettermint.sync'
       - '@logger.channel.lettermint'
+      - '@lettermint.mail_render_context'
       - '@lettermint.suppression_mirror'
       - '@datetime.time'
   Drupal\lettermint_campaign\Service\SubscriptionManager: '@lettermint_campaign.subscription_manager'

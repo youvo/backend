@@ -41,15 +41,17 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * The mail renders in the campaign's language and the site's default theme,
  * whatever theme and language the process that runs the broadcast queue has:
  * the selection, the topic, the promoted entities' translations and every
- * URL follow the campaign's language. The rendered elements must not carry
- * #cache keys, see MailRenderContext.
+ * URL follow the campaign's language, and every URL its base URL, the site
+ * the editor saved it on. The rendered elements must not carry #cache keys,
+ * see MailRenderContext.
  *
  * With the setting unsubscribe "own", a real message gets the one-click
  * List-Unsubscribe headers with the site's unsubscribe URL; with "hosted",
  * and for test messages, it gets none, so Lettermint's hosted page applies.
  * An unsubscribe URL that is not https, such as http://default/… from a
- * cron run without --uri, gives no headers either, with a warning once per
- * builder. The plain-text part is converted from the HTML.
+ * campaign without base URL in a cron run without --uri, gives no headers
+ * either, with a warning once per builder. The plain-text part is converted
+ * from the HTML.
  *
  * A message whose campaign or topic is gone throws, which fails only that
  * message.
@@ -134,7 +136,11 @@ class CampaignBuilder extends PluginBase implements BroadcastBuilderInterface, C
 
     $render = fn (LanguageInterface $language): BroadcastContent =>
       $this->render($message, $campaign, $recipient, $language->getId());
-    return $this->renderContext->run($campaign->language()->getId(), $render);
+    $langcode = $campaign->language()->getId();
+    return $this->renderContext->withBaseUrl(
+      $campaign->getBaseUrl(),
+      fn (): BroadcastContent => $this->renderContext->run($langcode, $render),
+    );
   }
 
   /* Rendering. */

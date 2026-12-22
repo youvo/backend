@@ -128,6 +128,15 @@ interface SubscriptionInterface extends ContentEntityInterface {
   public function getRemindedAt(): ?int;
 
   /**
+   * Gets the base URL of the confirmation links.
+   *
+   * @return string|null
+   *   The scheme, host, port and base path of the request of the latest
+   *   subscribe, or NULL when it had none, such as a Drush import.
+   */
+  public function getBaseUrl(): ?string;
+
+  /**
    * Gets the version of the consent text the user agreed to.
    */
   public function getConsentVersion(): ?int;
@@ -181,6 +190,11 @@ interface SubscriptionInterface extends ContentEntityInterface {
    *   Only the subscription manager calls this.
    */
   public function setRemindedAt(?int $timestamp): static;
+
+  /**
+   * Sets the base URL of the confirmation links.
+   */
+  public function setBaseUrl(?string $base_url): static;
 
   /**
    * Sets the version of the consent text the user agreed to.

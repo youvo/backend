@@ -8,6 +8,7 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\lettermint\Service\LettermintClientFactory;
 use Drupal\lettermint\Service\LettermintSync;
+use Drupal\lettermint\Service\MailRenderContext;
 use Drupal\lettermint\Service\SuppressionMirror;
 use Drupal\lettermint_campaign\Entity\Subscription;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
@@ -74,6 +75,7 @@ class SubscriptionManager {
     protected EntityTypeManagerInterface $entityTypeManager,
     protected LettermintSync $lettermintSync,
     protected LoggerInterface $logger,
+    protected MailRenderContext $renderContext,
     protected SuppressionMirror $suppressionMirror,
     protected TimeInterface $time,
   ) {}
@@ -612,6 +614,12 @@ class SubscriptionManager {
     $subscription->setSubscribedAt($now)
       ->setConsentVersion($topic->getConsentVersion())
       ->setSource($source);
+    // A subscribe without a request of the site, such as a Drush import,
+    // keeps the base URL of an earlier one.
+    $base_url = $this->renderContext->currentBaseUrl();
+    if ($base_url !== NULL) {
+      $subscription->setBaseUrl($base_url);
+    }
 
     $needs_confirmation = $topic->needsDoubleOptIn()
       || $source === SubscriptionInterface::SOURCE_REGISTRATION
@@ -663,10 +671,14 @@ class SubscriptionManager {
 
     $email = (string) $account->getEmail();
     $langcode = $account->getPreferredLangcode();
-    $confirm_url = $this->consentTokens
-      ->confirmationUrl($subscription, $email, $langcode);
-    $this->confirmationMailer
-      ->sendConfirmation($account, $topic, $confirm_url, $reminder);
+    // The link and the mail use the base URL of the subscribe's request.
+    $send = function () use ($subscription, $account, $topic, $email, $langcode, $reminder): void {
+      $confirm_url = $this->consentTokens
+        ->confirmationUrl($subscription, $email, $langcode);
+      $this->confirmationMailer
+        ->sendConfirmation($account, $topic, $confirm_url, $reminder);
+    };
+    $this->renderContext->withBaseUrl($subscription->getBaseUrl(), $send);
   }
 
   /**

@@ -166,6 +166,15 @@ interface CampaignInterface extends ContentEntityInterface, EntityChangedInterfa
   public function getBodyFormat(): ?string;
 
   /**
+   * Gets the base URL of the mail's links.
+   *
+   * @return string|null
+   *   The scheme, host, port and base path the campaign was saved with, or
+   *   NULL to use the current request's.
+   */
+  public function getBaseUrl(): ?string;
+
+  /**
    * Gets the ID of the topic.
    */
   public function getTopicId(): string;
@@ -198,6 +207,11 @@ interface CampaignInterface extends ContentEntityInterface, EntityChangedInterfa
    *   strings, never objects.
    */
   public function setAudience(string $plugin_id, array $settings): static;
+
+  /**
+   * Sets the base URL of the mail's links, or NULL for the current request's.
+   */
+  public function setBaseUrl(?string $base_url): static;
 
   /**
    * Gets the promotion plugins in the order of the campaign.

@@ -1039,6 +1039,61 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the confirmation links use the base URL of the subscribe.
+   *
+   * The cron reminder has no request of the site. A later subscribe without
+   * one, as from Drush, keeps the stored base URL.
+   */
+  public function testConfirmationBaseUrl(): void {
+
+    $manager = $this->manager;
+    $base_url = 'https://mail.example.test:8443/sub';
+    $user = $this->createAwkwardUser();
+    $topic = $this->doubleOptInTopic;
+    $request_stack = $this->container->get('request_stack');
+    $request_context = $this->container->get('router.request_context');
+    $site_request = Request::create($base_url . '/', 'GET', [], [], [], [
+      'SCRIPT_NAME' => '/sub/index.php',
+      'SCRIPT_FILENAME' => 'index.php',
+    ]);
+    $request_stack->push($site_request);
+    $request_context->fromRequest($site_request);
+    try {
+      $subscription = $this->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    }
+    finally {
+      $request_stack->pop();
+      $request_context->fromRequest($request_stack->getCurrentRequest());
+    }
+    $this->assertSame($base_url, $this->reload($subscription)->getBaseUrl());
+    $confirm_prefix = 'href="' . $base_url . '/lettermint/confirm/';
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $this->assertStringContainsString($confirm_prefix, $mails[0]['html']);
+
+    $request_time = $this->container->get('datetime.time')->getRequestTime();
+    $now = $request_time - 10 * 365 * 86400;
+    $this->backdate($subscription, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->interceptedMails = [];
+    $this->assertSame(1, $manager->remindPending($now));
+    $mails = $this->mailsTo($user);
+    $this->assertCount(1, $mails);
+    $this->assertStringContainsString($confirm_prefix, $mails[0]['html']);
+    $process_host = $request_stack->getCurrentRequest()?->getHost();
+    $this->assertSame($process_host, $request_context->getHost());
+
+    $manager->unsubscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    $request_stack->push(Request::create('http://default/'));
+    try {
+      $manager->subscribe($user, $topic, SubscriptionInterface::SOURCE_PROFILE);
+    }
+    finally {
+      $request_stack->pop();
+    }
+    $this->assertSame($base_url, $this->reload($subscription)->getBaseUrl());
+  }
+
+  /**
    * Tests that a subscribe from the registration waits without a mail.
    *
    * The site proves the address with its own mail, also on a topic without

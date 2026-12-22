@@ -112,6 +112,23 @@ function hook_lettermint_campaign_promotion_info_alter(array &$definitions): voi
 }
 
 /**
+ * Alters the site URLs a campaign's links may point to.
+ *
+ * The campaign form offers them as a choice when there are several, for
+ * example one per domain of the Domain module. The mail's links then use the
+ * chosen one, also when cron sends the mail. A URL the campaign already has
+ * stays offered; one that is not an absolute http(s) URL is left out.
+ *
+ * @param array<string, string> $base_urls
+ *   The labels, keyed by the scheme, host, port and base path without a
+ *   trailing slash, such as https://example.com/sub. It starts with the base
+ *   URL of the editor's request.
+ */
+function hook_lettermint_campaign_base_urls_alter(array &$base_urls): void {
+  $base_urls['https://shop.example.com'] = 'Shop';
+}
+
+/**
  * @} End of "addtogroup hooks".
  */
 

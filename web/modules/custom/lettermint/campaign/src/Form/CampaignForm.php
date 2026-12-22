@@ -4,6 +4,7 @@ namespace Drupal\lettermint_campaign\Form;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Plugin\ConfigurableInterface;
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Entity\ContentEntityForm;
 use Drupal\Core\Entity\EntityRepositoryInterface;
 use Drupal\Core\Entity\EntityTypeBundleInfoInterface;
@@ -11,6 +12,7 @@ use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Form\SubformState;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Plugin\PluginFormInterface;
+use Drupal\lettermint\Service\MailRenderContext;
 use Drupal\lettermint_campaign\CampaignAudienceManager;
 use Drupal\lettermint_campaign\CampaignPromotionManager;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
@@ -29,6 +31,10 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * promotions are built by hand: a select of the audience plugins and a
  * checkbox per promotion plugin, each with the plugin's settings form below
  * it, shown by #states.
+ *
+ * The site URL of the mail's links is the one of the editor's request, or a
+ * choice when hook_lettermint_campaign_base_urls_alter() offers several. A
+ * stored one stays a choice, also when the hook no longer offers it.
  */
 class CampaignForm extends ContentEntityForm {
 
@@ -52,6 +58,7 @@ class CampaignForm extends ContentEntityForm {
     EntityTypeBundleInfoInterface $entity_type_bundle_info,
     protected LanguageManagerInterface $languageManager,
     protected CampaignPromotionManager $promotionManager,
+    protected MailRenderContext $renderContext,
     TimeInterface $time,
   ) {
     parent::__construct($entity_repository, $entity_type_bundle_info, $time);
@@ -67,6 +74,7 @@ class CampaignForm extends ContentEntityForm {
       $container->get('entity_type.bundle.info'),
       $container->get('language_manager'),
       $container->get('plugin.manager.lettermint_campaign_promotion'),
+      $container->get('lettermint.mail_render_context'),
       $container->get('datetime.time'),
     );
   }
@@ -92,6 +100,7 @@ class CampaignForm extends ContentEntityForm {
 
     // The language module's form alter keeps a FALSE.
     $form['langcode']['#access'] = $this->languageManager->isMultilingual();
+    $this->buildBaseUrl($form, $campaign);
     $this->buildAudience($form, $form_state, $campaign);
 
     $form['promotions'] = [
@@ -232,6 +241,7 @@ class CampaignForm extends ContentEntityForm {
       ];
     }
     $campaign->setPromotions($promotions);
+    $campaign->setBaseUrl($form_state->getValue('base_url') ?: NULL);
   }
 
   /**
@@ -249,6 +259,63 @@ class CampaignForm extends ContentEntityForm {
     ]));
     $form_state->setRedirectUrl($this->entity->toUrl('collection'));
     return $status;
+  }
+
+  /* Site URL. */
+
+  /**
+   * Builds the choice of the site URL, or its value when there is one only.
+   *
+   * @param array<mixed> $form
+   *   The form.
+   * @param \Drupal\lettermint_campaign\Entity\CampaignInterface $campaign
+   *   The campaign.
+   */
+  protected function buildBaseUrl(array &$form, CampaignInterface $campaign): void {
+
+    $base_urls = [];
+    $current = $this->renderContext->currentBaseUrl();
+    if ($current !== NULL) {
+      $base_urls[$current] = $current;
+    }
+    $this->moduleHandler->alter('lettermint_campaign_base_urls', $base_urls);
+    $stored = $campaign->getBaseUrl();
+    if ($stored !== NULL) {
+      $base_urls += [$stored => $stored];
+    }
+    $options = [];
+    foreach ($base_urls as $base_url => $label) {
+      if (MailRenderContext::isValidBaseUrl((string) $base_url)) {
+        $options[$base_url] = $label;
+      }
+    }
+
+    $default = $stored ?? $current ?? array_key_first($options);
+    if (count($options) > 1) {
+      $form['base_url'] = [
+        '#type' => 'select',
+        '#title' => $this->t('Site URL'),
+        '#description' => $this->t('The site the links of the mail point to.'),
+        '#options' => $options,
+        '#default_value' => $default,
+        '#required' => TRUE,
+        '#weight' => 6,
+      ];
+      return;
+    }
+    $form['base_url'] = [
+      '#type' => 'value',
+      '#value' => $default,
+    ];
+    if ($default !== NULL) {
+      $form['base_url_shown'] = [
+        '#type' => 'item',
+        '#title' => $this->t('Site URL'),
+        '#markup' => Html::escape((string) $default),
+        '#description' => $this->t('The site the links of the mail point to.'),
+        '#weight' => 6,
+      ];
+    }
   }
 
   /* Audience. */

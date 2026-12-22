@@ -369,6 +369,45 @@ class CampaignBuilderTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that the mail's links use the campaign's base URL.
+   *
+   * Cron renders without a request of the site. The written link rows, the
+   * links of the HTML and the text part, and the unsubscribe header point to
+   * the base URL the campaign was saved with, and the process's request
+   * comes back afterwards.
+   */
+  public function testCampaignBaseUrl(): void {
+
+    $base_url = 'https://mail.example.test:8443/sub';
+    $target = $this->createAwkwardUser();
+    $this->firstPromotion->items = [new PromotionItem($target, 'editorial')];
+    $campaign = $this->createPromotingCampaign();
+    $campaign->setBaseUrl($base_url)->save();
+    $recipient = $this->createAwkwardUser();
+    $message = $this->createCampaignMessage($campaign, $recipient);
+
+    $request_stack = $this->container->get('request_stack');
+    $request = $request_stack->getCurrentRequest();
+    $request_context = $this->container->get('router.request_context');
+    $host = $request_context->getHost();
+    $content = $this->createBuilder(UnsubscribeMode::Own)->build($message);
+    $this->assertSame($request, $request_stack->getCurrentRequest());
+    $this->assertSame($host, $request_context->getHost());
+
+    $user_path = $target->toUrl()->toString();
+    $links = $this->messageLinks($message);
+    $this->assertSame($base_url . $user_path, reset($links)->getDestinationUrl());
+    $this->assertStringContainsString('href="' . $base_url . $user_path . '"', $content->html);
+    $this->assertStringStartsWith('<' . $base_url . '/lettermint/unsubscribe/', $content->headers['List-Unsubscribe']);
+    $text = (string) $content->text;
+    $this->assertStringContainsString($base_url . '/lettermint/preferences/', $text);
+    // No link points to the process's own host.
+    $own_host = '://' . $host . '/';
+    $this->assertStringNotContainsString($own_host, $content->html);
+    $this->assertStringNotContainsString($own_host, $text);
+  }
+
+  /**
    * Tests that building leaves the message unsaved.
    */
   public function testBuildDoesNotSaveMessage(): void {

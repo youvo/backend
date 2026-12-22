@@ -141,9 +141,12 @@ for further information.
 
 Cron runs the webhook event queue, the broadcast and campaign queues, the
 hourly health check, the nightly suppression sync and the cleanup of
-personal data after 30 days, so cron must run regularly. Run it with the
-site's URL, such as `drush cron --uri=https://example.org`: the campaign
-mails' links and unsubscribe headers are built during cron.
+personal data after 30 days, so cron must run regularly. The campaign
+mails and the confirmation reminders are built during cron; their links
+use the site URL a campaign was saved with and the one a subscriber
+subscribed on, so cron needs no `--uri` for them. A site with several
+domains offers them in the campaign form through
+`hook_lettermint_campaign_base_urls_alter()`.
 
 
 ## Troubleshooting
@@ -162,9 +165,12 @@ mails' links and unsubscribe headers are built during cron.
 - **Failed webhook deliveries:** retry them within 7 days with
   `drush lettermint:webhook:retry --failed`.
 - **Campaign mails have no List-Unsubscribe headers, and the log says the
-  unsubscribe URL is not https:** cron runs without the site's URL, so the
-  links start with `http://default`. Run it as
-  `drush cron --uri=https://example.org` (or set `DRUSH_OPTIONS_URI`).
+  unsubscribe URL is not https, or that a mail was rendered without a base
+  URL:** the campaign or subscription has no stored site URL (saved before
+  it existed, or from drush), and cron runs without the site's URL, so the
+  links start with `http://default`. Save the campaign in the browser, or
+  run cron as `drush cron --uri=https://example.org` (or set
+  `DRUSH_OPTIONS_URI`).
 - **Uninstalling Lettermint Transactional is refused:** a `system.mail`
   interface still uses its mail plugin. Choose another plugin first, or
   no mail of the site would go out.

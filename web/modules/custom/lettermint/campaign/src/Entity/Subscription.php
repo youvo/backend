@@ -141,6 +141,14 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
   }
 
   /**
+   * Sets the base URL of the confirmation links.
+   */
+  public function setBaseUrl(?string $base_url): static {
+    $this->set('base_url', $base_url);
+    return $this;
+  }
+
+  /**
    * Sets the version of the consent text the user agreed to.
    *
    * @internal
@@ -261,6 +269,13 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
   }
 
   /**
+   * Gets the base URL of the confirmation links.
+   */
+  public function getBaseUrl(): ?string {
+    return $this->get('base_url')->value ?: NULL;
+  }
+
+  /**
    * Gets the version of the consent text the user agreed to.
    */
   public function getConsentVersion(): ?int {
@@ -330,6 +345,13 @@ class Subscription extends ContentEntityBase implements SubscriptionInterface {
     // A reminder is no consent change, so it is kept only on the row.
     $fields['reminded_at'] = BaseFieldDefinition::create('timestamp')
       ->setLabel(new TranslatableMarkup('Reminded'));
+
+    // The cron reminder has no request of the site: its link uses the base
+    // URL of the subscribe's request. Not consent, so not revisionable.
+    $fields['base_url'] = BaseFieldDefinition::create('string')
+      ->setLabel(new TranslatableMarkup('Site URL'))
+      ->setDescription(new TranslatableMarkup('The site the confirmation links point to.'))
+      ->setSetting('max_length', 2048);
 
     $fields['consent_version'] = BaseFieldDefinition::create('integer')
       ->setLabel(new TranslatableMarkup('Consent version'))

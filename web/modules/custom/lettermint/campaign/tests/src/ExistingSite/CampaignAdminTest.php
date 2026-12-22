@@ -16,6 +16,7 @@ use Drupal\lettermint_campaign\Service\CampaignSender;
 use Drupal\Tests\lettermint_campaign\Traits\CampaignTestTrait;
 use Drupal\Tests\lettermint_campaign\Traits\TestCampaignPromotion;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Component\HttpFoundation\Request;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
 /**
@@ -117,8 +118,13 @@ class CampaignAdminTest extends ExistingSiteBase {
       $expected_langcode = reset($other_langcodes);
       $values['langcode[0][value]'] = $expected_langcode;
     }
+    // The mail's links point to the site the editor works on.
+    $site_url = Request::create($this->getSession()->getCurrentUrl())
+      ->getSchemeAndHttpHost();
+    $this->assertSession()->pageTextContains($site_url);
     $this->submitForm($values, (string) $this->t('Save'));
     $campaign = $this->loadCampaignByLabel($label);
+    $this->assertSame($site_url, $campaign->getBaseUrl());
     $this->assertSame($expected_langcode, $campaign->language()->getId());
     $this->assertSame(CampaignInterface::STATUS_DRAFT, $campaign->getStatus());
     $this->assertSame("O'Neil's news", $campaign->getSubject());

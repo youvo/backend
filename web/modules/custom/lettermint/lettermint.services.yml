@@ -62,12 +62,16 @@ services:
     tags:
       - { name: event_subscriber }
 
-  # Rendering: the theme and language of mails rendered outside a request.
+  # Rendering: the theme, language and base URL of mails rendered outside a
+  # request.
   lettermint.mail_render_context:
     class: Drupal\lettermint\Service\MailRenderContext
     arguments:
       - '@config.factory'
       - '@language_manager'
+      - '@logger.channel.lettermint'
+      - '@router.request_context'
+      - '@request_stack'
       - '@theme.initialization'
       - '@theme.manager'
       - '@string_translation'

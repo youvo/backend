@@ -163,6 +163,14 @@ class Campaign extends ContentEntityBase implements CampaignInterface {
   }
 
   /**
+   * Sets the base URL of the mail's links, or NULL for the current request's.
+   */
+  public function setBaseUrl(?string $base_url): static {
+    $this->set('base_url', $base_url);
+    return $this;
+  }
+
+  /**
    * Checks whether a transition is allowed from the current status.
    */
   public function canTransition(string $transition): bool {
@@ -203,6 +211,13 @@ class Campaign extends ContentEntityBase implements CampaignInterface {
    */
   public function getBodyFormat(): ?string {
     return $this->get('body')->format;
+  }
+
+  /**
+   * Gets the base URL of the mail's links.
+   */
+  public function getBaseUrl(): ?string {
+    return $this->get('base_url')->value ?: NULL;
   }
 
   /**
@@ -346,6 +361,14 @@ class Campaign extends ContentEntityBase implements CampaignInterface {
         'weight' => 5,
         'settings' => ['include_locked' => FALSE],
       ]);
+
+    // Cron has no request of the site: the links of the mail use the base URL
+    // the editor chose, by default the one of the editor's request. The form
+    // builds the element.
+    $fields['base_url'] = BaseFieldDefinition::create('string')
+      ->setLabel(new TranslatableMarkup('Site URL'))
+      ->setDescription(new TranslatableMarkup('The site the links of the mail point to.'))
+      ->setSetting('max_length', 2048);
 
     $fields['audience'] = BaseFieldDefinition::create('lettermint_campaign_plugin')
       ->setLabel(new TranslatableMarkup('Audience'))
