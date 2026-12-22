@@ -235,7 +235,7 @@ class WebhookOperations {
 
     $payload = $stored_event->getPayload();
     if (empty($payload)) {
-      throw new \RuntimeException("The payload of event $id was removed by the 30-day cleanup.");
+      throw new \RuntimeException("The payload of event $id was removed by the privacy cleanup.");
     }
     unset($payload['data']['user_agent'], $payload['data']['ip']);
 
@@ -249,6 +249,8 @@ class WebhookOperations {
 
     return Json::encode($payload);
   }
+
+  /* Retries. */
 
   /**
    * Retries one delivery, once more after Lettermint's rate limit.
@@ -279,6 +281,8 @@ class WebhookOperations {
     sleep($seconds);
   }
 
+  /* Settings. */
+
   /**
    * Gets the sync client.
    *
@@ -291,13 +295,6 @@ class WebhookOperations {
   }
 
   /**
-   * Builds the exception for a missing setting, naming only its key.
-   */
-  protected function missingSetting(string $key): \RuntimeException {
-    return new \RuntimeException("The setting \$settings['lettermint']['$key'] is missing.");
-  }
-
-  /**
    * Gets the webhook ID.
    *
    * @throws \RuntimeException
@@ -306,6 +303,13 @@ class WebhookOperations {
   protected function webhookId(): string {
     return $this->clientFactory->getWebhookId()
       ?? throw $this->missingSetting('webhook_id');
+  }
+
+  /**
+   * Builds the exception for a missing setting, naming only its key.
+   */
+  protected function missingSetting(string $key): \RuntimeException {
+    return new \RuntimeException("The setting \$settings['lettermint']['$key'] is missing.");
   }
 
 }

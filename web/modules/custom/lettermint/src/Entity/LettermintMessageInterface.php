@@ -45,9 +45,9 @@ interface LettermintMessageInterface extends ContentEntityInterface {
   public function getMessageType(): string;
 
   /**
-   * Gets the ID of the route.
+   * Gets the slug of the route.
    */
-  public function getRouteId(): string;
+  public function getRouteSlug(): string;
 
   /**
    * Gets the route.

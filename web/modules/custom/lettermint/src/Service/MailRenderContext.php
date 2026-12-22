@@ -194,6 +194,8 @@ class MailRenderContext {
     }
   }
 
+  /* Theme and language. */
+
   /**
    * Sets the active theme, the config override and the string language.
    *

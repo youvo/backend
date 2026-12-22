@@ -156,7 +156,7 @@ class LettermintInstallKernelTest extends KernelTestBase {
       WebhookHealth::STATE,
       WebhookStatus::TEST_STATE,
       CampaignCronHooks::CLOSE_SENT_STATE,
-      SubscriptionHousekeepingHooks::DELETE_STATE,
+      SubscriptionHousekeepingHooks::END_STATE,
       SubscriptionHousekeepingHooks::REMIND_STATE,
     ];
     $state = $this->container->get('state');

@@ -21,7 +21,7 @@ class PrivacyCleanup {
   /**
    * The seconds personal data is kept after a message was accepted.
    */
-  const int RETENTION = 2592000;
+  const int RETENTION = 30 * 86400;
 
   /**
    * The number of IDs anonymized in one query.
@@ -125,6 +125,8 @@ class PrivacyCleanup {
     return FALSE;
   }
 
+  /* Anonymization. */
+
   /**
    * Removes the user, email, bounce reason and idempotency key from messages.
    *
@@ -177,6 +179,8 @@ class PrivacyCleanup {
       ->execute();
     $this->entityTypeManager->getStorage('lettermint_event')->resetCache($ids);
   }
+
+  /* Expired rows. */
 
   /**
    * Gets a batch of expired messages that still hold personal data.

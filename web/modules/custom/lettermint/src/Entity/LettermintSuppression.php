@@ -14,7 +14,7 @@ use Drupal\views\EntityViewsData;
 /**
  * Defines the Lettermint suppression entity.
  *
- * One row per suppression at Lettermint, kept up to date by the webhooks.
+ * One row per suppression at Lettermint, kept up to date by webhook events.
  */
 #[ContentEntityType(
   id: 'lettermint_suppression',

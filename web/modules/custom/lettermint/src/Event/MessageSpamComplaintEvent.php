@@ -3,9 +3,9 @@
 namespace Drupal\lettermint\Event;
 
 /**
- * Dispatched for a message.spam_complaint webhook.
+ * Dispatched for a message.spam_complaint webhook event.
  */
-class MessageSpamComplaintEvent extends LettermintWebhookEventBase {
+class MessageSpamComplaintEvent extends WebhookEventBase {
 
   use PersonEventTrait;
 

@@ -537,7 +537,7 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
   protected function createCampaignMessage(CampaignInterface $campaign, Creative $creative): LettermintMessage {
     $message = LettermintMessage::create([
       'message_type' => 'broadcast',
-      'route' => $campaign->getTopic()?->getRouteId(),
+      'route' => $campaign->getTopic()?->getRouteSlug(),
       'user' => $creative->id(),
       'email' => $creative->getEmail(),
       'idempotency_key' => 'test-campaign-' . $this->randomMachineName(16),

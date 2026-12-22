@@ -262,14 +262,14 @@ class WebhookHealthTest extends ExistingSiteBase {
   public function testStuckEvents(): void {
 
     $now = time();
-    $event = LettermintEvent::create([
+    $stored_event = LettermintEvent::create([
       'event_id' => 'evt-test-' . $this->randomMachineName(16),
       'type' => 'message.delivered',
       'processed' => FALSE,
       'created' => $now - 7200,
     ]);
-    $event->save();
-    $this->markEntityForCleanup($event);
+    $stored_event->save();
+    $this->markEntityForCleanup($stored_event);
 
     $health = $this->health([
       $this->webhook(['last_called_at' => gmdate('Y-m-d\TH:i:s\Z', $now)]),

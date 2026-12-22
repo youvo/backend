@@ -119,15 +119,15 @@ youvo_lettermint              site glue: plugins, hook implementations, subscrib
 **`lettermint_transactional`**. No entities of its own. Independent of the mailer: it needs only `lettermint`.
 
 - Transport: SMTP needs no code (the default path below). The API transport is a later option: a service for the bridge's `LettermintTransportFactory` tagged `mailer.transport_factory`, and a `TransportUI` plugin "Lettermint" in symfony_mailer's `mailer_transport`.
-- `TransactionalMail` (value object): module and key, To/Cc/Bcc addresses, account, params and langcode of a mail, as each mailer describes it. `TransactionalMessages` works on it: `create()` makes the `lettermint_message` (`message_type = transactional`, route = the transactional route) and asks the tracking policy, `headers()` returns the SMTP control headers (`X-Lettermint-Route` with the recorded route, `metadata.message`, and `X-LM-Override-Track-Opens/Clicks: false` for what the message doesn't track; `true` is never sent), `tagHeaders()` the `X-LM-Tags` values (split at 900 bytes each), `markSent()` marks the message `accepted` or `failed_to_send`.
+- `TransactionalMail` (value object): module and key, To/Cc/Bcc addresses, account, params and langcode of a mail, as each mailer describes it. `TransactionalMessages` works on it: `create()` makes the `lettermint_message` (`message_type = transactional`, route = the transactional route) and asks the tracking policy, `headers()` returns the SMTP control headers (`X-Lettermint-Route` with the recorded route, `metadata.message`, and `X-LM-Override-Track-Opens/Clicks: false` for what the message doesn't track; `true` is never sent), `tagHeaders()` the `X-LM-Tags` values (split at 900 bytes each), `recordSendResult()` marks the message `accepted` or `failed_to_send`.
 - `lettermint_transactional.transport` (`LettermintTransportInterface::sendsThroughLettermint($module, $key)`): whether the mails of a module and key go through Lettermint. The default implementation asks core's mail manager which plugin it would send them with (so contrib `mailsystem`'s routing counts too) and checks that it is the `lettermint` plugin with a `mailer_dsn` host on `lettermint.co`. A mailer adapter overrides it.
 - **Default path: the mail plugin `lettermint`** ("Lettermint (tracked SMTP)"). It wraps core's `symfony_mailer` mail plugin (which sends through `system.mail` `mailer_dsn`): `format()` is core's, `mail()` creates the message when the mail qualifies, adds the headers to `$message['headers']`, sends, and settles the message from the result. A mail qualifies when the `mailer_dsn` host is on `lettermint.co` and the mail has one To and no Cc/Bcc. Failures of the bookkeeping are logged and never stop the mail.
 - Alter hook `hook_lettermint_transactional_message_alter(LettermintMessageInterface $message, TransactionalMail $mail)` for site tags, metadata and links. It runs the same on both paths.
 - Uninstall validator (`MailPluginUninstallValidator`): uninstalling the module is refused while a `system.mail` `interface` entry uses the `lettermint` plugin, because no mail would go out without it. A config import checks the `system.mail` it imports instead, so a deploy may switch the plugin and uninstall in one step.
 
-**`lettermint_symfony_mailer`** (submodule in `lettermint/symfony_mailer/`). The only module that depends on symfony_mailer (`symfony_mailer`, `mailer_policy`, `mailer_transport`); it depends on `lettermint_transactional`. For sites that send through symfony_mailer, youvo included.
+**`lettermint_symfony_mailer`** (submodule in `lettermint/modules/symfony_mailer/`). The only module that depends on symfony_mailer (`symfony_mailer`, `mailer_policy`, `mailer_transport`); it depends on `lettermint_transactional`. For sites that send through symfony_mailer, youvo included.
 
-- `TrackingHooks`: `hook_mailer_build()` builds the `TransactionalMail` from the email (its params included, so the alter hook sees them) and adds the headers; `hook_mailer_post_send()` settles the message. The transport of the email is resolved through its `X-Transport` header and the `mailer_transport` entity.
+- `SymfonyTrackingHooks`: `hook_mailer_build()` builds the `TransactionalMail` from the email (its params included, so the alter hook sees them) and adds the headers; `hook_mailer_post_send()` settles the message. The transport of the email is resolved through its `X-Transport` header and the `mailer_transport` entity.
 - `SymfonyMailerTransport` overrides `lettermint_transactional.transport`: the mailer policies of the tag `module.key` (and its parents) decide through their `email_transport` setting, otherwise the default `mailer_transport` entity. Without building a mail it can't see a policy of a single entity or a transport set by a build callback.
 - The module mails move to symfony_mailer: `SymfonyConfirmationMailer` (the `lettermint_campaign.subscription` email type, with the mailer_policy of that name shipped in the submodule's `config/optional`), `SymfonyCheckMailer` and `SymfonyLocalTestMailer` (HTML to Mailpit). `LettermintSymfonyMailerServiceProvider::alter()` swaps them in for the default mailers, each only when its module (`lettermint_campaign`, `lettermint_checks`, `lettermint_broadcast`) is installed.
 
@@ -154,14 +154,14 @@ youvo_lettermint              site glue: plugins, hook implementations, subscrib
 
 - Promotion plugins: `project` (skills match, `project_apply` outcomes), `know_how` (causes), `course` later.
 - `hook_lettermint_message_tracking_alter()`: applies `field_mail_tracking`.
-- `hook_lettermint_campaign_recipient_alter()`: the `segment` tag (creative, organization, prospect).
+- `hook_lettermint_campaign_message_alter()`: the `segment` tag (creative, organization, prospect).
 - `hook_lettermint_transactional_message_alter()`: the message takes the correspondence UUID, `mail` tag from the mail subtype, `project` metadata.
 - Subscribers: correspondence status (delivered, bounced), the optional `mail_bounce` logbook entry (question 10).
 - Email health on the profile and in the manager pane (the `mail_health` manager rule), read from `lettermint`'s mail health.
 - Topic access (who may subscribe), the migration of youvo's consent from `field_newsletter`, and `field_newsletter` as a computed field.
 - Permissions granted to `supervisor`.
 
-**`lettermint_checks`** (phase 8). Depends on `lettermint`, `lettermint_transactional` and `lettermint_broadcast`. The checks page, the `LettermintCheckScenario` plugin type and the scenarios for both pipelines, a check mailer (`CheckMailerInterface`; the default sends through Drupal's mail manager, `hook_mail` key `check.delivery`), a check broadcast builder, and a subscriber that records the webhook events of check messages on their runs. Details in "Environments and testing" → "Checks on prod".
+**`lettermint_checks`** (phase 8). Depends on `lettermint`, `lettermint_transactional` and `lettermint_broadcast`. The checks page, the `CheckScenario` plugin type and the scenarios for both pipelines, a check mailer (`CheckMailerInterface`; the default sends through Drupal's mail manager, `hook_mail` key `check.delivery`), a check broadcast builder, and a subscriber that records the webhook events of check messages on their runs. Details in "Environments and testing" → "Checks on prod".
 
 **`lettermint_dev`** (development split only, off unless `$settings['lettermint_dev']` is TRUE). Webhook inspector under Development → Lettermint → Webhooks: every request with its verdict, processing and diff; compose, replay and edit-and-replay; fixtures; `drush lettermint-dev:event`. Details in "Environments and testing".
 
@@ -370,7 +370,7 @@ A topic is a config entity: label, description for the preference UI, who may su
 | `consent_version` | Which consent text was shown |
 | `source` | `registration`, `profile`, `preferences`, `api`, `unsubscribe` (an unsubscribe link: Lettermint's hosted page or the site's one-click link), `spam_complaint`, `staff`, `migration`, `expired` (a subscribe again whose last confirmation link expired unconfirmed; only the housekeeping sets it) |
 | `reminded_at` | Last reminder to confirm; not revisioned, a reminder is no consent change |
-| `base_url` | Scheme, host, port and base path of the request of the latest subscribe, for the confirm links of the confirmation and the cron reminder; a subscribe without a request of the site (drush's host `default`) keeps the earlier one. Not revisioned (added 2026-12-22) |
+| `base_url` | Scheme, host, port and base path of the request of the latest subscribe, for the confirmation links of the confirmation and the cron reminder; a subscribe without a request of the site (drush's host `default`) keeps the earlier one. Not revisioned (added 2026-12-22) |
 | `revision_created` | Time of the consent change of a revision |
 
 The entity is revisionable, and its revisions are the consent history (added 2026-12-21): every consent change (subscribe, confirm, unsubscribe, a complaint, import, the routed JSON:API and staff writes) saves a new revision of the status and consent fields. A subscribe after an unsubscribe starts a new pending revision without `confirmed_at`, and the earlier revision keeps its confirmation and source. The reminder changes the current revision in place. The pending housekeeping deletes a first subscribe that was never confirmed; a subscribe again that expired goes back to `unsubscribed` in a new revision with source `expired`, so the pending revision keeps its source.
@@ -439,7 +439,7 @@ draft ──(test sends)──▶ scheduled ──cron at scheduled_at──▶ 
    - 429 with `Retry-After`: requeue.
    - 408 and 425 (Lettermint asks to send again later): emails listed as accepted are settled, the rest are sent again after a back-off, like a 5xx. (Built 2026-12-21.)
    - 422: the field errors (`messages.N.…` or `N.…`) name the failed emails; without them, the email after the listed accepted ones failed. A 422 that names no email, and any other 4xx such as a JSON 413, fails every email not listed as accepted, so the queue moves on. (Built 2026-12-20.)
-   - A broadcast route missing at Lettermint (`drush lettermint:sync`, which creates the routes, wasn't run) suspends the queue like 401 and 403, so the messages wait for the sync instead of failing (decided by Simon, built 2026-12-21). Lettermint doesn't document the error for an unknown route, and the SDK lists no 404 for `/send/batch`, so every plausible shape counts: any 404 (the endpoint exists, so only something the batch names can be missing, and the route is the only such thing), and a 422 whose field errors name `route` (`route`, `N.route`, `messages.N.route`). The free-text message and the error code are not matched, so an unrelated error that mentions a route can't suspend every campaign. *verify-live*: send a batch to an unknown route slug and check the response.
+   - A broadcast route missing at Lettermint (`drush lettermint:sync`, which creates the routes, wasn't run) suspends the queue like 401 and 403, so the messages wait for the sync instead of failing (decided by Simon, built 2026-12-21). Lettermint doesn't document the error for an unknown route, and the SDK lists no 404 for `/send/batch`, so every plausible shape counts: any 404 (the endpoint exists, so only something the batch names can be missing, and the route is the only such thing), and a 422 whose field errors name `route` (`route`, `N.route`, `messages.N.route`). The free-text message and the error code are not matched, so an unrelated error that mentions a route can't suspend every broadcast. *verify-live*: send a batch to an unknown route slug and check the response.
    - 401 and 403 (token or plan): emails listed as accepted are settled; the rest stay `queued`, the queue is suspended, and the refused attempt doesn't count as their first. So a long outage doesn't turn them `outcome_unknown`: a payload that expired meanwhile is simply built again. (The stored payload still expires 24 h after its build, so a timeout right after a long refusal can end as `outcome_unknown` early; that is safe.) (Built 2026-12-20.)
 5. When all messages are past `queued`, the campaign becomes `sent`.
 
@@ -489,7 +489,7 @@ public function processItem($data): void {
     $content = $builder->build($message);
     $batch[] = [
       'idempotency_key' => $message->getIdempotencyKey(),
-      'route' => $message->getRouteId(),
+      'route' => $message->getRouteSlug(),
       'from' => $content->from,
       'to' => [$message->getEmail()],
       'subject' => $content->subject,
@@ -535,7 +535,7 @@ $client->emails->compose()
   ->to('hardbounce@lettermint.dev')
   ->subject('[Test] ' . $campaign->getSubject())
   ->html($html)
-  ->route($campaign->getTopic()->getRouteId())
+  ->route($campaign->getTopic()->getRouteSlug())
   ->metadata(['message' => $testMessage->uuid()])
   ->tags([['name' => 'campaign', 'value' => (string) $campaign->id()]])
   ->send(idempotencyKey: 'campaign-' . $campaign->id() . '-test-' . $testMessage->uuid());
@@ -662,9 +662,9 @@ The override stays in the `mailer_transport` entity on youvo, not in `system.mai
 1. `create(TransactionalMail)` builds an unsaved queued `lettermint_message` (route, recipient, tracking decided by the policy, tags) or returns NULL, when there is no default route or the mail has not exactly one To address and no Cc or Bcc.
 2. `headers($message)` returns `X-Lettermint-Route` (the route the message records; Lettermint rejects an unknown slug with 550), `X-LM-Metadata-message` (the message UUID), and `X-LM-Override-Track-Opens` / `-Clicks: false` when the message doesn't track opens or clicks (ignored on the Free plan). `tagHeaders($message)` returns the `X-LM-Tags` values, split so that each stays within 900 bytes. symfony_mailer sends every value as its own `X-LM-Tags` header. The headers of core's mail manager are keyed by name, so the `lettermint` plugin sends only the first value and logs a warning when tags are left out (the message still records them).
 3. The mail is sent.
-4. `markSent($uuid, $sent, $time)` saves the pending message for the first time, as `accepted` or `failed_to_send`.
+4. `recordSendResult($uuid, $sent, $time)` saves the pending message for the first time, as `accepted` or `failed_to_send`.
 
-The `lettermint` mail plugin (`LettermintMail`) does this in its `mail()` around core's `symfony_mailer` plugin, from the `TransactionalMail` of the module, key, recipient, params and langcode. The submodule's `TrackingHooks` does it in `hook_mailer_build()` (create, add the headers to the email) and `hook_mailer_post_send()` (read the UUID from the metadata header, then mark the result). With SMTP the `message_id` arrives later through `message.created`, matched by `metadata.message`.
+The `lettermint` mail plugin (`LettermintMail`) does this in its `mail()` around core's `symfony_mailer` plugin, from the `TransactionalMail` of the module, key, recipient, params and langcode. The submodule's `SymfonyTrackingHooks` does it in `hook_mailer_build()` (create, add the headers to the email) and `hook_mailer_post_send()` (read the UUID from the metadata header, then mark the result). With SMTP the `message_id` arrives later through `message.created`, matched by `metadata.message`.
 
 The glue's alter hook gives the message the correspondence UUID: `YouvoMailerBase::deliver()` already accepts a `$uuid` that `CorrespondenceRecorder::recordMail()` uses for the record, so `deliver()` generates it first and passes it on the email. Webhooks then mark the correspondence delivered or bounced, and no parallel structure is needed.
 
@@ -827,7 +827,7 @@ webhook:
 
 1. **Translation makes no decisions.** Each event carries the envelope id, `message_id`, the resolved `lettermint_message` (empty for messages not sent by Drupal), the occurrence time (`TimestampedEventInterface`, which logbook already uses for the log time), `metadata`, `tags`, the route and the type-specific payload fields. Click events also carry the matched link.
 2. **Subscribers tolerate repeats and any order.** A failing subscriber re-runs the queue item, so every subscriber may see an event twice, and Lettermint guarantees no order. Timestamps keep the earliest value, statuses follow a precedence instead of "last write wins", counters count per envelope id.
-3. **Revised opens are explicit.** When an Apple privacy-proxy open is confirmed as human, Lettermint resends it with the same `tracking_event_id` and a higher `classification_revision`. The event says `isRevision()`, so the accumulator upgrades instead of counting twice.
+3. **Revised opens are explicit.** When an Apple privacy-proxy open is confirmed as human, Lettermint resends it with the same `tracking_event_id` and a higher `classification_revision`. The event says `hasEarlierRevision()`, so the accumulator upgrades instead of counting twice.
 4. **Anonymity is kept by the event API, by convention.** `MessageOpenedEvent` and `MessageClickedEvent` have no getter for a user or recipient, so no subscriber (logbook, say) links clicks to people by accident. They do carry the message entity ID, metadata and tags like every webhook event (the checks module matches its runs by the message ID), so a subscriber that loads the message on purpose can reach its user within the 30 days. Person-level events (bounce, complaint, unsubscribe, suppression) expose the user.
 5. **The route type decides interest.** Subscribers check `message_type` or the route, e.g. the correspondence subscriber ignores broadcast messages and the campaign subscriber ignores transactional ones.
 
@@ -928,7 +928,7 @@ It changes neither `language.default`, the language negotiator nor the account. 
 
 - **URLs and content translations don't follow the switch.** Callers pass the language: the preference and confirm URLs get a `language` option (`ConsentTokens`), and the builder hands promotions the entity's translation from `getTranslationFromContext()`, so `toUrl()` in `url()` and the label and teaser use it. A link row stores its URL on the first build, so retries reuse that URL.
 - **No `#cache` keys in campaign renders.** The negotiated language doesn't change, so a render-cached element would be cached under the process's language. The template and the promotions' teasers must not render cached elements.
-- **Base URL** (added 2026-12-22): cron has no request of the site, so its absolute URLs would start with `http://default` under drush. `MailRenderContext::withBaseUrl($base_url, $callback)` renders with a stored base URL (scheme, host, port, base path): it pushes a request of that URL onto the request stack (unrouted URLs read the current request) and points `router.request_context` at it (routed URLs read that), with the process's session, and restores both afterwards, also when the callback throws. A NULL base URL, or the one of the current request, leaves things as they are, so calls nest. The campaign builder uses the campaign's `base_url`, `SubscriptionManager` the subscription's `base_url` for the confirm link and the mail, also the cron reminder. Without one (older rows, a subscribe from drush), a process with drush's host `default` logs one warning, and campaign mails get no one-click headers (see "Unsubscribe and suppressions"); `drush cron --uri` still helps there. Public file URLs don't follow the base URL (core's `file_public_base_url` sets theirs), and URL language negotiation by domain sets its own `base_url` option, which wins. The default base URL is the editor's or subscriber's request, taken only on a site with `trusted_host_patterns` (core refuses other Host headers before any code runs), so a forged host is never stored for a later reminder; without them nothing is stored. A hook-offered URL must match those patterns too, or its render fails. Only the manager writes the subscription's `base_url` (field access, like the consent fields).
+- **Base URL** (added 2026-12-22): cron has no request of the site, so its absolute URLs would start with `http://default` under drush. `MailRenderContext::withBaseUrl($base_url, $callback)` renders with a stored base URL (scheme, host, port, base path): it pushes a request of that URL onto the request stack (unrouted URLs read the current request) and points `router.request_context` at it (routed URLs read that), with the process's session, and restores both afterwards, also when the callback throws. A NULL base URL, or the one of the current request, leaves things as they are, so calls nest. The campaign builder uses the campaign's `base_url`, `SubscriptionManager` the subscription's `base_url` for the confirmation link and the mail, also the cron reminder. Without one (older rows, a subscribe from drush), a process with drush's host `default` logs one warning, and campaign mails get no one-click headers (see "Unsubscribe and suppressions"); `drush cron --uri` still helps there. Public file URLs don't follow the base URL (core's `file_public_base_url` sets theirs), and URL language negotiation by domain sets its own `base_url` option, which wins. The default base URL is the editor's or subscriber's request, taken only on a site with `trusted_host_patterns` (core refuses other Host headers before any code runs), so a forged host is never stored for a later reminder; without them nothing is stored. A hook-offered URL must match those patterns too, or its render fails. Only the manager writes the subscription's `base_url` (field access, like the consent fields).
 - **Twig debug comments end up in mails**: with `twig.config: debug: true` the rendered HTML carries the theme debug comments into the stored payload. Dev sites only.
 
 ### Preferences: block, page and API
@@ -956,7 +956,7 @@ Generic permissions in the `lettermint*` modules; youvo grants them to the `supe
 | `create lettermint campaigns`, `edit lettermint campaigns`, `delete lettermint campaigns` | `lettermint_campaign` | Drafts |
 | `send lettermint campaigns` | `lettermint_campaign` | Scheduling, canceling, test sends |
 | `administer lettermint subscriptions` | `lettermint_campaign` | Staff editing other users' subscriptions |
-| `use lettermint dev tools` | `lettermint_dev` | Development → Lettermint → Webhooks |
+| `use lettermint dev tools` | `lettermint_dev` | Development → Lettermint → Webhook deliveries |
 
 ### Email changes and user deletion
 
@@ -1131,7 +1131,7 @@ They don't count toward quota or bounce/complaint rates, and events arrive withi
 
 Gaps (undocumented): nothing in the payload marks a test-address event (only the recipient address), no test address exists for opens, clicks or unsubscribes, and it's unclear whether a test hard bounce or complaint creates a real suppression (harmless, since it only affects that test address). Opens, clicks and the hosted unsubscribe are tested with real staff inboxes.
 
-**Checks on prod** (submodule `lettermint_checks`, page "Lettermint → Checks" at `/admin/config/services/lettermint/checks`, built in phase 8, 2026-12-08). Scenario runs send test messages through the real pipeline and compare the webhook events that come back with what each message should reach. Scenarios are `LettermintCheckScenario` plugins; other modules (e.g. the glue, "correspondence shows bounced") can add their own.
+**Checks on prod** (submodule `lettermint_checks`, page "Lettermint → Checks" at `/admin/config/services/lettermint/checks`, built in phase 8, 2026-12-08). Scenario runs send test messages through the real pipeline and compare the webhook events that come back with what each message should reach. Scenarios are `CheckScenario` plugins; other modules (e.g. the glue, "correspondence shows bounced") can add their own.
 
 | Scenario (plugin) | Route | Recipient | Expected events (alternatives with "or") | Expected state |
 |---|---|---|---|---|
@@ -1145,8 +1145,8 @@ Gaps (undocumented): nothing in the payload marks a test-address event (only the
 
 - **The "or `message.suppressed`" alternatives** exist because a test bounce or complaint may leave a real suppression, so the next run to that address is suppressed. The first prod run shows which case Lettermint uses; adjust then.
 - **Verify live: events the docs don't promise are not required.** The docs list only `message.hard_bounced` for `dsn@`, so a `message.delivered` before it is recorded but not required. They say test addresses don't count toward bounce rates, so a test hard bounce may create no suppression: `suppression.added` is recorded when it comes, but not required. Make them required again if the first prod runs show Lettermint always sends them.
-- **Expected events** name `LettermintWebhook` cases. A subscriber records every dispatched webhook event of a check message on its run, under a lock per run (core's `lock` service), since events of one run may be processed at the same time: message events through the message's `check` tag (only `test` messages), `suppression.added` through the address of check messages created within the timeout.
-- **Status:** passed once every message's expectation is met; failed when the run sent no message (e.g. the mail wasn't tracked), or after 15 minutes without all events (sending and processing the webhooks each wait for a cron run; prod's cron interval still to verify); waiting otherwise; manual for the engagement check. An unexpected outcome never meets an expectation, and `delivery_status` reads the resolved status, so a later hard bounce beats a delivery.
+- **Expected events** name `WebhookEventType` cases. A subscriber records every dispatched webhook event of a check message on its run, under a lock per run (core's `lock` service), since events of one run may be processed at the same time: message events through the message's `check` tag (only `test` messages), `suppression.added` through the address of check messages created within the timeout.
+- **Status:** passed once every message's expectation is met; failed when the run sent no message (e.g. the mail wasn't tracked), or after 15 minutes without all events (sending and processing the webhook events each wait for a cron run; prod's cron interval still to verify); waiting otherwise; manual for the engagement check. An unexpected outcome never meets an expectation, and `delivery_status` reads the resolved status, so a later hard bounce beats a delivery.
 - **Requirements** (the Run button stays disabled and the page lists what's missing): a runtime team token and a webhook ID; for transactional scenarios also a check mail that goes through a Lettermint transport and a default route; for broadcast scenarios also a sending token and a broadcast route. `deliver_tests_locally` doesn't count.
 - **Recipients** are limited to Lettermint's test addresses and staff inboxes: the staff member's own address and the `$settings['lettermint']['check_recipients']` entries; the runner refuses any other address before anything is sent.
 - **The broadcast check mail** comes from the site's name and mail (`system.site`), so that domain must be verified at Lettermint; its link is the absolute front page URL, built at cron, so drush's URI must be right on prod.
@@ -1175,14 +1175,14 @@ $settings['lettermint_dev'] = TRUE;
 
 Without a secret the endpoint answers 503 and compose refuses. After pulling the split change, enable the module locally with a partial import of `config_split.config_split.development.yml` and `drush en lettermint_dev`.
 
-**Pages:** under Configuration → Development → Lettermint → **Webhooks** (`/admin/config/development/lettermint/webhooks`):
+**Pages:** under Configuration → Development → Lettermint → **Webhook deliveries** (`/admin/config/development/lettermint/webhooks`):
 - **List:** every POST that reached `/lettermint/webhook`, including rejected ones and the module's own, newest first. It shows time, type, status badge, verdict, source (`incoming`, `compose` or `replay`) and whether the event was processed. The page has a Refresh link and does not reload itself, which would reset the forms on it. A button clears the log.
 - **Request tab:**
   - the verdict: signature valid or the reason it failed, whether the type is listened to, duplicate, the stored `lettermint_event` id;
   - the Lettermint headers and the pretty-printed body;
-  - the buttons **Replay** and **Replay with new id**, both processed straight away:
+  - the buttons **Replay** and **Replay with new envelope ID**, both processed straight away:
     - **Replay** keeps the envelope id, so it tests duplicate handling. Its new row is a duplicate. If the stored event is still unprocessed, for example after a failed listener was fixed, it is processed now, and the page leads to the row that stored it, where the new trace is;
-    - **Replay with new id** counts as a new event;
+    - **Replay with new envelope ID** counts as a new event;
   - the link **Edit and replay**, which opens compose prefilled with this body.
 - **Processing tab:** the dispatched event class, the message and link ids, and the listeners that ran, in order, with milliseconds and any exception.
 - **Diff tab:** the fields that changed on the event's `lettermint_message`, its `lettermint_message_link` rows, and the `lettermint_suppression` and `lettermint_subscription` rows of its address, before → after.

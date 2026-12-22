@@ -29,8 +29,8 @@ class LettermintMessageStorageSchema extends SqlContentEntityStorageSchema {
   /**
    * Adds an index on the Lettermint message ID.
    *
-   * Webhooks without our metadata find their message through it. Queued
-   * messages have none yet, so the column stays nullable.
+   * Webhook events without our metadata find their message through it.
+   * Queued messages have none yet, so the column stays nullable.
    */
   protected function getSharedTableFieldSchema(FieldStorageDefinitionInterface $storage_definition, $table_name, array $column_mapping): array {
     $schema = parent::getSharedTableFieldSchema($storage_definition, $table_name, $column_mapping);

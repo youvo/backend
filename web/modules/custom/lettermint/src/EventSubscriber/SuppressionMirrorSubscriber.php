@@ -8,7 +8,7 @@ use Drupal\lettermint\Service\SuppressionMirror;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
- * Keeps the suppression mirror up to date from the webhooks.
+ * Keeps the suppression mirror up to date from the webhook events.
  */
 class SuppressionMirrorSubscriber implements EventSubscriberInterface {
 
@@ -32,7 +32,7 @@ class SuppressionMirrorSubscriber implements EventSubscriberInterface {
   /**
    * Mirrors an added suppression.
    *
-   * The webhook is mapped to the shape of the Team API list, which the mirror
+   * The event is mapped to the shape of the Team API list, which the mirror
    * stores. A payload without an ID can't be mirrored.
    */
   public function onAdded(SuppressionAddedEvent $event): void {

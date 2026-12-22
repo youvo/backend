@@ -152,7 +152,6 @@ class WebhookOperationsTest extends ExistingSiteBase {
    * Tests that only the configured clients are pinged.
    */
   public function testPing(): void {
-
     $operations = $this->operations([new Response(200, [], 'pong')], FALSE);
     $this->assertSame([
       'runtime' => ['ok' => TRUE, 'result' => 'pong'],
@@ -213,7 +212,7 @@ class WebhookOperationsTest extends ExistingSiteBase {
 
     $stored_event->set('payload', NULL)->save();
     $this->expectException(\RuntimeException::class);
-    $this->expectExceptionMessage('The payload of event ' . $stored_event->id() . ' was removed by the 30-day cleanup.');
+    $this->expectExceptionMessage('The payload of event ' . $stored_event->id() . ' was removed by the privacy cleanup.');
     $operations->exportEvent((int) $stored_event->id());
   }
 

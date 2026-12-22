@@ -21,7 +21,7 @@ class MessageHooks {
    * Deletes the links of the message.
    */
   #[Hook('lettermint_message_delete')]
-  public function messageDelete(LettermintMessageInterface $message): void {
+  public function lettermintMessageDelete(LettermintMessageInterface $message): void {
     $storage = $this->entityTypeManager->getStorage('lettermint_message_link');
     $link_ids = $storage->getQuery()
       ->accessCheck(FALSE)

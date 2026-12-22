@@ -166,8 +166,9 @@ class SuppressionMirror {
    * Checks whether a listed suppression applies to the site's project.
    *
    * A row without a project applies: a global or team one, or a route row
-   * whose project Lettermint doesn't name (verify-live). Dropping one of
-   * the site's own route rows would be worse than keeping another's.
+   * whose project Lettermint doesn't name (not yet checked against the live
+   * API). Dropping one of the site's own route rows would be worse than
+   * keeping another's.
    *
    * @param array<string, mixed> $data
    *   The suppression as the Team API lists it.

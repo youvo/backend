@@ -17,12 +17,12 @@ use Lettermint\Lettermint;
 class LettermintClientFactory {
 
   /**
-   * The client for sending.
+   * The client of the sending and team tokens.
    */
   protected ?Lettermint $client = NULL;
 
   /**
-   * The client for the team API.
+   * The client of the sync token.
    */
   protected ?Lettermint $syncClient = NULL;
 
@@ -82,7 +82,7 @@ class LettermintClientFactory {
   }
 
   /**
-   * Checks whether a team token is set, which the team API needs.
+   * Checks whether a team token is set, which the Team API needs.
    *
    * The client of get() may hold only a sending token.
    */

@@ -136,9 +136,10 @@ class WebhookHealth {
     ]);
 
     if (!empty($result['problems'])) {
-      $this->logger->error('The Lettermint webhook health check found problems: @problems', [
-        '@problems' => implode(' ', $result['problems']),
-      ]);
+      $this->logger
+        ->error('The Lettermint webhook health check found problems: @problems', [
+          '@problems' => implode(' ', $result['problems']),
+        ]);
     }
 
     if ($result['problems'] !== ($previous['problems'] ?? [])) {

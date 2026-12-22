@@ -58,14 +58,14 @@ trait LettermintWebhookTrait {
    *   The envelope.
    * @param string|null $secret
    *   The secret to sign with, by default the configured one.
-   * @param int|null $signedAt
+   * @param int|null $signed_at
    *   The signed time, by default now.
    * @param array<string, string|null> $headers
    *   Headers that replace the signed ones; NULL removes a header.
    */
-  protected function postWebhook(array $envelope, ?string $secret = NULL, ?int $signedAt = NULL, array $headers = []): Response {
+  protected function postWebhook(array $envelope, ?string $secret = NULL, ?int $signed_at = NULL, array $headers = []): Response {
     $body = Json::encode($envelope);
-    $signed_at = $signedAt ?? time();
+    $signed_at ??= time();
     $secret ??= (string) (Settings::get('lettermint', [])['webhook_secret'] ?? '');
     $headers += [
       'X-Lettermint-Signature' => $this->signWebhook($body, $secret, $signed_at),
@@ -100,8 +100,8 @@ trait LettermintWebhookTrait {
   /**
    * Builds the signature header of a body.
    */
-  protected function signWebhook(string $body, string $secret, int $signedAt): string {
-    return 't=' . $signedAt . ',v1=' . hash_hmac('sha256', $signedAt . '.' . $body, $secret);
+  protected function signWebhook(string $body, string $secret, int $signed_at): string {
+    return 't=' . $signed_at . ',v1=' . hash_hmac('sha256', $signed_at . '.' . $body, $secret);
   }
 
   /**
@@ -128,14 +128,14 @@ trait LettermintWebhookTrait {
   /**
    * Marks the stored row of an event for cleanup.
    */
-  protected function cleanupEvent(string $eventId): void {
+  protected function cleanupEvent(string $event_id): void {
     $storage = \Drupal::entityTypeManager()->getStorage('lettermint_event');
     $ids = $storage->getQuery()
       ->accessCheck(FALSE)
-      ->condition('event_id', $eventId)
+      ->condition('event_id', $event_id)
       ->execute();
-    foreach ($storage->loadMultiple($ids) as $event) {
-      $this->markEntityForCleanup($event);
+    foreach ($storage->loadMultiple($ids) as $stored_event) {
+      $this->markEntityForCleanup($stored_event);
     }
   }
 

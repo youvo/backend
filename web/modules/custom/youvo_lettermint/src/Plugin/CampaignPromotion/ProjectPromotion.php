@@ -36,7 +36,8 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  *
  * Creatives get the editorial picks first, then the open projects that share
  * the most skills with them, then the newest open projects while slots remain.
- * Staff and test addresses get the picks, then the newest open projects.
+ * Staff and test send recipients without a user get the picks, then the
+ * newest open projects.
  * Organizations and prospects get nothing.
  *
  * A project qualifies while it is open, active and not hidden. Selection runs
@@ -164,7 +165,7 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
       'intro' => [
         '#type' => 'html_tag',
         '#tag' => 'p',
-        '#value' => $this->t('Each recipient gets up to the number of projects set below, filled in this order. Staff and test addresses skip the skill matches; organizations get no projects.'),
+        '#value' => $this->t('Each recipient gets up to the number of projects set below, filled in this order. Staff and test send recipients without a user skip the skill matches; organizations get no projects.'),
       ],
       'steps' => [
         '#theme' => 'item_list',
@@ -272,13 +273,13 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
    * Selects the picks, then the skill matches, then the newest projects.
    *
    * The skill matches are for creatives only. Organizations and prospects get
-   * nothing; staff and a NULL recipient (a test address) get the picks, then
-   * the newest projects.
+   * nothing; staff and a NULL recipient (a test send without a user) get the
+   * picks, then the newest projects.
    */
   public function select(CampaignInterface $campaign, ?AccountInterface $recipient, array $settings): array {
 
     $settings += $this->defaultConfiguration();
-    $open_projects = $this->openProjects();
+    $project_skill_ids = $this->openProjectSkillIds();
     $skill_ids = NULL;
     if ($recipient !== NULL) {
       $user = $this->entityTypeManager
@@ -298,16 +299,16 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
 
     $reasons = [];
     foreach ($settings['picks'] as $pick_id) {
-      if (isset($open_projects[(int) $pick_id])) {
+      if (isset($project_skill_ids[(int) $pick_id])) {
         $reasons[(int) $pick_id] ??= 'editorial';
       }
     }
     if ($skill_ids !== NULL) {
-      foreach ($this->rankBySkills($open_projects, $skill_ids) as $project_id) {
+      foreach ($this->rankBySkills($project_skill_ids, $skill_ids) as $project_id) {
         $reasons[$project_id] ??= 'skill_match';
       }
     }
-    foreach (array_keys($open_projects) as $project_id) {
+    foreach (array_keys($project_skill_ids) as $project_id) {
       $reasons[$project_id] ??= 'newest';
     }
     $reasons = array_slice($reasons, 0, (int) $settings['limit'], TRUE);
@@ -430,7 +431,7 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
    * @return array<int, int[]>
    *   The skill IDs, keyed by project ID.
    */
-  protected function openProjects(): array {
+  protected function openProjectSkillIds(): array {
 
     $cached = $this->memoryCache->get(static::CACHE_ID);
     $now = $this->time->getCurrentTime();
@@ -452,24 +453,24 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
       ->execute();
     $projects = $storage->loadMultiple($ids);
 
-    $open_projects = [];
+    $project_skill_ids = [];
     foreach ($ids as $id) {
-      $open_projects[(int) $id] = [];
+      $project_skill_ids[(int) $id] = [];
       foreach ($projects[$id]->get('field_skills')->getValue() as $value) {
-        $open_projects[(int) $id][] = (int) $value['target_id'];
+        $project_skill_ids[(int) $id][] = (int) $value['target_id'];
       }
     }
 
-    $data = ['built' => $now, 'projects' => $open_projects];
+    $data = ['built' => $now, 'projects' => $project_skill_ids];
     $this->memoryCache
       ->set(static::CACHE_ID, $data, Cache::PERMANENT, ['project_list']);
-    return $open_projects;
+    return $project_skill_ids;
   }
 
   /**
    * Ranks the projects that share skills by their number, then newest first.
    *
-   * @param array<int, int[]> $open_projects
+   * @param array<int, int[]> $project_skill_ids
    *   The skill IDs of the qualifying projects, newest first.
    * @param int[] $skill_ids
    *   The skill IDs of the recipient.
@@ -477,11 +478,11 @@ class ProjectPromotion extends CampaignPromotionBase implements ContainerFactory
    * @return int[]
    *   The IDs of the projects with at least one shared skill.
    */
-  protected function rankBySkills(array $open_projects, array $skill_ids): array {
+  protected function rankBySkills(array $project_skill_ids, array $skill_ids): array {
 
     $shared_counts = [];
-    foreach ($open_projects as $project_id => $project_skill_ids) {
-      $shared_count = count(array_intersect($project_skill_ids, $skill_ids));
+    foreach ($project_skill_ids as $project_id => $skill_ids_of_project) {
+      $shared_count = count(array_intersect($skill_ids_of_project, $skill_ids));
       if ($shared_count > 0) {
         $shared_counts[$project_id] = $shared_count;
       }

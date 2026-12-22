@@ -1,0 +1,65 @@
+lettermint_dev.overview:
+  path: '/admin/config/development/lettermint'
+  defaults:
+    _controller: '\Drupal\system\Controller\SystemController::systemAdminMenuBlockPage'
+    _title: 'Lettermint'
+  requirements:
+    _permission: 'use lettermint dev tools'
+    _custom_access: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::access'
+
+lettermint_dev.webhooks:
+  path: '/admin/config/development/lettermint/webhooks'
+  defaults:
+    _controller: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::list'
+    _title: 'Webhook deliveries'
+  requirements:
+    _permission: 'use lettermint dev tools'
+    _custom_access: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::access'
+
+lettermint_dev.webhooks.clear:
+  path: '/admin/config/development/lettermint/webhooks/clear'
+  defaults:
+    _form: '\Drupal\lettermint_dev\Form\ClearRequestsForm'
+    _title: 'Clear the log'
+  requirements:
+    _permission: 'use lettermint dev tools'
+    _custom_access: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::access'
+
+lettermint_dev.webhooks.request:
+  path: '/admin/config/development/lettermint/webhooks/{request_id}'
+  defaults:
+    _controller: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::request'
+    _title: 'Request'
+  requirements:
+    _permission: 'use lettermint dev tools'
+    _custom_access: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::access'
+    request_id: '\d+'
+
+lettermint_dev.webhooks.processing:
+  path: '/admin/config/development/lettermint/webhooks/{request_id}/processing'
+  defaults:
+    _controller: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::processing'
+    _title: 'Processing'
+  requirements:
+    _permission: 'use lettermint dev tools'
+    _custom_access: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::access'
+    request_id: '\d+'
+
+lettermint_dev.webhooks.diff:
+  path: '/admin/config/development/lettermint/webhooks/{request_id}/diff'
+  defaults:
+    _controller: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::diff'
+    _title: 'Diff'
+  requirements:
+    _permission: 'use lettermint dev tools'
+    _custom_access: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::access'
+    request_id: '\d+'
+
+lettermint_dev.webhooks.compose:
+  path: '/admin/config/development/lettermint/webhooks/compose'
+  defaults:
+    _form: '\Drupal\lettermint_dev\Form\ComposeForm'
+    _title: 'Compose event'
+  requirements:
+    _permission: 'use lettermint dev tools'
+    _custom_access: '\Drupal\lettermint_dev\Controller\WebhookDeliveriesController::access'

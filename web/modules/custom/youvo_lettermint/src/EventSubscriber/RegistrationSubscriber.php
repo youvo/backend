@@ -22,11 +22,24 @@ class RegistrationSubscriber implements EventSubscriberInterface {
   ) {}
 
   /**
+   * Gets the handled events: the registration and its completion.
+   *
+   * @return array<class-string, array{0: string, 1?: int}>
+   *   The handler method and priority of each event class.
+   */
+  public static function getSubscribedEvents(): array {
+    return [
+      CreativeRegisterEvent::class => ['onCreativeRegister', 0],
+      CreativeRegisterCompleteEvent::class => ['onCreativeRegisterComplete'],
+    ];
+  }
+
+  /**
    * Subscribes the creative to every topic and names them for the mail.
    *
    * Runs before the registration mail is sent with the priority -100.
    */
-  public function subscribe(CreativeRegisterEvent $event): void {
+  public function onCreativeRegister(CreativeRegisterEvent $event): void {
 
     if (!$event->wantsNewsletter()) {
       return;
@@ -49,21 +62,8 @@ class RegistrationSubscriber implements EventSubscriberInterface {
   /**
    * Confirms the subscriptions of the registration.
    */
-  public function confirm(CreativeRegisterCompleteEvent $event): void {
+  public function onCreativeRegisterComplete(CreativeRegisterCompleteEvent $event): void {
     $this->subscriptionManager->confirmRegistration($event->getCreative());
-  }
-
-  /**
-   * Subscribes to the registration and its completion.
-   *
-   * @return array<class-string, array{0: string, 1?: int}>
-   *   The handler method and priority of each event class.
-   */
-  public static function getSubscribedEvents(): array {
-    return [
-      CreativeRegisterEvent::class => ['subscribe', 0],
-      CreativeRegisterCompleteEvent::class => ['confirm'],
-    ];
   }
 
 }

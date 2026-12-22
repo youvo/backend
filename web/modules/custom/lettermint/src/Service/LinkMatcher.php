@@ -22,7 +22,7 @@ class LinkMatcher {
    * Finds the link of the message that was clicked.
    *
    * Tries an exact match, then a match of the normalized forms and finally
-   * lets modules resolve URLs that the provider has rewritten.
+   * lets modules resolve URLs that Lettermint has rewritten.
    */
   public function match(LettermintMessageInterface $message, string $url): ?LettermintMessageLinkInterface {
 
@@ -51,7 +51,8 @@ class LinkMatcher {
       }
     }
 
-    $resolved = $this->moduleHandler->invokeAll('lettermint_message_link_resolve', [$message, $url]);
+    $resolved = $this->moduleHandler
+      ->invokeAll('lettermint_message_link_resolve', [$message, $url]);
     foreach ($resolved as $link) {
       if ($link instanceof LettermintMessageLinkInterface && $link->getMessageEntityId() === (int) $message->id()) {
         return $link;

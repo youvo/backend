@@ -20,7 +20,7 @@ class LettermintCommands extends DrushCommands {
   /**
    * The seconds of failed deliveries that --failed retries: 7 days.
    */
-  const int RETRY_PERIOD = 604800;
+  const int RETRY_PERIOD = 7 * 86400;
 
   public function __construct(
     protected LettermintClientFactory $clientFactory,
@@ -316,6 +316,8 @@ class LettermintCommands extends DrushCommands {
     $this->output()->writeln($json);
     return static::EXIT_SUCCESS;
   }
+
+  /* Settings. */
 
   /**
    * Makes sure the sync token is available, asking for it if needed.

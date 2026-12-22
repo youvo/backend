@@ -67,7 +67,8 @@ class WebhookConfig {
    * stored and queued, and processed once the switch is back on.
    */
   public function processes(): bool {
-    return (bool) $this->configFactory->get('lettermint.settings')->get('webhook.processing');
+    $config = $this->configFactory->get('lettermint.settings');
+    return (bool) $config->get('webhook.processing');
   }
 
   /**

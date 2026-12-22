@@ -42,8 +42,8 @@ msgstr "Projekte"
 msgid "How the projects are chosen"
 msgstr "So werden die Projekte ausgewählt"
 
-msgid "Each recipient gets up to the number of projects set below, filled in this order. Staff and test addresses skip the skill matches; organizations get no projects."
-msgstr "Jeder Empfänger bekommt bis zu der unten eingestellten Anzahl an Projekten, aufgefüllt in dieser Reihenfolge. Mitarbeitende und Testadressen überspringen die Skill-Treffer; Organisationen bekommen keine Projekte."
+msgid "Each recipient gets up to the number of projects set below, filled in this order. Staff and test send recipients without a user skip the skill matches; organizations get no projects."
+msgstr "Jeder Empfänger bekommt bis zu der unten eingestellten Anzahl an Projekten, aufgefüllt in dieser Reihenfolge. Mitarbeitende und Testempfänger ohne Benutzerkonto überspringen die Skill-Treffer; Organisationen bekommen keine Projekte."
 
 msgid "Editorial picks: the projects chosen below, in their order. A pick is left out once it is no longer open, is archived or hidden."
 msgstr "Redaktionelle Auswahl: die unten gewählten Projekte, in ihrer Reihenfolge. Ein Projekt entfällt, sobald es nicht mehr offen ist, archiviert oder verborgen wird."

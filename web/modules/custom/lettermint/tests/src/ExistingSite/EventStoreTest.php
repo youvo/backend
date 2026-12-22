@@ -39,18 +39,18 @@ class EventStoreTest extends ExistingSiteBase {
 
     /** @var \Drupal\lettermint\Service\EventStore $store */
     $store = \Drupal::service('lettermint.event_store');
-    $event = $store->storeOnce($envelope);
-    $this->assertNotNull($event);
-    $this->markEntityForCleanup($event);
+    $stored_event = $store->storeOnce($envelope);
+    $this->assertNotNull($stored_event);
+    $this->markEntityForCleanup($stored_event);
 
-    $this->assertSame($event_id, $event->getEventId());
-    $this->assertSame('message.clicked', $event->getType());
-    $this->assertSame(strtotime('2026-11-08T10:00:00Z'), $event->getOccurredAt());
-    $this->assertSame('te-1', $event->getTrackingEventId());
-    $this->assertTrue($event->countsForMetrics());
-    $this->assertFalse($event->isProcessed());
-    $this->assertSame($envelope, $event->getPayload());
-    $this->assertSame('https://example.com/projects/1', $event->getData()['destination_url']);
+    $this->assertSame($event_id, $stored_event->getEventId());
+    $this->assertSame('message.clicked', $stored_event->getType());
+    $this->assertSame(strtotime('2026-11-08T10:00:00Z'), $stored_event->getOccurredAt());
+    $this->assertSame('te-1', $stored_event->getTrackingEventId());
+    $this->assertTrue($stored_event->countsForMetrics());
+    $this->assertFalse($stored_event->isProcessed());
+    $this->assertSame($envelope, $stored_event->getPayload());
+    $this->assertSame('https://example.com/projects/1', $stored_event->getData()['destination_url']);
 
     $this->assertNull($store->storeOnce($envelope));
     $this->assertSame(1, $this->countEvents($event_id));
@@ -60,7 +60,6 @@ class EventStoreTest extends ExistingSiteBase {
    * Tests the occurred time of each event type.
    */
   public function testOccurredAt(): void {
-
     /** @var \Drupal\lettermint\Service\EventStore $store */
     $store = \Drupal::service('lettermint.event_store');
     $envelope_time = '2026-11-08T10:00:10Z';
@@ -83,15 +82,15 @@ class EventStoreTest extends ExistingSiteBase {
       ['message.delivered', [], $envelope_time],
     ];
     foreach ($cases as [$type, $data, $expected]) {
-      $event = $store->storeOnce([
+      $stored_event = $store->storeOnce([
         'id' => 'evt-test-' . $this->randomMachineName(),
         'event' => $type,
         'timestamp' => $envelope_time,
         'data' => $data,
       ]);
-      $this->assertNotNull($event);
-      $this->markEntityForCleanup($event);
-      $this->assertSame(strtotime($expected), $event->getOccurredAt(), $type);
+      $this->assertNotNull($stored_event);
+      $this->markEntityForCleanup($stored_event);
+      $this->assertSame(strtotime($expected), $stored_event->getOccurredAt(), $type);
     }
   }
 

@@ -62,8 +62,10 @@ class LettermintEventWorker extends QueueWorkerBase implements ContainerFactoryP
       throw new SuspendQueueException('Lettermint event processing is switched off.');
     }
 
-    $event = $this->entityTypeManager->getStorage('lettermint_event')->load($data['event']);
-    if (!$event instanceof LettermintEventInterface) {
+    $stored_event = $this->entityTypeManager
+      ->getStorage('lettermint_event')
+      ->load($data['event']);
+    if (!$stored_event instanceof LettermintEventInterface) {
       return;
     }
 
@@ -71,13 +73,13 @@ class LettermintEventWorker extends QueueWorkerBase implements ContainerFactoryP
     // error stays on the stored event, which stays unprocessed and shows in
     // the health check.
     try {
-      $this->eventProcessor->process($event);
+      $this->eventProcessor->process($stored_event);
     }
     catch (\Throwable $e) {
       Error::logException($this->logger, $e, 'Processing the Lettermint event @id failed: %message', [
-        '@id' => $event->getEventId(),
+        '@id' => $stored_event->getEventId(),
       ]);
-      $event->setError($e->getMessage())->save();
+      $stored_event->setError($e->getMessage())->save();
     }
   }
 

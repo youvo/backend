@@ -123,7 +123,7 @@ class CampaignHooksTest extends ExistingSiteBase {
     $campaign = Campaign::create();
     $this->container
       ->get('module_handler')
-      ->alter('lettermint_campaign_recipient', $message, $campaign, $user);
+      ->alter('lettermint_campaign_message', $message, $campaign, $user);
     return $message->getTag('segment');
   }
 

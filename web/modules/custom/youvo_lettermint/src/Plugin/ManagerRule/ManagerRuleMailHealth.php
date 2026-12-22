@@ -36,7 +36,7 @@ class ManagerRuleMailHealth extends ManagerRuleBase {
   protected ?TranslatableMarkup $problem = NULL;
 
   /**
-   * {@inheritdoc}
+   * Creates the rule.
    */
   public static function create(ContainerInterface $container, ...$defaults): static {
     $instance = parent::create($container, ...$defaults);
@@ -45,7 +45,7 @@ class ManagerRuleMailHealth extends ManagerRuleBase {
   }
 
   /**
-   * {@inheritdoc}
+   * Checks whether mails to the project's owner have a problem.
    */
   public function applies(ProjectInterface $project): bool {
 
@@ -64,7 +64,7 @@ class ManagerRuleMailHealth extends ManagerRuleBase {
   }
 
   /**
-   * {@inheritdoc}
+   * Gets the text of the rule, with the problem found by applies().
    */
   protected function text(ProjectInterface $project): TranslatableMarkup {
     return $this->t('Mails to the organization do not arrive: @problem', [

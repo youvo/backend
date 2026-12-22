@@ -30,6 +30,7 @@ class LettermintClientFactoryTest extends UnitTestCase {
    * Tests a factory without any settings.
    */
   public function testNoTokens(): void {
+
     new Settings([]);
     $factory = $this->factory();
     $this->assertNull($factory->get());

@@ -40,13 +40,13 @@ class PublicFormsTest extends ExistingSiteBase {
     $tokens = $this->container->get('lettermint_campaign.consent_tokens');
 
     $email = (string) $user->getEmail();
-    $confirm_token = $tokens->confirmation($subscription, $email);
+    $confirm_token = $tokens->confirmationToken($subscription, $email);
     $this->drupalGet('/lettermint/confirm/' . $confirm_token);
     $this->assertSession()
       ->buttonExists((string) $this->t('Confirm subscription'));
     $this->assertNoStickyActions();
 
-    $this->drupalGet('/lettermint/preferences/' . $tokens->preferences($user));
+    $this->drupalGet('/lettermint/preferences/' . $tokens->preferencesToken($user));
     $this->assertSession()->buttonExists((string) $this->t('Save'));
     $this->assertNoStickyActions();
   }
@@ -63,7 +63,7 @@ class PublicFormsTest extends ExistingSiteBase {
     $email = (string) $staff->getEmail();
     $token = $this->container
       ->get('lettermint_campaign.consent_tokens')
-      ->confirmation($subscription, $email);
+      ->confirmationToken($subscription, $email);
 
     $this->drupalLogin($staff);
     $this->drupalGet('/lettermint/confirm/' . $token);

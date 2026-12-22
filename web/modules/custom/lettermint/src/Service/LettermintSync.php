@@ -179,39 +179,7 @@ class LettermintSync {
     return $this->state->get(static::ROUTE_IDS_STATE, [])[$slug] ?? NULL;
   }
 
-  /**
-   * Gets the sync client, the project ID and the webhook ID.
-   *
-   * @return array{0: Lettermint, 1: string, 2: string}
-   *   The client, the project ID and the webhook ID.
-   *
-   * @throws \RuntimeException
-   *   When one is not set. The message names only the setting key.
-   */
-  protected function requireSettings(): array {
-
-    $client = $this->clientFactory->getSync();
-    if ($client === NULL) {
-      throw $this->missingSetting('sync_token');
-    }
-    $project_id = $this->clientFactory->getProjectId();
-    if ($project_id === NULL) {
-      throw $this->missingSetting('project_id');
-    }
-    $webhook_id = $this->clientFactory->getWebhookId();
-    if ($webhook_id === NULL) {
-      throw $this->missingSetting('webhook_id');
-    }
-
-    return [$client, $project_id, $webhook_id];
-  }
-
-  /**
-   * Builds the exception for a missing setting, naming only its key.
-   */
-  protected function missingSetting(string $key): \RuntimeException {
-    return new \RuntimeException("The setting \$settings['lettermint']['$key'] is missing.");
-  }
+  /* Changes. */
 
   /**
    * Compares a config route with its remote route.
@@ -297,47 +265,6 @@ class LettermintSync {
   }
 
   /**
-   * Describes the values that differ, as "key: remote -> local".
-   *
-   * @param array<string, mixed> $remote
-   *   The values at Lettermint.
-   * @param array<string, mixed> $local
-   *   The values of the site, with the same keys.
-   *
-   * @return string[]
-   *   The differences.
-   */
-  protected function differences(array $remote, array $local): array {
-
-    $format = static fn (mixed $value): string => match (TRUE) {
-      is_bool($value) => $value ? 'on' : 'off',
-      default => '"' . $value . '"',
-    };
-
-    $differences = [];
-    foreach ($local as $key => $value) {
-      if ($remote[$key] !== $value) {
-        $label = static::LABELS[$key] ?? $key;
-        $differences[] = $label . ': ' . $format($remote[$key]) . ' → ' . $format($value);
-      }
-    }
-
-    return $differences;
-  }
-
-  /**
-   * Describes the tracking of a route, e.g. "tracking opens and clicks".
-   */
-  protected function tracking(bool $opens, bool $clicks): string {
-    return match (TRUE) {
-      $opens && $clicks => 'tracking opens and clicks',
-      $opens => 'tracking opens',
-      $clicks => 'tracking clicks',
-      default => 'without tracking',
-    };
-  }
-
-  /**
    * Compares the webhook with the webhook config.
    *
    * The events are compared as a set. The webhook stays enabled, because the
@@ -379,6 +306,85 @@ class LettermintSync {
       'details' => implode("\n", $differences),
       'payload' => ['events' => $events, ...$local],
     ];
+  }
+
+  /* Comparison. */
+
+  /**
+   * Describes the values that differ, as "key: remote -> local".
+   *
+   * @param array<string, mixed> $remote
+   *   The values at Lettermint.
+   * @param array<string, mixed> $local
+   *   The values of the site, with the same keys.
+   *
+   * @return string[]
+   *   The differences.
+   */
+  protected function differences(array $remote, array $local): array {
+
+    $format = static fn (mixed $value): string => match (TRUE) {
+      is_bool($value) => $value ? 'on' : 'off',
+      default => '"' . $value . '"',
+    };
+
+    $differences = [];
+    foreach ($local as $key => $value) {
+      if ($remote[$key] !== $value) {
+        $label = static::LABELS[$key] ?? $key;
+        $differences[] = $label . ': ' . $format($remote[$key]) . ' → ' . $format($value);
+      }
+    }
+
+    return $differences;
+  }
+
+  /**
+   * Describes the tracking of a route, e.g. "tracking opens and clicks".
+   */
+  protected function tracking(bool $opens, bool $clicks): string {
+    return match (TRUE) {
+      $opens && $clicks => 'tracking opens and clicks',
+      $opens => 'tracking opens',
+      $clicks => 'tracking clicks',
+      default => 'without tracking',
+    };
+  }
+
+  /* Settings. */
+
+  /**
+   * Gets the sync client, the project ID and the webhook ID.
+   *
+   * @return array{0: Lettermint, 1: string, 2: string}
+   *   The client, the project ID and the webhook ID.
+   *
+   * @throws \RuntimeException
+   *   When one is not set. The message names only the setting key.
+   */
+  protected function requireSettings(): array {
+
+    $client = $this->clientFactory->getSync();
+    if ($client === NULL) {
+      throw $this->missingSetting('sync_token');
+    }
+    $project_id = $this->clientFactory->getProjectId();
+    if ($project_id === NULL) {
+      throw $this->missingSetting('project_id');
+    }
+    $webhook_id = $this->clientFactory->getWebhookId();
+    if ($webhook_id === NULL) {
+      throw $this->missingSetting('webhook_id');
+    }
+
+    return [$client, $project_id, $webhook_id];
+  }
+
+  /**
+   * Builds the exception for a missing setting, naming only its key.
+   */
+  protected function missingSetting(string $key): \RuntimeException {
+    return new \RuntimeException("The setting \$settings['lettermint']['$key'] is missing.");
   }
 
 }

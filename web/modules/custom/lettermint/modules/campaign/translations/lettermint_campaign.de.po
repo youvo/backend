@@ -1,0 +1,586 @@
+# German translation of Lettermint Campaign.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: lettermint_campaign\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+
+msgid "Lettermint topics"
+msgstr "Lettermint-Themen"
+
+msgid "Manage the topics that people can subscribe to."
+msgstr "Die Themen verwalten, für die sich Personen anmelden können."
+
+msgid "Campaigns"
+msgstr "Kampagnen"
+
+msgid "Compose, schedule and cancel Lettermint campaigns."
+msgstr "Lettermint-Kampagnen erstellen, planen und abbrechen."
+
+msgid "Send a test"
+msgstr "Test senden"
+
+msgid "Stats"
+msgstr "Statistik"
+
+msgid "Add topic"
+msgstr "Thema hinzufügen"
+
+msgid "Add campaign"
+msgstr "Kampagne hinzufügen"
+
+msgid "Subscription"
+msgstr "Anmeldung"
+
+msgid "Email preferences"
+msgstr "E-Mail-Einstellungen"
+
+msgid "Subscribed to a topic"
+msgstr "Für ein Thema angemeldet"
+
+msgid "Whether the user subscribed to a topic or awaits the confirmation."
+msgstr "Ob der Benutzer für ein Thema angemeldet ist oder die Bestätigung aussteht."
+
+msgid "Schedule campaign"
+msgstr "Kampagne planen"
+
+msgid "Unschedule campaign"
+msgstr "Planung der Kampagne aufheben"
+
+msgid "Cancel campaign"
+msgstr "Kampagne abbrechen"
+
+msgid "Campaign stats"
+msgstr "Statistik der Kampagne"
+
+msgid "Administer Lettermint topics"
+msgstr "Lettermint-Themen verwalten"
+
+msgid "Create, edit and delete the topics that people can subscribe to."
+msgstr "Die Themen, für die sich Personen anmelden können, erstellen, bearbeiten und löschen."
+
+msgid "Create Lettermint campaigns"
+msgstr "Lettermint-Kampagnen erstellen"
+
+msgid "Create campaigns for the topics."
+msgstr "Kampagnen für die Themen erstellen."
+
+msgid "Edit Lettermint campaigns"
+msgstr "Lettermint-Kampagnen bearbeiten"
+
+msgid "Edit campaigns that have not been sent."
+msgstr "Noch nicht versendete Kampagnen bearbeiten."
+
+msgid "Delete Lettermint campaigns"
+msgstr "Lettermint-Kampagnen löschen"
+
+msgid "Delete campaigns that have not been sent."
+msgstr "Noch nicht versendete Kampagnen löschen."
+
+msgid "Send Lettermint campaigns"
+msgstr "Lettermint-Kampagnen versenden"
+
+msgid "Schedule, unschedule and cancel campaigns, and send tests of them."
+msgstr "Kampagnen starten, abbrechen und testweise versenden."
+
+msgid "Administer Lettermint subscriptions"
+msgstr "Lettermint-Abonnements verwalten"
+
+msgid "View and change the subscriptions of other people."
+msgstr "Die Abonnements anderer Personen ansehen und ändern."
+
+msgid "Manage preferences"
+msgstr "E-Mail-Einstellungen ändern"
+
+msgid "Topic"
+msgstr "Thema"
+
+msgid "Double opt-in"
+msgstr "Double-Opt-in"
+
+msgid "Consent version"
+msgstr "Version der Einwilligung"
+
+msgid "Campaign"
+msgstr "Kampagne"
+
+msgid "Scheduled"
+msgstr "Geplant"
+
+msgid "Sent"
+msgstr "Versendet"
+
+msgid "Schedule"
+msgstr "Planen"
+
+msgid "Unschedule"
+msgstr "Planung aufheben"
+
+msgid "Draft"
+msgstr "Entwurf"
+
+msgid "Sending"
+msgstr "Wird versendet"
+
+msgid "Canceled"
+msgstr "Abgebrochen"
+
+msgid "Cancel %label?"
+msgstr "%label abbrechen?"
+
+msgid "A canceled campaign is never sent. When it is sending, the messages that are still queued are not sent; messages Lettermint already accepted cannot be recalled. This cannot be undone."
+msgstr "Eine abgebrochene Kampagne wird nie versendet. Läuft der Versand bereits, gehen die noch wartenden Nachrichten nicht mehr raus; von Lettermint bereits angenommene Nachrichten lassen sich nicht zurückholen. Dies kann nicht rückgängig gemacht werden."
+
+msgid "Keep campaign"
+msgstr "Kampagne behalten"
+
+msgid "%label can no longer be canceled."
+msgstr "%label kann nicht mehr abgebrochen werden."
+
+msgid "%label is busy. Try again in a minute."
+msgstr "%label wird gerade bearbeitet. Bitte in einer Minute erneut versuchen."
+
+msgid "%label no longer exists."
+msgstr "%label existiert nicht mehr."
+
+msgid "Canceled %label."
+msgstr "%label wurde abgebrochen."
+
+msgid "This link is no longer valid."
+msgstr "Dieser Link ist nicht mehr gültig."
+
+msgid "Please confirm your subscription to %topic."
+msgstr "Bitte die Anmeldung für %topic bestätigen."
+
+msgid "Confirm subscription"
+msgstr "Anmeldung bestätigen"
+
+msgid "Your subscription to %topic is confirmed."
+msgstr "Die Anmeldung für %topic ist bestätigt."
+
+msgid "Unschedule %label?"
+msgstr "Planung von %label aufheben?"
+
+msgid "The campaign becomes a draft again and is not sent until it is scheduled."
+msgstr "Die Kampagne wird wieder ein Entwurf und erst versendet, wenn sie erneut geplant ist."
+
+msgid "%label can no longer be unscheduled."
+msgstr "Die Planung von %label kann nicht mehr aufgehoben werden."
+
+msgid "%label is a draft again."
+msgstr "%label ist wieder ein Entwurf."
+
+msgid "Awaiting your confirmation by mail."
+msgstr "Wartet auf die Bestätigung per E-Mail."
+
+msgid "Unsubscribe from all"
+msgstr "Von allem abmelden"
+
+msgid "Your preferences are saved."
+msgstr "Die Einstellungen sind gespeichert."
+
+msgid "Please confirm %topic through the link we sent you."
+msgstr "Bitte %topic über den Link in der zugesandten E-Mail bestätigen."
+
+msgid "You cannot subscribe to %topic."
+msgstr "Eine Anmeldung für %topic ist nicht möglich."
+
+msgid "You are unsubscribed from all topics."
+msgstr "Die Abmeldung von allen Themen ist erfolgt."
+
+msgid "Send at"
+msgstr "Versenden am"
+
+msgid "Cron starts sending the campaign at its first run after this time. The recipients are the subscribers at that moment."
+msgstr "Cron startet den Versand beim ersten Lauf nach diesem Zeitpunkt. Empfänger sind die Abonnenten zu diesem Zeitpunkt."
+
+msgid "The time to send has to be in the future."
+msgstr "Der Versandzeitpunkt muss in der Zukunft liegen."
+
+msgid "Schedule %label?"
+msgstr "%label planen?"
+
+msgid "Until it is sending, the campaign stays editable and can be unscheduled."
+msgstr "Bis zum Versandstart bleibt die Kampagne bearbeitbar und die Planung kann aufgehoben werden."
+
+msgid "%label can no longer be scheduled."
+msgstr "%label kann nicht mehr geplant werden."
+
+msgid "Scheduled %label."
+msgstr "%label wurde geplant."
+
+msgid "%topic has subscriptions, which stay as proof of consent. A topic with subscriptions cannot be deleted."
+msgstr "%topic hat Abonnements, die als Nachweis der Einwilligung erhalten bleiben. Ein Thema mit Abonnements kann nicht gelöscht werden."
+
+msgid "%topic has campaigns, which stay as records. A topic with campaigns cannot be deleted."
+msgstr "%topic hat Kampagnen, die als Nachweis erhalten bleiben. Ein Thema mit Kampagnen kann nicht gelöscht werden."
+
+msgid "Promotions"
+msgstr "Empfehlungen"
+
+msgid "The content each recipient gets. The promotions appear in the order the modules define them."
+msgstr "Die Inhalte, die jeder Empfänger bekommt. Die Empfehlungen erscheinen in der Reihenfolge, die die Module festlegen."
+
+msgid "No promotions are available. Modules add them, for example for projects or courses. Until then, the campaign is sent without promoted content."
+msgstr "Es sind keine Empfehlungen verfügbar. Module fügen sie hinzu, zum Beispiel für Projekte oder Kurse. Bis dahin wird die Kampagne ohne empfohlene Inhalte versendet."
+
+msgid "%label can no longer be edited."
+msgstr "%label kann nicht mehr bearbeitet werden."
+
+msgid "Saved the campaign %label."
+msgstr "Die Kampagne %label wurde gespeichert."
+
+msgid "Audience"
+msgstr "Zielgruppe"
+
+msgid "Who among the subscribers of the topic receives the campaign."
+msgstr "Wer unter den Abonnenten des Themas die Kampagne erhält."
+
+msgid "There is no address to send a test to: your account has no email address and no check recipients are configured."
+msgstr "Es gibt keine Adresse für einen Test: Das Konto hat keine E-Mail-Adresse und es sind keine Prüfempfänger eingerichtet."
+
+msgid "Send to"
+msgstr "Senden an"
+
+msgid "Send a test of %label?"
+msgstr "Einen Test von %label senden?"
+
+msgid "A test has the subject prefix \"[Test]\" and no link to the email preferences. It does not count for the campaign, which stays unchanged."
+msgstr "Ein Test hat das Betreff-Präfix „[Test]“ und keinen Link zu den E-Mail-Einstellungen. Er zählt nicht für die Kampagne, die unverändert bleibt."
+
+msgid "Send test"
+msgstr "Test senden"
+
+msgid "A chosen address is not allowed for tests."
+msgstr "Eine gewählte Adresse ist für Tests nicht erlaubt."
+
+msgid "%label can no longer be tested."
+msgstr "%label kann nicht mehr getestet werden."
+
+msgid "Messages of the topic carry this ID as their \"topic\" tag."
+msgstr "Nachrichten des Themas tragen diese ID als „topic“-Tag."
+
+msgid "Tells people what they get when they subscribe."
+msgstr "Sagt, was man mit einer Anmeldung bekommt."
+
+msgid "The broadcast route that sends the campaigns of this topic."
+msgstr "Die Broadcast-Route, über die die Kampagnen dieses Themas versendet werden."
+
+msgid "From name"
+msgstr "Absendername"
+
+msgid "From address"
+msgstr "Absenderadresse"
+
+msgid "Subscribers have to confirm their subscription by mail."
+msgstr "Abonnenten müssen ihre Anmeldung per E-Mail bestätigen."
+
+msgid "Consent text"
+msgstr "Einwilligungstext"
+
+msgid "Changing the text raises the consent version. Current version: @version."
+msgstr "Eine Änderung des Texts erhöht die Version der Einwilligung. Aktuelle Version: @version."
+
+msgid "Topics with a lower weight are listed first."
+msgstr "Themen mit geringerer Gewichtung werden zuerst aufgeführt."
+
+msgid "Saved the topic %label."
+msgstr "Das Thema %label wurde gespeichert."
+
+msgid "Lettermint subscription"
+msgstr "Lettermint-Abonnement"
+
+msgid "Lettermint subscriptions"
+msgstr "Lettermint-Abonnements"
+
+msgid "Subscribed"
+msgstr "Angemeldet"
+
+msgid "Confirmed"
+msgstr "Bestätigt"
+
+msgid "Unsubscribed"
+msgstr "Abgemeldet"
+
+msgid "Reminded"
+msgstr "Erinnert"
+
+msgid "The version of the consent text the user agreed to."
+msgstr "Die Version des Einwilligungstexts, der der Benutzer zugestimmt hat."
+
+msgid "The way of the last change."
+msgstr "Der Weg der letzten Änderung."
+
+msgid "Lettermint campaign"
+msgstr "Lettermint-Kampagne"
+
+msgid "campaign"
+msgstr "Kampagne"
+
+msgid "campaigns"
+msgstr "Kampagnen"
+
+msgid "The internal title, which recipients never see."
+msgstr "Der interne Titel, den Empfänger nie sehen."
+
+msgid "The language of the mail: its texts, links and footer."
+msgstr "Die Sprache der E-Mail: ihre Texte, Links und Fußzeile."
+
+msgid "The subscribers of the topic receive the campaign through its route and from its sender."
+msgstr "Die Abonnenten des Themas erhalten die Kampagne über dessen Route und von dessen Absender."
+
+msgid "Preheader"
+msgstr "Vorschautext"
+
+msgid "The preview text that mail clients show after the subject."
+msgstr "Der Vorschautext, den E-Mail-Programme nach dem Betreff zeigen."
+
+msgid "The text above the promoted content. Use absolute URLs for links."
+msgstr "Der Text über den empfohlenen Inhalten. Für Links absolute URLs verwenden."
+
+msgid "Sending started"
+msgstr "Versand gestartet"
+
+msgid "The snapshot of the stats, written when the campaign is closed."
+msgstr "Der Stand der Statistik, festgehalten beim Abschluss der Kampagne."
+
+msgid "Lettermint topic"
+msgstr "Lettermint-Thema"
+
+msgid "Lettermint campaign recipients"
+msgstr "Empfänger von Lettermint-Kampagnen"
+
+msgid "Campaign plugin"
+msgstr "Kampagnen-Plugin"
+
+msgid "A plugin ID and its settings."
+msgstr "Eine Plugin-ID und ihre Einstellungen."
+
+msgid "Subscribers of the topic"
+msgstr "Abonnenten des Themas"
+
+msgid "Lettermint subscription status"
+msgstr "Status des Lettermint-Abonnements"
+
+msgid "Unique Lettermint subscription"
+msgstr "Eindeutiges Lettermint-Abonnement"
+
+msgid "Lettermint"
+msgstr "Lettermint"
+
+msgid "Delivery"
+msgstr "Zustellung"
+
+msgid "Accepted by Lettermint"
+msgstr "Von Lettermint angenommen"
+
+msgid "Delivered"
+msgstr "Zugestellt"
+
+msgid "Hard bounces"
+msgstr "Harte Bounces"
+
+msgid "Soft bounces, pending"
+msgstr "Weiche Bounces, ausstehend"
+
+msgid "Failed, suppressed or rejected"
+msgstr "Fehlgeschlagen, unterdrückt oder abgelehnt"
+
+msgid "Spam complaints"
+msgstr "Spam-Beschwerden"
+
+msgid "Unsubscribes"
+msgstr "Abmeldungen"
+
+msgid "Engagement"
+msgstr "Interaktion"
+
+msgid "Opens"
+msgstr "Öffnungen"
+
+msgid "Privacy proxy opens, reading unknown"
+msgstr "Öffnungen durch Datenschutz-Proxys, Lesen unbekannt"
+
+msgid "Clicks"
+msgstr "Klicks"
+
+msgid "Click-to-open rate"
+msgstr "Klickrate der Öffnungen"
+
+msgid "Promoted content"
+msgstr "Empfohlene Inhalte"
+
+msgid "Impressions"
+msgstr "Einblendungen"
+
+msgid "Click rate"
+msgstr "Klickrate"
+
+msgid "No promoted content was sent yet."
+msgstr "Es wurden noch keine empfohlenen Inhalte versendet."
+
+msgid "Clicks count each recipient once. The click rate is based on delivered messages that track clicks."
+msgstr "Klicks zählen jeden Empfänger einmal. Die Klickrate bezieht sich auf zugestellte Nachrichten, die Klicks erfassen."
+
+msgid "Outcomes"
+msgstr "Ergebnisse"
+
+msgid "Outcomes compare the 14 days before and after sending. They show once the campaign was sent and those days have passed."
+msgstr "Die Ergebnisse vergleichen die 14 Tage vor und nach dem Versand. Sie erscheinen, sobald die Kampagne versendet ist und diese Tage vergangen sind."
+
+msgid "Outcomes compare the 14 days before and after sending. They show from @date."
+msgstr "Die Ergebnisse vergleichen die 14 Tage vor und nach dem Versand. Sie erscheinen ab @date."
+
+msgid "14 days before"
+msgstr "14 Tage davor"
+
+msgid "14 days after"
+msgstr "14 Tage danach"
+
+msgid "No promoted content was sent."
+msgstr "Es wurden keine empfohlenen Inhalte versendet."
+
+msgid "Outcomes count the success events of the content from all sources, not only from this campaign. They show a correlation, not proof. A dash means the content or its promotion is gone."
+msgstr "Die Ergebnisse zählen die Erfolgsereignisse der Inhalte aus allen Quellen, nicht nur aus dieser Kampagne. Sie zeigen einen Zusammenhang, keinen Beweis. Ein Strich bedeutet, dass der Inhalt oder seine Empfehlung nicht mehr existiert."
+
+msgid "The numbers are final: the campaign was closed on @date."
+msgstr "Die Zahlen sind endgültig: Die Kampagne wurde am @date abgeschlossen."
+
+msgid "The numbers change until the campaign is closed, 30 days after sending. Test messages never count."
+msgstr "Die Zahlen ändern sich bis zum Abschluss der Kampagne 30 Tage nach dem Versand. Testnachrichten zählen nie."
+
+msgid "Your subscription to %topic is already confirmed."
+msgstr "Die Anmeldung für %topic ist bereits bestätigt."
+
+msgid "Subscriptions"
+msgstr "Abonnements"
+
+msgid "The Lettermint topics the user receives."
+msgstr "Die Lettermint-Themen, die der Benutzer erhält."
+
+msgid "Awaiting confirmation by mail."
+msgstr "Wartet auf Bestätigung per E-Mail."
+
+msgid "%topic awaits confirmation through the link sent by mail."
+msgstr "%topic wartet auf die Bestätigung über den per E-Mail gesendeten Link."
+
+msgid "The user cannot be subscribed to %topic."
+msgstr "Der Benutzer kann nicht für %topic angemeldet werden."
+
+msgid "Consent history"
+msgstr "Verlauf der Einwilligungen"
+
+msgid "Time"
+msgstr "Zeit"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Source"
+msgstr "Quelle"
+
+msgid "No subscriptions yet."
+msgstr "Noch keine Abonnements."
+
+msgid "Revision created"
+msgstr "Revision erstellt"
+
+msgid "The time of the consent change."
+msgstr "Der Zeitpunkt der Änderung der Einwilligung."
+
+msgid "Reminder: please confirm your subscription to @topic"
+msgstr "Erinnerung: Bitte die Anmeldung für @topic bestätigen"
+
+msgid "You have not confirmed your subscription to @topic yet. Please confirm it with this link:"
+msgstr "Die Anmeldung für @topic ist noch nicht bestätigt. Bitte mit diesem Link bestätigen:"
+
+msgid "Please confirm your subscription to @topic"
+msgstr "Bitte die Anmeldung für @topic bestätigen"
+
+msgid "Thank you for subscribing to @topic. Please confirm it with this link:"
+msgstr "Danke für die Anmeldung für @topic. Bitte mit diesem Link bestätigen:"
+
+msgid "The link is valid for 7 days. If you did not subscribe, ignore this mail."
+msgstr "Der Link ist 7 Tage gültig. Ohne eigene Anmeldung kann diese E-Mail ignoriert werden."
+
+msgid "The user already has a subscription to the topic %topic."
+msgstr "Der Benutzer hat bereits ein Abonnement für das Thema %topic."
+
+msgid "A subscription needs an existing user and topic."
+msgstr "Ein Abonnement braucht einen bestehenden Benutzer und ein bestehendes Thema."
+
+msgid "The status can only be set to subscribed or unsubscribed."
+msgstr "Der Status kann nur auf angemeldet oder abgemeldet gesetzt werden."
+
+msgid "Subscribing to the topic %topic is not possible."
+msgstr "Eine Anmeldung für das Thema %topic ist nicht möglich."
+
+msgid "Route and sender"
+msgstr "Route und Absender"
+
+msgid "Consent"
+msgstr "Einwilligung"
+
+msgid "Version @version"
+msgstr "Version @version"
+
+msgid "The test message goes out with the next cron run."
+msgid_plural "The @count test messages go out with the next cron run."
+msgstr[0] "Die Test-E-Mail geht mit dem nächsten Cron-Lauf raus."
+msgstr[1] "Die @count Test-E-Mails gehen mit dem nächsten Cron-Lauf raus."
+
+msgid "based on 1 opened or clicked message"
+msgid_plural "based on @count opened or clicked messages"
+msgstr[0] "basierend auf 1 geöffneten oder geklickten Nachricht"
+msgstr[1] "basierend auf @count geöffneten oder geklickten Nachrichten"
+
+msgid "based on 1 tracked message"
+msgid_plural "based on @count tracked messages"
+msgstr[0] "basierend auf 1 erfassten Nachricht"
+msgstr[1] "basierend auf @count erfassten Nachrichten"
+
+msgid "No Lettermint sending token is set. Scheduled campaigns start at their time, but their messages wait until a sending token is set in settings.php."
+msgstr "Es ist kein Lettermint Sending-Token gesetzt. Geplante Kampagnen starten zu ihrer Zeit, aber ihre E-Mails warten, bis ein Sending-Token in der settings.php gesetzt ist."
+
+msgid "Unsubscribe"
+msgstr "Abmelden"
+
+msgid "Do you want to unsubscribe from %topic?"
+msgstr "Von %topic abmelden?"
+
+msgid "You are unsubscribed from %topic."
+msgstr "Von %topic abgemeldet."
+
+msgid "This link is no longer valid. The link to the email preferences in a newer mail still lets you unsubscribe."
+msgstr "Dieser Link ist nicht mehr gültig. Über den Link zu den E-Mail-Einstellungen in einer neueren E-Mail ist eine Abmeldung weiterhin möglich."
+
+msgid "Lettermint campaign settings"
+msgstr "Lettermint-Kampagneneinstellungen"
+
+msgid "Choose how campaign mails handle the unsubscribe."
+msgstr "Festlegen, wie Kampagnen-E-Mails die Abmeldung handhaben."
+
+msgid "This site's one-click unsubscribe"
+msgstr "One-Click-Abmeldung dieser Website"
+
+msgid "Lettermint's hosted unsubscribe page"
+msgstr "Gehostete Abmeldeseite von Lettermint"
+
+msgid "Campaign mails carry the one-click List-Unsubscribe headers with a link to this site that unsubscribes from the campaign's topic. Lettermint adds that link to a mail without an unsubscribe link. It doesn't learn about these unsubscribes, so the campaign stats count none."
+msgstr "Kampagnen-E-Mails tragen die One-Click-Header List-Unsubscribe mit einem Link zu dieser Website, der vom Thema der Kampagne abmeldet. Lettermint fügt diesen Link in E-Mails ohne Abmeldelink ein. Lettermint erfährt von diesen Abmeldungen nichts, daher zählt die Kampagnenstatistik keine."
+
+msgid "Lettermint adds its hosted unsubscribe link and the one-click headers, and reports each unsubscribe by webhook. A link in the mail template that looks like an unsubscribe link counts as the mail's own: Lettermint then puts it in the List-Unsubscribe header without one-click. Word the preference link in the footer as preferences."
+msgstr "Lettermint fügt seinen gehosteten Abmeldelink und die One-Click-Header ein und meldet jede Abmeldung per Webhook. Ein Link im E-Mail-Template, der wie ein Abmeldelink aussieht, gilt als eigener Abmeldelink der E-Mail: Lettermint setzt ihn dann ohne One-Click in den List-Unsubscribe-Header. Den Link in der Fußzeile daher als Link zu den Einstellungen formulieren."
+
+msgid "Site URL"
+msgstr "Website-URL"
+
+msgid "The site the links of the mail point to."
+msgstr "Die Website, auf die die Links der E-Mail zeigen."
+
+msgid "The site the confirmation links point to."
+msgstr "Die Website, auf die die Bestätigungslinks zeigen."

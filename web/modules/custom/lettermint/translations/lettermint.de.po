@@ -203,8 +203,8 @@ msgstr "Nachrichtentyp"
 msgid "Route"
 msgstr "Route"
 
-msgid "The ID of the Lettermint route."
-msgstr "Die ID der Lettermint-Route."
+msgid "The slug of the Lettermint route."
+msgstr "Der Slug der Lettermint-Route."
 
 msgid "Recipient"
 msgstr "Empfänger"

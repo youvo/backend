@@ -45,9 +45,9 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
   }
 
   /**
-   * Gets the ID of the route.
+   * Gets the slug of the route.
    */
-  public function getRouteId(): string {
+  public function getRouteSlug(): string {
     return (string) $this->get('route')->value;
   }
 
@@ -55,8 +55,8 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
    * Gets the route.
    */
   public function getRoute(): ?LettermintRouteInterface {
-    $route_id = $this->getRouteId();
-    return $route_id === '' ? NULL : LettermintRoute::load($route_id);
+    $route_slug = $this->getRouteSlug();
+    return $route_slug === '' ? NULL : LettermintRoute::load($route_slug);
   }
 
   /**
@@ -255,7 +255,7 @@ class LettermintMessage extends ContentEntityBase implements LettermintMessageIn
 
     $fields['route'] = BaseFieldDefinition::create('string')
       ->setLabel(new TranslatableMarkup('Route'))
-      ->setDescription(new TranslatableMarkup('The ID of the Lettermint route.'))
+      ->setDescription(new TranslatableMarkup('The slug of the Lettermint route.'))
       ->setSetting('max_length', 64);
 
     $fields['user'] = BaseFieldDefinition::create('entity_reference')

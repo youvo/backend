@@ -239,10 +239,10 @@ class SuppressionMirrorTest extends ExistingSiteBase {
         'route_id' => 'route-test',
       ],
     ] + $this->envelope($type, $data);
-    $event = \Drupal::service('lettermint.event_store')->storeOnce($envelope);
-    $this->assertNotNull($event);
-    $this->markEntityForCleanup($event);
-    return $event;
+    $stored_event = \Drupal::service('lettermint.event_store')->storeOnce($envelope);
+    $this->assertNotNull($stored_event);
+    $this->markEntityForCleanup($stored_event);
+    return $stored_event;
   }
 
 }

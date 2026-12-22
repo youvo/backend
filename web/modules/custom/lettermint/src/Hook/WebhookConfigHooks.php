@@ -24,7 +24,7 @@ class WebhookConfigHooks {
    * The accumulator and the suppression mirror use all of these events.
    */
   #[Hook('lettermint_required_webhook_events')]
-  public function requiredWebhookEvents(): array {
+  public function lettermintRequiredWebhookEvents(): array {
     return [
       'message.created',
       'message.delivered',
