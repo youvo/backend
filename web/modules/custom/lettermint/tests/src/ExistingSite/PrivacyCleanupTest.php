@@ -112,9 +112,13 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $expired = $this->reloadEvent($expired);
     $this->assertNull($expired->get('recipient')->value);
     $this->assertSame([], $expired->getPayload());
+    $this->assertSame(PrivacyCleanup::EXPIRED_ERROR, $expired->getError());
+    \Drupal::service('lettermint.event_processor')->process($expired);
+    $this->assertFalse($this->reloadEvent($expired)->isProcessed());
     $waiting = $this->reloadEvent($waiting);
     $this->assertSame('cleanup@example.com', $waiting->get('recipient')->value);
     $this->assertSame('message.opened', $waiting->getPayload()['event']);
+    $this->assertNull($waiting->getError());
   }
 
   /**

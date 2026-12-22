@@ -162,6 +162,11 @@ class SubscriptionUserFormHooks {
       ->saveChoices($account, $shown_ids, $checked_ids, $source);
 
     $messenger = \Drupal::messenger();
+    foreach ($choices['kept'] as $topic) {
+      $messenger->addWarning(t('The choice for %topic has changed since this page was opened, so it was left as it is.', [
+        '%topic' => $topic->label(),
+      ]));
+    }
     foreach ($choices['pending'] as $topic) {
       $messenger->addStatus(t('%topic awaits confirmation through the link sent by mail.', [
         '%topic' => $topic->label(),

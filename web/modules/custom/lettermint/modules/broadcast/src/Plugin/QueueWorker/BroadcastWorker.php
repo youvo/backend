@@ -402,7 +402,8 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    * A missed message that is still queued was just attempted by another
    * runner, which claimed the item again after its lease ended. That runner
    * needs the stored payload for a retry, and the item in case it fails, so
-   * the payload stays and the item is delayed.
+   * the payload stays and the item is delayed. The messages this run marked
+   * are not sent then, so they lose the mark and can still be canceled.
    *
    * @param list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}> $batch
    *   The messages with their batch items.
@@ -471,6 +472,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $this->payloads
         ->delete(array_diff($dropped_uuids, $attempted_elsewhere));
       if ($attempted_elsewhere !== []) {
+        $this->forgetAttempts($attempted_ids, $request_time);
         throw new DelayedRequeueException(static::OTHER_RUNNER_DELAY);
       }
     }
@@ -560,7 +562,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       throw new DelayedRequeueException($outcome->delay);
     }
     elseif ($outcome->queueAction === BroadcastBatchOutcome::QUEUE_SUSPEND) {
-      $this->forgetRefusedAttempts($open_ids, $request_time);
+      $this->forgetAttempts($open_ids, $request_time);
       throw new SuspendQueueException('Lettermint refused a broadcast batch.');
     }
   }
@@ -631,9 +633,10 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
   }
 
   /**
-   * Clears the first attempt of messages whose only attempt was refused.
+   * Clears the first attempt of messages that Lettermint can't have accepted.
    *
-   * A suspending outcome (401, 403 or a missing route) proves that
+   * Either the item was delayed before its request, or the request was
+   * refused: a suspending outcome (401, 403 or a missing route) proves that
    * Lettermint refused the open messages. So an open message first
    * attempted by this request counts as never attempted: its retries don't
    * run out after UNKNOWN_AFTER, and once its payload expires it is built
@@ -645,7 +648,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    * @param int $request_time
    *   The time of this attempt.
    */
-  protected function forgetRefusedAttempts(array $message_ids, int $request_time): void {
+  protected function forgetAttempts(array $message_ids, int $request_time): void {
     if ($message_ids === []) {
       return;
     }

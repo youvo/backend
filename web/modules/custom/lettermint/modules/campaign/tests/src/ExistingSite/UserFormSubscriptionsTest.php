@@ -6,6 +6,7 @@ use Drupal\Component\Utility\Html;
 use Drupal\Core\Entity\Entity\EntityFormDisplay;
 use Drupal\Core\Form\FormState;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\lettermint_campaign\Entity\Subscription;
 use Drupal\lettermint_campaign\Entity\SubscriptionInterface;
 use Drupal\lettermint_campaign\Entity\TopicInterface;
@@ -24,6 +25,7 @@ class UserFormSubscriptionsTest extends ExistingSiteBase {
 
   use CampaignTestTrait;
   use MailInterceptTrait;
+  use StringTranslationTrait;
 
   /**
    * A topic with double opt-in.
@@ -146,6 +148,11 @@ class UserFormSubscriptionsTest extends ExistingSiteBase {
       ->unsubscribe($user, $this->directTopic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
 
     $this->submitUserForm($user, $staff, [$this->directTopic], $leave);
+    $warnings = $this->container->get('messenger')->messagesByType('warning');
+    $message = (string) $this->t('The choice for %topic has changed since this page was opened, so it was left as it is.', [
+      '%topic' => $this->directTopic->label(),
+    ]);
+    $this->assertContains($message, array_map('strval', $warnings));
 
     $subscription = $this->loadSubscription($user, $this->directTopic);
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $subscription->getStatus());

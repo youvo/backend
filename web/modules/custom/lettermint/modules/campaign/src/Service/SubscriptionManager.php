@@ -301,7 +301,8 @@ class SubscriptionManager {
    * Subscribes to the newly checked offered topics, unsubscribes the others.
    *
    * Only the boxes the user changed count, so an untouched box doesn't undo a
-   * change made elsewhere since the form was opened. Of those, only the
+   * change made elsewhere since the form was opened; the topic is returned as
+   * kept, so that the form can tell. Of the changed boxes, only the
    * differences go to subscribe() and unsubscribe(): a checked topic that is
    * pending gets no second confirmation mail.
    *
@@ -314,19 +315,23 @@ class SubscriptionManager {
    * @param string $source
    *   The way of the change, one of the SOURCE_* constants.
    *
-   * @return array{pending: \Drupal\lettermint_campaign\Entity\TopicInterface[], refused: \Drupal\lettermint_campaign\Entity\TopicInterface[]}
-   *   The newly subscribed topics that await a confirmation, and the topics
-   *   the user may not subscribe to.
+   * @return array{kept: \Drupal\lettermint_campaign\Entity\TopicInterface[], pending: \Drupal\lettermint_campaign\Entity\TopicInterface[], refused: \Drupal\lettermint_campaign\Entity\TopicInterface[]}
+   *   The topics whose stored choice differs from an untouched box, the newly
+   *   subscribed topics that await a confirmation, and the topics the user
+   *   may not subscribe to.
    */
   public function saveChoices(AccountInterface $account, array $shown_ids, array $checked_ids, string $source): array {
-    $result = ['pending' => [], 'refused' => []];
+    $result = ['kept' => [], 'pending' => [], 'refused' => []];
     foreach ($this->offeredTopics($account, $source) as $topic_id => $offered) {
       $topic = $offered['topic'];
       $is_checked = in_array((string) $topic_id, $checked_ids, TRUE);
+      $is_active = $offered['status'] !== '';
       if ($is_checked === in_array((string) $topic_id, $shown_ids, TRUE)) {
+        if ($is_checked !== $is_active) {
+          $result['kept'][] = $topic;
+        }
         continue;
       }
-      $is_active = $offered['status'] !== '';
       if ($is_checked && !$is_active) {
         try {
           $subscription = $this->subscribe($account, $topic, $source);
@@ -355,7 +360,8 @@ class SubscriptionManager {
    * doesn't block the others.
    *
    * @return int
-   *   The number of reminded subscriptions.
+   *   The number of handled subscriptions, including the failed ones. Below
+   *   HOUSEKEEPING_LIMIT, none are left.
    */
   public function remindPending(int $now): int {
 
@@ -370,7 +376,6 @@ class SubscriptionManager {
       ->range(0, static::HOUSEKEEPING_LIMIT)
       ->execute();
 
-    $reminded = 0;
     foreach ($storage->loadMultiple($ids) as $subscription) {
       if (!$subscription instanceof SubscriptionInterface) {
         continue;
@@ -378,7 +383,6 @@ class SubscriptionManager {
       try {
         $this->sendConfirmation($subscription, TRUE);
         $subscription->setRemindedAt($now)->markSavedByManager()->save();
-        $reminded++;
       }
       catch (\Throwable $e) {
         $this->logger
@@ -390,7 +394,7 @@ class SubscriptionManager {
           ]);
       }
     }
-    return $reminded;
+    return count($ids);
   }
 
   /**

@@ -249,7 +249,14 @@ class PreferencesTest extends ExistingSiteBase {
 
     // The other way round, a new subscription stays.
     $manager->subscribe($user, $direct_topic, $source);
-    $this->preferencesPage($token, [$doi_topic], shown: (string) $doi_topic->id());
+    $shown = (string) $doi_topic->id();
+    $response = $this->preferencesPage($token, [$doi_topic], shown: $shown);
+    $content = (string) $response->getContent();
+    $message = (string) $this->t('The choice for %topic has changed since this page was opened, so it was left as it is.', [
+      '%topic' => $direct_topic->label(),
+    ]);
+    $this->assertStringContainsString($message, $content);
+    $this->assertTrue($this->isChecked($content, $direct_topic));
     $kept = $this->loadSubscription($user, $direct_topic);
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $kept->getStatus());
   }
