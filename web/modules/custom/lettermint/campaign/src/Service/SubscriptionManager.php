@@ -54,9 +54,12 @@ class SubscriptionManager {
   const int REMIND_AFTER = 259200;
 
   /**
-   * The seconds after which a pending subscription is deleted.
+   * The seconds after which a pending subscription without reminder ends.
+   *
+   * That is when the reminder's link would have expired. A reminded one
+   * ends when the reminder's link expires.
    */
-  const int DELETE_AFTER = 2592000;
+  const int DELETE_AFTER = self::REMIND_AFTER + ConsentTokens::CONFIRMATION_LIFETIME;
 
   /**
    * The most subscriptions one housekeeping run reminds or deletes.
@@ -368,7 +371,11 @@ class SubscriptionManager {
   }
 
   /**
-   * Ends the subscriptions still pending after 30 days.
+   * Ends the pending subscriptions whose last confirmation link expired.
+   *
+   * A reminded subscription ends when the reminder's link expires, one
+   * without a reminder (a blocked user, the registration) after
+   * DELETE_AFTER.
    *
    * A first subscribe that was never confirmed is deleted. A subscribe again
    * after an unsubscribe goes back to unsubscribed in a new revision with the
@@ -381,10 +388,16 @@ class SubscriptionManager {
   public function deletePending(int $now): int {
 
     $storage = $this->entityTypeManager->getStorage('lettermint_subscription');
-    $ids = $storage->getQuery()
-      ->accessCheck(FALSE)
+    $query = $storage->getQuery();
+    $unreminded = $query->andConditionGroup()
+      ->notExists('reminded_at')
+      ->condition('subscribed_at', $now - static::DELETE_AFTER, '<=');
+    $expired = $query->orConditionGroup()
+      ->condition($unreminded)
+      ->condition('reminded_at', $now - ConsentTokens::CONFIRMATION_LIFETIME, '<=');
+    $ids = $query->accessCheck(FALSE)
       ->condition('status', SubscriptionInterface::STATUS_PENDING)
-      ->condition('subscribed_at', $now - static::DELETE_AFTER, '<=')
+      ->condition($expired)
       ->range(0, static::HOUSEKEEPING_LIMIT)
       ->execute();
 

@@ -65,7 +65,7 @@ class SubscriptionHousekeepingHooks {
   /**
    * Implements hook_cron().
    *
-   * Ends subscriptions still pending after 30 days, once a day; see
+   * Ends pending subscriptions whose last link expired, once a day; see
    * SubscriptionManager::deletePending(). A run that hit the limit leaves
    * the timestamp, so the next cron run goes on.
    */

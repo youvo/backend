@@ -951,7 +951,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests the reminder after 3 days and the end after 30 days.
+   * Tests the reminder after 3 days and the end when the last link expired.
    *
    * The jobs run at a time ten years ago, and the rows of the test are
    * backdated relative to it, so that no real row of the site qualifies.
@@ -965,7 +965,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
 
     $request_time = $this->container->get('datetime.time')->getRequestTime();
     $now = $request_time - 10 * 365 * 86400;
-    $names = ['remind', 'blocked', 'fresh', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'];
+    $names = ['remind', 'blocked', 'fresh', 'reminded', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'];
     $users = [];
     foreach ($names as $name) {
       $users[$name] = $this->createAwkwardUser();
@@ -973,6 +973,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $remind = $this->subscribe($users['remind'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
     $blocked = $this->subscribe($users['blocked'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
     $fresh = $this->subscribe($users['fresh'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
+    $reminded = $this->subscribe($users['reminded'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
     $expire = $this->subscribe($users['expire'], $doi_topic, SubscriptionInterface::SOURCE_PROFILE);
     $subscribed = $this->subscribe($users['subscribed'], $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
     $unsubscribed = $this->subscribe($users['unsubscribed'], $direct_topic, SubscriptionInterface::SOURCE_PROFILE);
@@ -991,8 +992,12 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->backdate($remind, SubscriptionManager::REMIND_AFTER + 60, $now);
     $this->backdate($blocked, SubscriptionManager::REMIND_AFTER + 60, $now);
     $this->backdate($fresh, SubscriptionManager::REMIND_AFTER - 3600, $now);
-    $this->backdate($expire, SubscriptionManager::DELETE_AFTER + 60, $now, $now - 86400);
-    $this->backdate($resubscribed, SubscriptionManager::DELETE_AFTER + 60, $now, $now - 86400);
+    // Reminded late: the reminder's link is still valid.
+    $link_valid = $now - ConsentTokens::CONFIRMATION_LIFETIME + 3600;
+    $link_expired = $now - ConsentTokens::CONFIRMATION_LIFETIME - 60;
+    $this->backdate($reminded, SubscriptionManager::DELETE_AFTER + 60, $now, $link_valid);
+    $this->backdate($expire, SubscriptionManager::DELETE_AFTER - 3600, $now, $link_expired);
+    $this->backdate($resubscribed, SubscriptionManager::DELETE_AFTER - 3600, $now, $link_expired);
     $this->backdate($subscribed, SubscriptionManager::DELETE_AFTER + 60, $now);
     $this->backdate($unsubscribed, SubscriptionManager::DELETE_AFTER + 60, $now);
     $this->interceptedMails = [];
@@ -1003,7 +1008,7 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertSame('lettermint_campaign.subscription.reminder', $mails[0]['tag']);
     $this->assertSame('Erinnerung: Bitte bestätige Deine Anmeldung: ' . $doi_topic->label(), $mails[0]['subject']);
     $this->assertNotNull($this->confirmToken($mails[0]['html']));
-    foreach (['blocked', 'fresh', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'] as $name) {
+    foreach (['blocked', 'fresh', 'reminded', 'expire', 'resubscribed', 'subscribed', 'unsubscribed'] as $name) {
       $this->assertSame([], $this->mailsTo($users[$name]), $name);
     }
     $this->assertSame($now, $this->reload($remind)->getRemindedAt());
@@ -1015,17 +1020,20 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertSame(0, $manager->remindPending($now));
     $this->assertSame([], $this->mailsTo($users['remind']));
 
-    // A first subscribe is deleted; a subscribe again goes back to
-    // unsubscribed and keeps the earlier unsubscribe time, with the source
-    // "expired".
-    $this->assertSame(2, $manager->deletePending($now));
+    // A first subscribe is deleted, also without a reminder after
+    // DELETE_AFTER; a subscribe again goes back to unsubscribed and keeps
+    // the earlier unsubscribe time, with the source "expired".
+    $this->backdate($blocked, SubscriptionManager::DELETE_AFTER + 60, $now);
+    $this->assertSame(3, $manager->deletePending($now));
     $this->assertNull(Subscription::load($expire->id()));
+    $this->assertNull(Subscription::load($blocked->id()));
     $after = $this->reload($resubscribed);
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $after->getStatus());
     $this->assertSame($before->getUnsubscribedAt(), $after->getUnsubscribedAt());
     $this->assertSame(SubscriptionInterface::SOURCE_EXPIRED, $after->getSource());
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($remind));
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($fresh));
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($reminded));
     $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $this->statusOf($subscribed));
     $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $this->statusOf($unsubscribed));
   }
