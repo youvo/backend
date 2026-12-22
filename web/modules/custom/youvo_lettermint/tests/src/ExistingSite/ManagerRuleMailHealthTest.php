@@ -5,6 +5,8 @@ namespace Drupal\Tests\youvo_lettermint\ExistingSite;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
 use Drupal\lettermint\Entity\LettermintMessage;
+use Drupal\lettermint\Entity\LettermintRoute;
+use Drupal\lettermint\Service\LettermintSync;
 use Drupal\manager\Plugin\ManagerRule\ManagerRuleInterface;
 use Drupal\organizations\Entity\Organization;
 use Drupal\projects\Entity\Project;
@@ -58,6 +60,55 @@ class ManagerRuleMailHealthTest extends ExistingSiteBase {
       '@problem' => '',
     ]);
     $this->assertStringContainsString(trim((string) $intro), $text);
+  }
+
+  /**
+   * A suppression that blocks only newsletters does not apply.
+   */
+  public function testNewsletterSuppression(): void {
+
+    $state = $this->container->get('state');
+    $route_ids = $state->get(LettermintSync::ROUTE_IDS_STATE);
+    $transactional = LettermintRoute::loadDefault();
+    $this->assertNotNull($transactional);
+    $email = $this->randomAddress();
+    $project = $this->createProject($email);
+    $rule = $this->rule();
+    try {
+      $state->set(LettermintSync::ROUTE_IDS_STATE, [
+        $transactional->id() => 'test-transactional',
+        'newsletter' => 'test-newsletter',
+      ]);
+
+      $this->suppress($email, [
+        'scope' => 'route',
+        'route_id' => 'test-newsletter',
+        'applies_to' => 'broadcast',
+        'reason' => 'unsubscribe',
+      ]);
+      $this->suppress($email, [
+        'scope' => 'route',
+        'route_id' => 'test-newsletter',
+        'applies_to' => 'all',
+        'reason' => 'spam_complaint',
+      ]);
+      $this->assertFalse($rule->applies($project));
+
+      $this->suppress($email, [
+        'scope' => 'route',
+        'route_id' => 'test-transactional',
+        'applies_to' => 'all',
+      ]);
+      $this->assertTrue($rule->applies($project));
+    }
+    finally {
+      if ($route_ids === NULL) {
+        $state->delete(LettermintSync::ROUTE_IDS_STATE);
+      }
+      else {
+        $state->set(LettermintSync::ROUTE_IDS_STATE, $route_ids);
+      }
+    }
   }
 
   /**
@@ -135,12 +186,17 @@ class ManagerRuleMailHealthTest extends ExistingSiteBase {
   }
 
   /**
-   * Stores a hard bounce suppression of an address.
+   * Stores a suppression of an address, by default a hard bounce.
+   *
+   * @param string $email
+   *   The address.
+   * @param array<string, string> $values
+   *   Values that replace the defaults.
    */
-  protected function suppress(string $email): void {
+  protected function suppress(string $email, array $values = []): void {
     $suppression_id = 'test-' . $this->randomMachineName();
     $this->suppressionIds[] = $suppression_id;
-    $this->container->get('lettermint.suppression_mirror')->upsert([
+    $this->container->get('lettermint.suppression_mirror')->upsert($values + [
       'id' => $suppression_id,
       'type' => 'email',
       'value' => $email,

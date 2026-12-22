@@ -114,6 +114,14 @@ class TopicTest extends ExistingSiteBase {
 
     $topic->set('consent_text', 'I agree to more.')->save();
     $this->assertSame(2, Topic::load($topic->id())->getConsentVersion());
+
+    // A config import brings the version of its text along.
+    $topic = Topic::load($topic->id());
+    $topic->setSyncing(TRUE)
+      ->set('consent_text', 'I agree to everything.')
+      ->set('consent_version', 5)
+      ->save();
+    $this->assertSame(5, Topic::load($topic->id())->getConsentVersion());
   }
 
   /**

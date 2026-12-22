@@ -410,7 +410,7 @@ class StatsPageTest extends StatsTestBase {
     $this->drupalGet('stats', ['query' => ['period' => 'year', 'year' => 2018]]);
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->elementTextEquals('css', '.stats-card[aria-labelledby="stats-activity-title"] .stats-card-title', 'Active users per month');
-    $this->assertSame(['30', '15', ''], array_slice($this->chartColumn('stats-activity', 'Creatives'), 0, 3));
+    $this->assertSame(['30', '15', ''], array_slice($this->chartColumn('stats-activity', (string) $this->t('Creatives')), 0, 3));
     // A past bucket is complete: no dashed segment.
     $definition = json_decode($this->assertSession()->elementExists('css', '#stats-activity')->getAttribute('data-chart'), TRUE);
     $this->assertArrayNotHasKey('statsRunningIndex', $definition['data']['datasets'][0]);
@@ -451,12 +451,16 @@ class StatsPageTest extends StatsTestBase {
       // A custom range shows its last bucket with a snapshot.
       [['period' => 'custom', 'from' => '2018-01-10', 'to' => '2018-02-09'], [5, 'Visited on 31.01.'], [NULL, NULL]],
     ];
+    $labels = [
+      'creatives' => (string) $this->t('Creatives'),
+      'organizations' => (string) $this->t('Organizations'),
+    ];
     foreach ($cases as [$query, $creatives, $organizations]) {
       $this->drupalGet('stats', ['query' => $query]);
       $message = json_encode($query);
       foreach (['creatives' => $creatives, 'organizations' => $organizations] as $key => [$value, $hint]) {
         $tile = '.stats-tile[data-tile="active-' . $key . '"]';
-        $this->assertSession()->elementTextEquals('css', $tile . ' .stats-tile-label', ucfirst($key));
+        $this->assertSession()->elementTextEquals('css', $tile . ' .stats-tile-label', $labels[$key]);
         $this->assertSame($value === NULL ? '–' : (string) $value, $this->assertSession()->elementExists('css', $tile . ' .stats-tile-value')->getText(), $message . ' ' . $key);
         if ($hint === NULL) {
           $this->assertSession()->elementNotExists('css', $tile . ' .stats-tile-description');

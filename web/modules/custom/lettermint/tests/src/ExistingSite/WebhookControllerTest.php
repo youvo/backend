@@ -3,6 +3,7 @@
 namespace Drupal\Tests\lettermint\ExistingSite;
 
 use Drupal\Component\Serialization\Json;
+use Drupal\Core\Queue\QueueFactory;
 use Drupal\lettermint\Service\EventStore;
 use Drupal\lettermint\Service\WebhookStatus;
 use Drupal\Tests\lettermint\Traits\LettermintWebhookTrait;
@@ -186,6 +187,33 @@ class WebhookControllerTest extends ExistingSiteBase {
     finally {
       $this->container->set('lettermint.event_store', $store);
     }
+  }
+
+  /**
+   * Tests that an event that can't be queued is not stored either.
+   *
+   * So the retry of its delivery is stored and queued.
+   */
+  public function testQueueFailureStoresNothing(): void {
+
+    $envelope = $this->trackedEnvelope('message.unsubscribed');
+    $queue_factory = $this->container->get('queue');
+    $failing_factory = $this->createMock(QueueFactory::class);
+    $failing_factory->method('get')
+      ->willThrowException(new \RuntimeException('The queue is away.'));
+    $this->container->set('queue', $failing_factory);
+    try {
+      $this->assertSame(500, $this->postWebhook($envelope)->getStatusCode());
+    }
+    finally {
+      $this->container->set('queue', $queue_factory);
+    }
+    $this->assertSame([], $this->rowIds($envelope['id']));
+
+    $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
+    $row_ids = $this->rowIds($envelope['id']);
+    $this->assertCount(1, $row_ids);
+    $this->assertCount(1, $this->claimQueueItems($row_ids));
   }
 
   /**

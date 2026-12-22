@@ -59,9 +59,11 @@ class BlockerMode implements BlockerModeInterface {
       $allowed_routes[] = 'mailer_door.go';
       // Lettermint webhooks are verified by their signature.
       $allowed_routes[] = 'lettermint.webhook';
-      // The campaign confirm link and preference page check their token.
+      // The campaign confirm, preference and unsubscribe links check their
+      // token.
       $allowed_routes[] = 'lettermint_campaign.confirm';
       $allowed_routes[] = 'lettermint_campaign.preferences';
+      $allowed_routes[] = 'lettermint_campaign.unsubscribe';
       if (in_array($route_name, $allowed_routes, TRUE)) {
         return FALSE;
       }

@@ -38,7 +38,14 @@ services:
       - '@lettermint.link_matcher'
   Drupal\lettermint\Service\EventProcessor: '@lettermint.event_processor'
 
-  # Messages: tracking, links and the accumulator.
+  # Messages: locking, tracking, links and the accumulator.
+  lettermint.message_lock:
+    class: Drupal\lettermint\Service\MessageLock
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+  Drupal\lettermint\Service\MessageLock: '@lettermint.message_lock'
+
   lettermint.tracking_policy:
     class: Drupal\lettermint\Service\TrackingPolicy
     arguments:
@@ -58,6 +65,7 @@ services:
     arguments:
       - '@database'
       - '@entity_type.manager'
+      - '@lettermint.message_lock'
       - '@lettermint.tracking_policy'
     tags:
       - { name: event_subscriber }
@@ -98,6 +106,7 @@ services:
     class: Drupal\lettermint\Service\MailHealth
     arguments:
       - '@entity_type.manager'
+      - '@lettermint.sync'
       - '@lettermint.suppression_mirror'
   Drupal\lettermint\Service\MailHealth: '@lettermint.mail_health'
 

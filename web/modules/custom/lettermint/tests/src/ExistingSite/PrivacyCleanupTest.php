@@ -86,19 +86,35 @@ class PrivacyCleanupTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that an unprocessed event keeps its payload.
+   * Tests that unprocessed events are anonymized as well.
+   *
+   * A failed event counts as settled. One that still waits keeps its data
+   * when its user is deleted, but not past the retention.
    */
-  public function testUnprocessedEventKeepsPayload(): void {
+  public function testUnprocessedEvents(): void {
 
     $now = time();
-    $message = $this->createMessage($now - 2592001);
-    $stored_event = $this->createEvent(FALSE, $now - 2592001, $message);
+    $cleanup = \Drupal::service('lettermint.privacy_cleanup');
+    $user = $this->createUser();
+    $message = $this->createMessage($now - 100, (int) $user->id());
+    $waiting = $this->createEvent(FALSE, $now - 100, $message);
+    $failed = $this->createEvent(FALSE, $now - 100, $message);
+    $failed->setError('RuntimeException in Test.php:1')->save();
+    $expired = $this->createEvent(FALSE, $now - 2592001);
 
-    \Drupal::service('lettermint.privacy_cleanup')->run($now);
+    $user->delete();
+    $cleanup->run($now);
 
-    $stored_event = $this->reloadEvent($stored_event);
-    $this->assertSame('cleanup@example.com', $stored_event->get('recipient')->value);
-    $this->assertSame('message.opened', $stored_event->getPayload()['event']);
+    $failed = $this->reloadEvent($failed);
+    $this->assertNull($failed->get('recipient')->value);
+    $this->assertSame([], $failed->getPayload());
+    $this->assertSame('RuntimeException in Test.php:1', $failed->getError());
+    $expired = $this->reloadEvent($expired);
+    $this->assertNull($expired->get('recipient')->value);
+    $this->assertSame([], $expired->getPayload());
+    $waiting = $this->reloadEvent($waiting);
+    $this->assertSame('cleanup@example.com', $waiting->get('recipient')->value);
+    $this->assertSame('message.opened', $waiting->getPayload()['event']);
   }
 
   /**

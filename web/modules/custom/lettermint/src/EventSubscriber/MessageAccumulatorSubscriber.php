@@ -20,6 +20,7 @@ use Drupal\lettermint\Event\MessageSpamComplaintEvent;
 use Drupal\lettermint\Event\MessageSuppressedEvent;
 use Drupal\lettermint\Event\MessageUnsubscribedEvent;
 use Drupal\lettermint\Event\WebhookEventBase;
+use Drupal\lettermint\Service\MessageLock;
 use Drupal\lettermint\Service\TrackingPolicy;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
@@ -35,6 +36,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
   public function __construct(
     protected Connection $database,
     protected EntityTypeManagerInterface $entityTypeManager,
+    protected MessageLock $messageLock,
     protected TrackingPolicy $trackingPolicy,
   ) {}
 
@@ -69,59 +71,54 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
   public function onCreated(MessageCreatedEvent $event): void {
 
     $message_id = $event->getMessageId();
-    $message = $this->loadMessage($event);
-    if (empty($message_id) || $message === NULL) {
+    if (empty($message_id)) {
       return;
     }
 
-    $status = $message->getStatus();
-    if ($status === LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN) {
-      $message->markAccepted($message_id, $event->getOccurredAt())->save();
-      return;
-    }
-    if (empty($message->getMessageId())) {
-      $message->setMessageId($message_id)->save();
-    }
+    $this->withMessage($event, function (LettermintMessageInterface $message) use ($event, $message_id): void {
+      $status = $message->getStatus();
+      if ($status === LettermintMessageInterface::STATUS_OUTCOME_UNKNOWN) {
+        $message->markAccepted($message_id, $event->getOccurredAt())->save();
+        return;
+      }
+      if (empty($message->getMessageId())) {
+        $message->setMessageId($message_id)->save();
+      }
+    });
   }
 
   /**
    * Records a delivery.
    */
   public function onDelivered(MessageDeliveredEvent $event): void {
-    $message = $this->loadMessage($event);
-    if ($message === NULL) {
-      return;
-    }
-    $this->setEarliest($message, 'delivered_at', $event->getOccurredAt());
-    $this->resolveDeliveryStatus($message, DeliveryStatus::Delivered);
-    $message->save();
+    $this->withMessage($event, function (LettermintMessageInterface $message) use ($event): void {
+      $this->setEarliest($message, 'delivered_at', $event->getOccurredAt());
+      $this->resolveDeliveryStatus($message, DeliveryStatus::Delivered);
+      $message->save();
+    });
   }
 
   /**
    * Records a soft bounce.
    */
   public function onSoftBounced(MessageSoftBouncedEvent $event): void {
-    $message = $this->loadMessage($event);
-    if ($message === NULL) {
-      return;
-    }
-    $this->resolveDeliveryStatus($message, DeliveryStatus::SoftBounced);
-    $this->setBounceReason($message, DeliveryStatus::SoftBounced, $event->getData());
-    $message->save();
+    $this->withMessage($event, function (LettermintMessageInterface $message) use ($event): void {
+      $this->resolveDeliveryStatus($message, DeliveryStatus::SoftBounced);
+      $this->setBounceReason($message, DeliveryStatus::SoftBounced, $event->getData());
+      $message->save();
+    });
   }
 
   /**
    * Records a hard bounce.
    */
   public function onHardBounced(MessageHardBouncedEvent $event): void {
-    $message = $this->loadMessage($event);
-    if ($message === NULL) {
-      return;
-    }
-    $this->setEarliest($message, 'hard_bounced_at', $event->getOccurredAt());
-    $this->resolveDeliveryStatus($message, DeliveryStatus::HardBounced);
-    $this->setBounceReason($message, DeliveryStatus::HardBounced, $event->getData());
-    $message->save();
+    $this->withMessage($event, function (LettermintMessageInterface $message) use ($event): void {
+      $this->setEarliest($message, 'hard_bounced_at', $event->getOccurredAt());
+      $this->resolveDeliveryStatus($message, DeliveryStatus::HardBounced);
+      $this->setBounceReason($message, DeliveryStatus::HardBounced, $event->getData());
+      $message->save();
+    });
   }
 
   /**
@@ -149,121 +146,109 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    * Records a spam complaint.
    */
   public function onSpamComplaint(MessageSpamComplaintEvent $event): void {
-    $message = $this->loadMessage($event);
-    if ($message === NULL) {
-      return;
-    }
-    $this->setEarliest($message, 'spam_complaint_at', $event->getOccurredAt());
-    $message->save();
+    $this->withMessage($event, function (LettermintMessageInterface $message) use ($event): void {
+      $this->setEarliest($message, 'spam_complaint_at', $event->getOccurredAt());
+      $message->save();
+    });
   }
 
   /**
    * Records an unsubscription; the delivery status stays.
    */
   public function onUnsubscribed(MessageUnsubscribedEvent $event): void {
-    $message = $this->loadMessage($event);
-    if ($message === NULL) {
-      return;
-    }
-    $this->setEarliest($message, 'unsubscribed_at', $event->getOccurredAt());
-    $message->save();
+    $this->withMessage($event, function (LettermintMessageInterface $message) use ($event): void {
+      $this->setEarliest($message, 'unsubscribed_at', $event->getOccurredAt());
+      $message->save();
+    });
   }
 
   /**
    * Records an open and recounts the opens of the message.
    */
   public function onOpened(MessageOpenedEvent $event): void {
-
-    $message = $this->loadEngagedMessage($event, 'opens');
-    if ($message === NULL) {
-      return;
-    }
-
-    $is_privacy_open = $event->countsForMetrics() && $event->isPrivacyProxy();
-    if ($is_privacy_open && !$this->isSuperseded($event)) {
-      $this->setEarliest($message, 'privacy_opened_at', $event->getOccurredAt());
-    }
-    $opens = $this->humanEngagement($event, 'message', (int) $message->id());
-    $message->set('open_count', $opens['count']);
-    $message->set('opened_at', $opens['first']);
-    $message->save();
+    $this->withEngagedMessage($event, 'opens', function (LettermintMessageInterface $message) use ($event): void {
+      $is_privacy_open = $event->countsForMetrics() && $event->isPrivacyProxy();
+      if ($is_privacy_open && !$this->isSuperseded($event)) {
+        $this->setEarliest($message, 'privacy_opened_at', $event->getOccurredAt());
+      }
+      $opens = $this->humanEngagement($event, 'message', (int) $message->id());
+      $message->set('open_count', $opens['count']);
+      $message->set('opened_at', $opens['first']);
+      $message->save();
+    });
   }
 
   /**
    * Records a click and recounts the clicks of the message and the link.
    */
   public function onClicked(MessageClickedEvent $event): void {
+    $this->withEngagedMessage($event, 'clicks', function (LettermintMessageInterface $message) use ($event): void {
 
-    $message = $this->loadEngagedMessage($event, 'clicks');
-    if ($message === NULL) {
-      return;
-    }
+      $clicks = $this->humanEngagement($event, 'message', (int) $message->id());
+      $message->set('click_count', $clicks['count']);
+      $message->set('clicked_at', $clicks['first']);
+      $message->save();
 
-    $clicks = $this->humanEngagement($event, 'message', (int) $message->id());
-    $message->set('click_count', $clicks['count']);
-    $message->set('clicked_at', $clicks['first']);
-    $message->save();
-
-    $link_id = $event->getLinkId();
-    if ($link_id === NULL) {
-      return;
-    }
-    $link = $this->entityTypeManager
-      ->getStorage('lettermint_message_link')
-      ->loadUnchanged($link_id);
-    if (!$link instanceof LettermintMessageLinkInterface) {
-      return;
-    }
-    $link_clicks = $this->humanEngagement($event, 'link', $link_id);
-    $link->set('click_count', $link_clicks['count']);
-    $link->set('clicked_at', $link_clicks['first']);
-    $link->save();
+      $link_id = $event->getLinkId();
+      if ($link_id === NULL) {
+        return;
+      }
+      $link = $this->entityTypeManager
+        ->getStorage('lettermint_message_link')
+        ->loadUnchanged($link_id);
+      if (!$link instanceof LettermintMessageLinkInterface) {
+        return;
+      }
+      $link_clicks = $this->humanEngagement($event, 'link', $link_id);
+      $link->set('click_count', $link_clicks['count']);
+      $link->set('clicked_at', $link_clicks['first']);
+      $link->save();
+    });
   }
 
   /* Messages. */
 
   /**
-   * Loads the current state of the event's message.
+   * Runs a callback with the locked message of an event, if it has one.
+   *
+   * @param \Drupal\lettermint\Event\WebhookEventBase $event
+   *   The event.
+   * @param \Closure $callback
+   *   Gets the message, and saves it itself.
    */
-  protected function loadMessage(WebhookEventBase $event): ?LettermintMessageInterface {
+  protected function withMessage(WebhookEventBase $event, \Closure $callback): void {
     $message_id = $event->getMessageEntityId();
-    if ($message_id === NULL) {
-      return NULL;
+    if ($message_id !== NULL) {
+      $this->messageLock->withMessage($message_id, $callback);
     }
-    $message = $this->entityTypeManager
-      ->getStorage('lettermint_message')
-      ->loadUnchanged($message_id);
-    return $message instanceof LettermintMessageInterface ? $message : NULL;
   }
 
   /**
-   * Loads the message of an open or click that counts.
+   * Runs a callback with the locked message of an open or click that counts.
+   *
+   * Nothing runs when the event doesn't count or the message doesn't track
+   * this kind. A revision that no longer counts still runs the callback, so
+   * the recount drops the earlier revision.
    *
    * @param \Drupal\lettermint\Event\WebhookEventBase $event
    *   The open or click event.
    * @param 'opens'|'clicks' $kind
    *   The kind of engagement.
-   *
-   * @return \Drupal\lettermint\Entity\LettermintMessageInterface|null
-   *   The message, or NULL when the event doesn't count or the message
-   *   doesn't track this kind. A revision that no longer counts still loads
-   *   the message, so the recount drops the earlier revision.
+   * @param \Closure $callback
+   *   Gets the message, and saves it itself.
    */
-  protected function loadEngagedMessage(WebhookEventBase $event, string $kind): ?LettermintMessageInterface {
+  protected function withEngagedMessage(WebhookEventBase $event, string $kind, \Closure $callback): void {
 
     if (!$event->countsForMetrics() && !$event->hasEarlierRevision()) {
-      return NULL;
-    }
-    $message = $this->loadMessage($event);
-    if ($message === NULL) {
-      return NULL;
+      return;
     }
 
-    $tracked_at_send = $kind === 'opens' ? $message->tracksOpens() : $message->tracksClicks();
-    if (!$tracked_at_send || !$this->trackingPolicy->stillTracked($message)[$kind]) {
-      return NULL;
-    }
-    return $message;
+    $this->withMessage($event, function (LettermintMessageInterface $message) use ($kind, $callback): void {
+      $tracked_at_send = $kind === 'opens' ? $message->tracksOpens() : $message->tracksClicks();
+      if ($tracked_at_send && $this->trackingPolicy->stillTracked($message)[$kind]) {
+        $callback($message);
+      }
+    });
   }
 
   /* Delivery status and times. */
@@ -272,12 +257,10 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    * Sets the delivery status of the event's message, if it wins.
    */
   protected function updateDeliveryStatus(WebhookEventBase $event, DeliveryStatus $status): void {
-    $message = $this->loadMessage($event);
-    if ($message === NULL) {
-      return;
-    }
-    $this->resolveDeliveryStatus($message, $status);
-    $message->save();
+    $this->withMessage($event, function (LettermintMessageInterface $message) use ($status): void {
+      $this->resolveDeliveryStatus($message, $status);
+      $message->save();
+    });
   }
 
   /**

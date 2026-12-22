@@ -119,10 +119,17 @@ class SubscriptionUserFormHooks {
         '#default_value' => $offered['status'] !== '',
       ];
     }
+    // The boxes as shown, so that saving an old form changes only the boxes
+    // the editor touched. A topic ID is a machine name, so it never has a
+    // hyphen.
+    $active_topics = array_filter($offered_topics, static fn (array $offered) => $offered['status'] !== '');
+    $form[static::COMPONENT]['shown-topics'] = [
+      '#type' => 'hidden',
+      '#default_value' => implode(',', array_keys($active_topics)),
+    ];
     $is_staff = $this->currentUser
       ->hasPermission('administer lettermint subscriptions');
     if ($is_staff) {
-      // A topic ID is a machine name, so it never has a hyphen.
       $form[static::COMPONENT]['consent-history'] = $this->buildHistory($account);
     }
     $form['actions']['submit']['#submit'][] = [static::class, 'submitSubscriptions'];
@@ -146,9 +153,13 @@ class SubscriptionUserFormHooks {
     }
 
     $values = $form_state->getValue(static::COMPONENT) ?? [];
-    $checked = array_map('strval', array_keys(array_filter($values)));
+    $shown = $values['shown-topics'] ?? NULL;
+    $shown_ids = is_string($shown) ? explode(',', $shown) : [];
+    unset($values['shown-topics']);
+    $checked_ids = array_map('strval', array_keys(array_filter($values)));
     $subscription_manager = \Drupal::service(SubscriptionManager::class);
-    $choices = $subscription_manager->saveChoices($account, $checked, $source);
+    $choices = $subscription_manager
+      ->saveChoices($account, $shown_ids, $checked_ids, $source);
 
     $messenger = \Drupal::messenger();
     foreach ($choices['pending'] as $topic) {

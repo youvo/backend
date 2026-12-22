@@ -14,6 +14,7 @@ use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Service\LettermintClientFactory;
+use Drupal\lettermint\Service\MessageLock;
 use Drupal\lettermint_broadcast\BroadcastBatchOutcome;
 use Drupal\lettermint_broadcast\BroadcastBuilderManager;
 use Drupal\lettermint_broadcast\Plugin\BroadcastBuilder\BroadcastBuilderInterface;
@@ -36,7 +37,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * A cancel and an account deletion change a message with a database update
  * at any time. So the worker checks the stored row again before it saves a
  * loaded copy, marks first attempts with a conditional update, and settles
- * fresh copies after the request.
+ * fresh, locked copies after the request.
  *
  * A failed send settles what its BroadcastBatchOutcome proves: accepted,
  * failed and unknown messages lose their payloads. Its queue action decides
@@ -80,6 +81,11 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    */
   const int LOCAL_DELAY = 3600;
 
+  /**
+   * The seconds an item waits while another runner sends its messages.
+   */
+  const int OTHER_RUNNER_DELAY = 60;
+
   public function __construct(
     array $configuration,
     $plugin_id,
@@ -91,6 +97,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     protected EntityTypeManagerInterface $entityTypeManager,
     protected LocalTestMailerInterface $localTestMailer,
     protected LoggerInterface $logger,
+    protected MessageLock $messageLock,
     protected BroadcastPayloads $payloads,
     protected TimeInterface $time,
   ) {
@@ -112,6 +119,7 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $container->get('entity_type.manager'),
       $container->get('lettermint_broadcast.local_test_mailer'),
       $container->get('logger.channel.lettermint'),
+      $container->get('lettermint.message_lock'),
       $container->get('lettermint_broadcast.payloads'),
       $container->get('datetime.time'),
     );
@@ -174,7 +182,8 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    *
    * A message without a stored item is built, but only before its first
    * attempt. Afterwards it may have been accepted already, and a rebuilt
-   * item could differ from the one sent: it becomes outcome_unknown.
+   * item could differ from the one sent: it becomes outcome_unknown, or
+   * accepted when Lettermint reported its message ID.
    *
    * @param int[] $message_ids
    *   The IDs of the messages.
@@ -218,8 +227,10 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     // Saved before any build, while the loaded copies are fresh.
     foreach ($unbuilt_messages as $uuid => $message) {
       if ($message->getAttemptedAt() !== NULL) {
-        $message->markOutcomeUnknown($request_time)->save();
-        $lost_ids[] = $message->id();
+        if ($this->markUnconfirmed($message, $request_time) === 'unknown') {
+          $lost_ids[] = $message->id();
+        }
+        $message->save();
         unset($unbuilt_messages[$uuid]);
       }
     }
@@ -388,6 +399,11 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    * before are retries and stay. The loaded copies keep their old
    * attempted_at; settle() reloads them.
    *
+   * A missed message that is still queued was just attempted by another
+   * runner, which claimed the item again after its lease ended. That runner
+   * needs the stored payload for a retry, and the item in case it fails, so
+   * the payload stays and the item is delayed.
+   *
    * @param list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}> $batch
    *   The messages with their batch items.
    * @param int $request_time
@@ -445,7 +461,18 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
     }
     if ($dropped_ids !== []) {
       $this->cancelWithoutRecipient($dropped_ids);
-      $this->payloads->delete($dropped_uuids);
+      $attempted_elsewhere = $this->database
+        ->select('lettermint_message', 'm')
+        ->fields('m', ['uuid'])
+        ->condition('m.id', $dropped_ids, 'IN')
+        ->condition('m.status', LettermintMessageInterface::STATUS_QUEUED)
+        ->execute()
+        ->fetchCol();
+      $this->payloads
+        ->delete(array_diff($dropped_uuids, $attempted_elsewhere));
+      if ($attempted_elsewhere !== []) {
+        throw new DelayedRequeueException(static::OTHER_RUNNER_DELAY);
+      }
     }
     return $sendable_batch;
   }
@@ -480,9 +507,10 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
    * QUEUE_DELAY and QUEUE_SUSPEND throw after that and leave the open ones in
    * the item.
    *
-   * The messages are loaded again: an account deletion during the request
-   * removed the recipient in the database, and saving the copies from before
-   * would store it again. A cancel no longer applies to attempted messages.
+   * Each message is loaded again with its row locked: an account deletion or
+   * a webhook event during the request changed the row, and saving the copy
+   * from before would undo that. A cancel no longer applies to attempted
+   * messages.
    *
    * @param list<array{message: \Drupal\lettermint\Entity\LettermintMessageInterface, item: array<string, mixed>}> $batch
    *   The messages with their batch items.
@@ -495,40 +523,20 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
 
     $request_time = $this->time->getRequestTime();
     $backoff = $outcome->queueAction === BroadcastBatchOutcome::QUEUE_BACKOFF;
-    $storage = $this->entityTypeManager->getStorage('lettermint_message');
-    $message_ids = [];
-    foreach ($batch as $entry) {
-      $message_ids[] = (int) $entry['message']->id();
-    }
-    $storage->resetCache($message_ids);
-    $stored_messages = $storage->loadMultiple($message_ids);
-
     $counts = ['accepted' => 0, 'failed' => 0, 'unknown' => 0];
     $settled_uuids = [];
     $open_ids = [];
     foreach ($batch as $index => $entry) {
-      $message = $stored_messages[$entry['message']->id()] ?? NULL;
-      if (!$message instanceof LettermintMessageInterface) {
-        continue;
+      $message_id = (int) $entry['message']->id();
+      $settle = fn (LettermintMessageInterface $message): string => $this->settleMessage($message, $index, $outcome, $request_time);
+      $result = $this->messageLock->withMessage($message_id, $settle);
+      if ($result === 'open') {
+        $open_ids[] = $message_id;
       }
-      if (array_key_exists($index, $outcome->accepted)) {
-        $message->markAccepted($outcome->accepted[$index], $request_time);
-        $counts['accepted']++;
+      elseif ($result !== NULL) {
+        $counts[$result]++;
+        $settled_uuids[] = $entry['message']->uuid();
       }
-      elseif (in_array($index, $outcome->failed, TRUE)) {
-        $message->markFailedToSend();
-        $counts['failed']++;
-      }
-      elseif (in_array($index, $outcome->unknown, TRUE) || ($backoff && $this->isGivenUp($message, $request_time))) {
-        $message->markOutcomeUnknown($request_time);
-        $counts['unknown']++;
-      }
-      else {
-        $open_ids[] = (int) $message->id();
-        continue;
-      }
-      $message->save();
-      $settled_uuids[] = $message->uuid();
     }
     $this->payloads->delete($settled_uuids);
 
@@ -555,6 +563,62 @@ class BroadcastWorker extends QueueWorkerBase implements ContainerFactoryPluginI
       $this->forgetRefusedAttempts($open_ids, $request_time);
       throw new SuspendQueueException('Lettermint refused a broadcast batch.');
     }
+  }
+
+  /**
+   * Settles one message of a batch, unless it stays open.
+   *
+   * @param \Drupal\lettermint\Entity\LettermintMessageInterface $message
+   *   The stored message.
+   * @param int $index
+   *   The index of the message in the batch.
+   * @param \Drupal\lettermint_broadcast\BroadcastBatchOutcome $outcome
+   *   What the result of the send proves.
+   * @param int $request_time
+   *   The time of this attempt.
+   *
+   * @return 'accepted'|'failed'|'unknown'|'open'
+   *   What became of the message.
+   */
+  protected function settleMessage(LettermintMessageInterface $message, int $index, BroadcastBatchOutcome $outcome, int $request_time): string {
+
+    $given_up = $outcome->queueAction === BroadcastBatchOutcome::QUEUE_BACKOFF
+      && $this->isGivenUp($message, $request_time);
+    if (array_key_exists($index, $outcome->accepted)) {
+      $message->markAccepted($outcome->accepted[$index], $request_time);
+      $result = 'accepted';
+    }
+    elseif (in_array($index, $outcome->failed, TRUE)) {
+      $message->markFailedToSend();
+      $result = 'failed';
+    }
+    elseif (in_array($index, $outcome->unknown, TRUE) || $given_up) {
+      $result = $this->markUnconfirmed($message, $request_time);
+    }
+    else {
+      return 'open';
+    }
+
+    $message->save();
+    return $result;
+  }
+
+  /**
+   * Marks a message whose send result doesn't tell whether it was accepted.
+   *
+   * A webhook event may have stored the Lettermint message ID meanwhile,
+   * which proves that it was. The caller saves the message.
+   *
+   * @return 'accepted'|'unknown'
+   *   The new state.
+   */
+  protected function markUnconfirmed(LettermintMessageInterface $message, int $request_time): string {
+    if (!empty($message->getMessageId())) {
+      $message->markAccepted(NULL, $request_time);
+      return 'accepted';
+    }
+    $message->markOutcomeUnknown($request_time);
+    return 'unknown';
   }
 
   /**

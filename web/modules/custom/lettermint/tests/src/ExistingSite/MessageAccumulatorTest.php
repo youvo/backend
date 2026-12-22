@@ -119,6 +119,32 @@ class MessageAccumulatorTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that an event keeps what another process wrote to the message.
+   *
+   * The database update leaves the loaded copy in the entity cache stale, as
+   * a write of another process does.
+   */
+  public function testKeepsConcurrentChange(): void {
+
+    $message = $this->createMessage();
+    $storage = \Drupal::entityTypeManager()->getStorage('lettermint_message');
+    $storage->load($message->id());
+    \Drupal::database()
+      ->update('lettermint_message')
+      ->fields(['email' => NULL])
+      ->condition('id', $message->id())
+      ->execute();
+
+    $this->process('message.delivered', [
+      'message_id' => $message->getMessageId(),
+    ]);
+
+    $reloaded = $this->reload($message);
+    $this->assertNull($reloaded->getEmail());
+    $this->assertSame('delivered', $reloaded->getDeliveryStatus());
+  }
+
+  /**
    * Tests that a hard bounce outranks a delivery and a later soft bounce.
    */
   public function testHardBounceAfterDelivered(): void {
