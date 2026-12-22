@@ -8,7 +8,6 @@ use Drupal\Core\Queue\Attribute\QueueWorker;
 use Drupal\Core\Queue\QueueWorkerBase;
 use Drupal\Core\Queue\SuspendQueueException;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
-use Drupal\Core\Utility\Error;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Service\EventProcessor;
 use Drupal\lettermint\Service\WebhookConfig;
@@ -71,15 +70,19 @@ class LettermintEventWorker extends QueueWorkerBase implements ContainerFactoryP
 
     // A failing event must not block the queue, so it is not retried: the
     // error stays on the stored event, which stays unprocessed and shows in
-    // the health check.
+    // the health check. The exception message is left out, because a database
+    // exception lists its arguments, such as the recipient.
     try {
       $this->eventProcessor->process($stored_event);
     }
     catch (\Throwable $e) {
-      Error::logException($this->logger, $e, 'Processing the Lettermint event @id failed: %message', [
-        '@id' => $stored_event->getEventId(),
-      ]);
-      $stored_event->setError($e->getMessage())->save();
+      $error = $e::class . ' in ' . $e->getFile() . ':' . $e->getLine();
+      $this->logger
+        ->error('Processing the Lettermint event @id failed: @error.', [
+          '@id' => $stored_event->getEventId(),
+          '@error' => $error,
+        ]);
+      $stored_event->setError($error)->save();
     }
   }
 

@@ -5,6 +5,7 @@ namespace Drupal\Tests\lettermint_broadcast\ExistingSite;
 use Drupal\Core\Queue\DelayedRequeueException;
 use Drupal\Core\Queue\SuspendQueueException;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
+use Drupal\lettermint_broadcast\Plugin\QueueWorker\BroadcastWorker;
 use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
 use Drupal\lettermint_broadcast\Service\LocalTestMailerInterface;
 use Drupal\Tests\lettermint_broadcast\Traits\BroadcastTestTrait;
@@ -324,6 +325,74 @@ class BroadcastWorkerTest extends ExistingSiteBase {
     $stored_sent = $this->reloadMessage($sent);
     $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_sent->getStatus());
     $this->assertNotNull($stored_sent->getAttemptedAt());
+    $this->assertSame([], $this->storedPayloads());
+  }
+
+  /**
+   * Tests that messages another runner just attempted are left to it.
+   *
+   * The payload stays for the other runner's retry, and the item stays queued
+   * in case that runner fails.
+   */
+  public function testMessageOfOtherRunnerIsKept(): void {
+
+    $first = $this->createMessage();
+    $second = $this->createMessage();
+    $attempted_at = \Drupal::time()->getRequestTime() - 5;
+    $attempt = $this->updateStep($first, ['attempted_at' => $attempted_at]);
+    $second_id = (int) $second->id();
+    $this->builder->onBuild = static function (LettermintMessageInterface $message) use ($attempt, $second_id): void {
+      if ((int) $message->id() === $second_id) {
+        $attempt();
+      }
+    };
+    $this->useResponses([]);
+
+    try {
+      $this->processItem([(int) $first->id(), $second_id]);
+      $this->fail('The worker did not delay the item.');
+    }
+    catch (DelayedRequeueException $e) {
+      $this->assertSame(BroadcastWorker::OTHER_RUNNER_DELAY, $e->getDelay());
+    }
+
+    $this->assertSame([], $this->history);
+    $stored_first = $this->reloadMessage($first);
+    $this->assertSame(LettermintMessageInterface::STATUS_QUEUED, $stored_first->getStatus());
+    $this->assertSame($attempted_at, $stored_first->getAttemptedAt());
+    $this->assertEqualsCanonicalizing([$first->uuid(), $second->uuid()], array_keys($this->storedPayloads()));
+  }
+
+  /**
+   * Tests that a message with a Lettermint message ID ends as accepted.
+   *
+   * Its created event was processed while it was queued, so the ID proves
+   * that Lettermint accepted it, whatever the retries tell.
+   */
+  public function testReportedMessageIsAccepted(): void {
+
+    $request_time = \Drupal::time()->getRequestTime();
+    $given_up = $this->createMessage([
+      'attempted_at' => $request_time - 23 * 3600 - 1,
+      'message_id' => 'lm-1-' . $this->randomMachineName(),
+    ]);
+    $this->storePayload($given_up);
+    $without_payload = $this->createMessage([
+      'attempted_at' => $request_time - 60,
+      'message_id' => 'lm-2-' . $this->randomMachineName(),
+    ]);
+    $this->useResponses([$this->timeoutResponse()]);
+
+    $this->processItem([(int) $given_up->id(), (int) $without_payload->id()], ['attempt' => 4]);
+
+    $this->assertCount(1, $this->history);
+    foreach ([$given_up, $without_payload] as $message) {
+      $stored_message = $this->reloadMessage($message);
+      $this->assertSame(LettermintMessageInterface::STATUS_ACCEPTED, $stored_message->getStatus());
+      $this->assertSame($message->getMessageId(), $stored_message->getMessageId());
+      $this->assertFalse($stored_message->get('accepted_at')->isEmpty());
+    }
+    $this->assertSame([], $this->requeuedItems);
     $this->assertSame([], $this->storedPayloads());
   }
 

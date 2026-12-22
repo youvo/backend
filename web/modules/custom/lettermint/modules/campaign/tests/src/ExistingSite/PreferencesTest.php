@@ -221,6 +221,40 @@ class PreferencesTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that saving an old page keeps a change made since it was opened.
+   */
+  public function testOldPageKeepsNewerChoice(): void {
+
+    $doi_topic = $this->doubleOptInTopic;
+    $direct_topic = $this->directTopic;
+    $user = $this->createAwkwardUser();
+    $token = $this->tokens->preferencesToken($user);
+    $source = SubscriptionInterface::SOURCE_PROFILE;
+    $this->subscribe($user, $direct_topic, $source);
+    $content = (string) $this->preferencesPage($token)->getContent();
+    $this->assertMatchesRegularExpression('/<input[^>]*name="shown"[^>]*value="[^"]*' . $direct_topic->id() . '/', $content);
+
+    // The page showed the direct topic as checked; the user then left it.
+    $manager = $this->container
+      ->get('lettermint_campaign.subscription_manager');
+    $manager->unsubscribe($user, $direct_topic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
+    $shown = (string) $direct_topic->id();
+    $this->preferencesPage($token, [$direct_topic, $doi_topic], shown: $shown);
+
+    $left = $this->loadSubscription($user, $direct_topic);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $left->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_UNSUBSCRIBE, $left->getSource());
+    $checked = $this->loadSubscription($user, $doi_topic);
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $checked->getStatus());
+
+    // The other way round, a new subscription stays.
+    $manager->subscribe($user, $direct_topic, $source);
+    $this->preferencesPage($token, [$doi_topic], shown: (string) $doi_topic->id());
+    $kept = $this->loadSubscription($user, $direct_topic);
+    $this->assertSame(SubscriptionInterface::STATUS_SUBSCRIBED, $kept->getStatus());
+  }
+
+  /**
    * Tests that each box shows the topic's consent text, escaped.
    */
   public function testConsentTextShown(): void {
@@ -609,8 +643,11 @@ class PreferencesTest extends ExistingSiteBase {
    *   The topics to post as checked, or NULL for a GET.
    * @param string|null $op
    *   The button to post, or NULL for the save button.
+   * @param string|null $shown
+   *   The IDs of the topics the posted page showed as checked, or NULL for
+   *   the current ones.
    */
-  protected function preferencesPage(string $token, ?array $checked = NULL, ?string $op = NULL): Response {
+  protected function preferencesPage(string $token, ?array $checked = NULL, ?string $op = NULL, ?string $shown = NULL): Response {
 
     $method = 'GET';
     $parameters = [];
@@ -622,6 +659,9 @@ class PreferencesTest extends ExistingSiteBase {
       ];
       foreach ($checked as $topic) {
         $parameters['topics'][$topic->id()] = '1';
+      }
+      if ($shown !== NULL) {
+        $parameters['shown'] = $shown;
       }
     }
     $request = Request::create('/lettermint/preferences/' . $token, $method, $parameters);

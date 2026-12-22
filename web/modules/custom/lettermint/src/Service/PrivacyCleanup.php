@@ -4,6 +4,8 @@ namespace Drupal\lettermint\Service;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Query\ConditionInterface;
+use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\user\UserInterface;
 
@@ -11,10 +13,10 @@ use Drupal\user\UserInterface;
  * Removes the personal data from Lettermint messages and events.
  *
  * Messages lose their user, email, bounce reason and idempotency key, which
- * may name the user. Processed events lose their recipient, user agent,
- * payload, destination URL, which may carry a personal token, and anchor
- * text, which may be personalized. Everything else stays for the metrics.
- * Unprocessed events keep their payload, because processing still needs it.
+ * may name the user. Events lose their recipient, user agent, payload,
+ * destination URL, which may carry a personal token, and anchor text, which
+ * may be personalized. Everything else stays for the metrics. An event that
+ * still waits for its processing keeps its data until the retention is over.
  */
 class PrivacyCleanup {
 
@@ -43,7 +45,10 @@ class PrivacyCleanup {
   ) {}
 
   /**
-   * Anonymizes all messages of a user and their processed events.
+   * Anonymizes all messages of a user and their settled events.
+   *
+   * Settled events are processed or failed. One that still waits for its
+   * processing is anonymized by a later run().
    *
    * Events without a message, such as suppression events or events of mail
    * sent without our metadata, are found by the user's addresses: the
@@ -84,7 +89,7 @@ class PrivacyCleanup {
     }
     $event_ids = $query
       ->fields('e', ['id'])
-      ->condition('e.processed', 1)
+      ->condition($this->settledCondition($query))
       ->condition($owned)
       ->execute()
       ->fetchCol();
@@ -94,7 +99,7 @@ class PrivacyCleanup {
   }
 
   /**
-   * Anonymizes the messages and processed events past the retention.
+   * Anonymizes the messages and events past the retention.
    *
    * A message expires by its acceptance, or by its creation when it was never
    * accepted. An event expires with its message, as soon as its message is
@@ -209,7 +214,7 @@ class PrivacyCleanup {
   }
 
   /**
-   * Gets a batch of expired processed events that still hold personal data.
+   * Gets a batch of expired events that still hold personal data.
    *
    * @return list<int|string>
    *   The event IDs.
@@ -227,7 +232,8 @@ class PrivacyCleanup {
     // An anonymized message has no email; its later events expire at once.
     $anonymized_message = $query->andConditionGroup()
       ->isNotNull('m.id')
-      ->isNull('m.email');
+      ->isNull('m.email')
+      ->condition($this->settledCondition($query));
     $retention_over = 'COALESCE([m].[accepted_at], [m].[created],'
       . ' [e].[occurred_at]) < :cutoff';
     $expired = $query->orConditionGroup()
@@ -236,13 +242,23 @@ class PrivacyCleanup {
 
     return $query
       ->fields('e', ['id'])
-      ->condition('e.processed', 1)
       ->condition($personal)
       ->condition($expired)
       ->orderBy('e.id')
       ->range(0, static::BATCH_SIZE)
       ->execute()
       ->fetchCol();
+  }
+
+  /**
+   * Builds the condition for events that no processing waits for.
+   *
+   * A failed event stays unprocessed, but is never retried.
+   */
+  protected function settledCondition(SelectInterface $query): ConditionInterface {
+    return $query->orConditionGroup()
+      ->condition('e.processed', 1)
+      ->isNotNull('e.error');
   }
 
 }

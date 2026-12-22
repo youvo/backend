@@ -62,6 +62,7 @@ function yv_public_page_routes(): array {
     'mailer_door.go' => FALSE,
     'lettermint_campaign.confirm' => TRUE,
     'lettermint_campaign.preferences' => TRUE,
+    'lettermint_campaign.unsubscribe' => TRUE,
   ];
 }
 

@@ -2,6 +2,7 @@
 
 namespace Drupal\lettermint\Controller;
 
+use Drupal\Core\Database\Connection;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Drupal\Core\Queue\QueueFactory;
 use Drupal\Core\Utility\Error;
@@ -52,6 +53,7 @@ class WebhookController implements ContainerInjectionInterface {
 
   public function __construct(
     protected LettermintClientFactory $clientFactory,
+    protected Connection $database,
     protected EventStore $eventStore,
     protected LoggerInterface $logger,
     protected QueueFactory $queueFactory,
@@ -65,6 +67,7 @@ class WebhookController implements ContainerInjectionInterface {
   public static function create(ContainerInterface $container): static {
     return new static(
       $container->get('lettermint.client_factory'),
+      $container->get('database'),
       $container->get('lettermint.event_store'),
       $container->get('logger.channel.lettermint'),
       $container->get('queue'),
@@ -112,12 +115,7 @@ class WebhookController implements ContainerInjectionInterface {
       if (!$this->webhookConfig->accepts($payload->event)) {
         return new Response('', 200);
       }
-      $stored_event = $this->eventStore->storeOnce($envelope);
-      if ($stored_event !== NULL) {
-        $this->queueFactory
-          ->get(static::QUEUE)
-          ->createItem(['event' => (int) $stored_event->id()]);
-      }
+      $this->storeAndQueue($envelope);
     }
     catch (WebhookVerificationException $e) {
       // The reason only; the body and headers may hold personal data.
@@ -134,6 +132,32 @@ class WebhookController implements ContainerInjectionInterface {
     }
 
     return new Response('', 200);
+  }
+
+  /**
+   * Stores an envelope once and queues its event, or does neither.
+   *
+   * An event that was stored but not queued would never be processed: the
+   * retry of its delivery counts as a repeated one.
+   *
+   * @param array<string, mixed> $envelope
+   *   The verified webhook envelope.
+   */
+  protected function storeAndQueue(array $envelope): void {
+    $transaction = $this->database->startTransaction();
+    try {
+      $stored_event = $this->eventStore->storeOnce($envelope);
+      if ($stored_event !== NULL) {
+        $this->queueFactory
+          ->get(static::QUEUE)
+          ->createItem(['event' => (int) $stored_event->id()]);
+      }
+      $transaction->commitOrRelease();
+    }
+    catch (\Throwable $e) {
+      $transaction->rollBack();
+      throw $e;
+    }
   }
 
 }

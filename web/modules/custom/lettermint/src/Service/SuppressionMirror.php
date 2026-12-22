@@ -97,6 +97,11 @@ class SuppressionMirror {
       return NULL;
     }
 
+    // Read before the list, so that a row a webhook adds during the sync is
+    // not taken for a stale one.
+    $storage = $this->entityTypeManager->getStorage('lettermint_suppression');
+    $local = $storage->getQuery()->accessCheck(FALSE)->execute();
+
     // Lettermint lists 30 suppressions per page by default, 100 at most.
     // The list has filters for scope and project, but its docs don't say
     // whether a project filter includes route rows, so the rows are
@@ -111,8 +116,6 @@ class SuppressionMirror {
       }
     }
 
-    $storage = $this->entityTypeManager->getStorage('lettermint_suppression');
-    $local = $storage->getQuery()->accessCheck(FALSE)->execute();
     $stale = array_diff($local, $seen);
 
     // An empty list for a filled mirror more likely means a token of

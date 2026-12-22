@@ -112,6 +112,14 @@ class PreferencesForm extends FormBase {
       ];
     }
 
+    // The boxes as shown, so that saving an old page changes only the boxes
+    // the user touched.
+    $active_topics = array_filter($offered_topics, static fn (array $offered) => $offered['status'] !== '');
+    $form['shown'] = [
+      '#type' => 'hidden',
+      '#default_value' => implode(',', array_keys($active_topics)),
+    ];
+
     $form['actions'] = ['#type' => 'actions'];
     $form['actions']['submit'] = [
       '#type' => 'submit',
@@ -142,9 +150,12 @@ class PreferencesForm extends FormBase {
       return;
     }
 
+    $shown = $form_state->getValue('shown');
+    $shown_ids = is_string($shown) ? explode(',', $shown) : [];
     $checked = array_keys(array_filter($form_state->getValue('topics') ?? []));
+    $checked_ids = array_map('strval', $checked);
     $choices = $this->subscriptionManager
-      ->saveChoices($account, array_map('strval', $checked), $source);
+      ->saveChoices($account, $shown_ids, $checked_ids, $source);
     $pending = [];
     foreach ($choices['pending'] as $topic) {
       $pending[] = $topic->label();

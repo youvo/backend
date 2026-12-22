@@ -195,7 +195,10 @@ class UnsubscribeTest extends ExistingSiteBase {
   }
 
   /**
-   * Opens a URL anonymously, with blocker mode off; posts any parameters.
+   * Opens a URL anonymously; posts any parameters.
+   *
+   * Blocker mode is on, as in production: the mail providers' posts have to
+   * pass it.
    *
    * @param string $url
    *   The path or absolute URL.
@@ -209,7 +212,7 @@ class UnsubscribeTest extends ExistingSiteBase {
 
     $state = $this->container->get('state');
     $blocker_mode = $state->get('system.blocker_mode');
-    $state->set('system.blocker_mode', FALSE);
+    $state->set('system.blocker_mode', TRUE);
     try {
       return $this->doRequest($request);
     }

@@ -259,7 +259,7 @@ class EventProcessorTest extends ExistingSiteBase {
     $message = $this->createMessage('lm-' . $this->randomMachineName());
     $stored_event = $this->store('message.delivered', ['message_id' => $message->getMessageId()]);
     $failing = static function (): void {
-      throw new \RuntimeException('Subscriber failed.');
+      throw new \RuntimeException("Failed for O'Neil+Test@Example.org.");
     };
     $dispatcher = $this->container->get('event_dispatcher');
     $dispatcher->addListener(MessageDeliveredEvent::class, $failing);
@@ -275,7 +275,10 @@ class EventProcessorTest extends ExistingSiteBase {
 
     $reloaded = $this->reload($stored_event);
     $this->assertFalse($reloaded->isProcessed());
-    $this->assertSame('Subscriber failed.', $reloaded->getError());
+    // The exception message can hold an address, so only the place is stored.
+    $error = (string) $reloaded->getError();
+    $this->assertStringContainsString('RuntimeException in ' . __FILE__, $error);
+    $this->assertStringNotContainsStringIgnoringCase('example.org', $error);
   }
 
   /**

@@ -70,8 +70,9 @@ class ConsentHistoryTest extends ExistingSiteBase {
     $subscription = $manager->subscribe($user, $topic, SubscriptionInterface::SOURCE_STAFF);
     $manager->confirm($subscription);
     $preferences = SubscriptionInterface::SOURCE_PREFERENCES;
-    $manager->saveChoices($user, [], $preferences);
-    $manager->saveChoices($user, [(string) $topic->id()], $preferences);
+    $topic_ids = [(string) $topic->id()];
+    $manager->saveChoices($user, $topic_ids, [], $preferences);
+    $manager->saveChoices($user, [], $topic_ids, $preferences);
 
     $revisions = $this->revisions($subscription);
     $statuses = [];
@@ -170,7 +171,8 @@ class ConsentHistoryTest extends ExistingSiteBase {
     $this->assertCount(2, $this->revisions($imported));
     $manager->subscribeAll($other, $profile);
     $this->assertCount(3, $this->revisions($imported));
-    $manager->saveChoices($other, [], $profile);
+    $shown_ids = array_map('strval', array_keys($manager->offeredTopics($other, $profile)));
+    $manager->saveChoices($other, $shown_ids, [], $profile);
     $this->assertCount(4, $this->revisions($imported));
 
     // Registration and its confirmation.

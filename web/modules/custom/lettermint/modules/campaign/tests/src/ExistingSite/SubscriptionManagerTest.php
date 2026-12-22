@@ -1203,9 +1203,61 @@ class SubscriptionManagerTest extends ExistingSiteBase {
     $this->assertNull($this->reload($registered)->getRemindedAt());
 
     $this->backdate($registered, SubscriptionManager::END_AFTER + 60, $now);
+    // The registration link still works while the user never logged in.
+    $this->assertSame(0, $manager->endPending($now));
+    $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($registered));
+
+    $registered_user->setLastAccessTime($now)->save();
     $this->assertSame(1, $manager->endPending($now));
     $this->assertNull(Subscription::load($registered->id()));
     $this->assertSame(SubscriptionInterface::STATUS_PENDING, $this->statusOf($profile));
+  }
+
+  /**
+   * Tests that a reminder that fails doesn't block the later ones.
+   *
+   * The host of the first subscription's base URL is no longer trusted.
+   */
+  public function testFailedReminderBlocksNoOther(): void {
+
+    $this->captureLogs();
+    $request_time = $this->container->get('datetime.time')->getRequestTime();
+    $now = $request_time - 10 * 365 * 86400;
+    $source = SubscriptionInterface::SOURCE_PROFILE;
+    $failing_user = $this->createAwkwardUser();
+    $user = $this->createAwkwardUser();
+    $failing = $this->subscribe($failing_user, $this->doubleOptInTopic, $source);
+    $subscription = $this->subscribe($user, $this->doubleOptInTopic, $source);
+    $this->backdate($failing, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->backdate($subscription, SubscriptionManager::REMIND_AFTER + 60, $now);
+    $this->container
+      ->get('database')
+      ->update('lettermint_subscription')
+      ->fields(['base_url' => 'https://untrusted.example.test'])
+      ->condition('id', $failing->id())
+      ->execute();
+    $this->container
+      ->get('entity_type.manager')
+      ->getStorage('lettermint_subscription')
+      ->resetCache([$failing->id()]);
+    $this->interceptedMails = [];
+
+    $trusted_hosts = Request::getTrustedHosts();
+    Request::setTrustedHosts(['^(?!untrusted\\.).+$']);
+    try {
+      $this->assertSame(1, $this->manager->remindPending($now));
+    }
+    finally {
+      Request::setTrustedHosts(array_map(static fn (string $pattern) => substr($pattern, 1, -2), $trusted_hosts));
+    }
+
+    $this->assertSame([], $this->mailsTo($failing_user));
+    $this->assertNull($this->reload($failing)->getRemindedAt());
+    $this->assertCount(1, $this->mailsTo($user));
+    $this->assertSame($now, $this->reload($subscription)->getRemindedAt());
+    $errors = implode("\n", $this->loggedMessages(RfcLogLevel::ERROR));
+    $this->assertStringContainsString('Reminding the subscription ' . $failing->id() . ' failed', $errors);
+    $this->assertStringNotContainsStringIgnoringCase((string) $failing_user->getEmail(), $errors);
   }
 
   /**

@@ -58,7 +58,8 @@ class SubscriptionManager {
    * The seconds after which a pending subscription without reminder ends.
    *
    * That is when the reminder's link would have expired. A reminded one
-   * ends when the reminder's link expires.
+   * ends when the reminder's link expires. One from the registration of a
+   * user who never logged in doesn't end; see endPending().
    */
   const int END_AFTER = self::REMIND_AFTER + ConsentTokens::CONFIRMATION_LIFETIME;
 
@@ -299,11 +300,15 @@ class SubscriptionManager {
   /**
    * Subscribes to the newly checked offered topics, unsubscribes the others.
    *
-   * Only the differences go to subscribe() and unsubscribe(): a checked topic
-   * that is pending gets no second confirmation mail.
+   * Only the boxes the user changed count, so an untouched box doesn't undo a
+   * change made elsewhere since the form was opened. Of those, only the
+   * differences go to subscribe() and unsubscribe(): a checked topic that is
+   * pending gets no second confirmation mail.
    *
    * @param \Drupal\Core\Session\AccountInterface $account
    *   The user whose subscriptions change.
+   * @param string[] $shown_ids
+   *   The IDs of the topics whose boxes the form showed as checked.
    * @param string[] $checked_ids
    *   The IDs of the checked topics.
    * @param string $source
@@ -313,11 +318,14 @@ class SubscriptionManager {
    *   The newly subscribed topics that await a confirmation, and the topics
    *   the user may not subscribe to.
    */
-  public function saveChoices(AccountInterface $account, array $checked_ids, string $source): array {
+  public function saveChoices(AccountInterface $account, array $shown_ids, array $checked_ids, string $source): array {
     $result = ['pending' => [], 'refused' => []];
     foreach ($this->offeredTopics($account, $source) as $topic_id => $offered) {
       $topic = $offered['topic'];
       $is_checked = in_array((string) $topic_id, $checked_ids, TRUE);
+      if ($is_checked === in_array((string) $topic_id, $shown_ids, TRUE)) {
+        continue;
+      }
       $is_active = $offered['status'] !== '';
       if ($is_checked && !$is_active) {
         try {
@@ -342,7 +350,9 @@ class SubscriptionManager {
    * Reminds the pending subscriptions once to confirm, after 3 days.
    *
    * Blocked users get no reminder, and neither do subscriptions from the
-   * registration, which the site's own address check confirms.
+   * registration, which the site's own address check confirms. One that
+   * can't be reminded is logged and tried again by the next run, so it
+   * doesn't block the others.
    *
    * @return int
    *   The number of reminded subscriptions.
@@ -365,9 +375,20 @@ class SubscriptionManager {
       if (!$subscription instanceof SubscriptionInterface) {
         continue;
       }
-      $this->sendConfirmation($subscription, TRUE);
-      $subscription->setRemindedAt($now)->markSavedByManager()->save();
-      $reminded++;
+      try {
+        $this->sendConfirmation($subscription, TRUE);
+        $subscription->setRemindedAt($now)->markSavedByManager()->save();
+        $reminded++;
+      }
+      catch (\Throwable $e) {
+        $this->logger
+          ->error('Reminding the subscription @id failed: @class in @file:@line.', [
+            '@id' => $subscription->id(),
+            '@class' => $e::class,
+            '@file' => $e->getFile(),
+            '@line' => $e->getLine(),
+          ]);
+      }
     }
     return $reminded;
   }
@@ -378,6 +399,9 @@ class SubscriptionManager {
    * A reminded subscription ends when the reminder's link expires, one
    * without a reminder (a blocked user, the registration) after
    * END_AFTER.
+   *
+   * One from the registration stays as long as the user never logged in: the
+   * site's registration link may still work, and confirms it.
    *
    * A first subscribe that was never confirmed is deleted. A subscribe again
    * after an unsubscribe goes back to unsubscribed in a new revision with the
@@ -397,9 +421,13 @@ class SubscriptionManager {
     $expired = $query->orConditionGroup()
       ->condition($unreminded)
       ->condition('reminded_at', $now - ConsentTokens::CONFIRMATION_LIFETIME, '<=');
+    $not_registering = $query->orConditionGroup()
+      ->condition('source', SubscriptionInterface::SOURCE_REGISTRATION, '<>')
+      ->condition('user.entity:user.access', 0, '>');
     $ids = $query->accessCheck(FALSE)
       ->condition('status', SubscriptionInterface::STATUS_PENDING)
       ->condition($expired)
+      ->condition($not_registering)
       ->range(0, static::HOUSEKEEPING_LIMIT)
       ->execute();
 

@@ -131,6 +131,28 @@ class UserFormSubscriptionsTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that saving a form keeps a change made since it was opened.
+   *
+   * The form shows the direct topic as checked and is sent back like that,
+   * but the user left the topic in the meantime.
+   */
+  public function testOldFormKeepsNewerChoice(): void {
+
+    $user = $this->createAwkwardUser();
+    $staff = $this->createAwkwardUser(['administer lettermint subscriptions']);
+    $this->createSubscriptionRow($user, $this->directTopic, SubscriptionInterface::STATUS_SUBSCRIBED);
+    $leave = fn () => $this->container
+      ->get('lettermint_campaign.subscription_manager')
+      ->unsubscribe($user, $this->directTopic, SubscriptionInterface::SOURCE_UNSUBSCRIBE);
+
+    $this->submitUserForm($user, $staff, [$this->directTopic], $leave);
+
+    $subscription = $this->loadSubscription($user, $this->directTopic);
+    $this->assertSame(SubscriptionInterface::STATUS_UNSUBSCRIBED, $subscription->getStatus());
+    $this->assertSame(SubscriptionInterface::SOURCE_UNSUBSCRIBE, $subscription->getSource());
+  }
+
+  /**
    * Tests that a staff member's choices for another user are saved as staff.
    */
   public function testStaffChoicesAreSaved(): void {
@@ -232,14 +254,21 @@ class UserFormSubscriptionsTest extends ExistingSiteBase {
    *   The user who submits it.
    * @param \Drupal\lettermint_campaign\Entity\TopicInterface[] $checked
    *   The checked topics.
+   * @param \Closure|null $meanwhile
+   *   Runs between the build and the submit of the form.
    */
-  protected function submitUserForm(UserInterface $user, UserInterface $editor, array $checked): void {
+  protected function submitUserForm(UserInterface $user, UserInterface $editor, array $checked, ?\Closure $meanwhile = NULL): void {
 
     [$form, $form_state] = $this->buildUserForm($user, $editor);
     $submit_handlers = $form['actions']['submit']['#submit'];
     $this->assertSame([SubscriptionUserFormHooks::class, 'submitSubscriptions'], end($submit_handlers));
 
-    $values = [];
+    if ($meanwhile !== NULL) {
+      $meanwhile();
+    }
+
+    $component = $form[SubscriptionUserFormHooks::COMPONENT];
+    $values = ['shown-topics' => $component['shown-topics']['#default_value']];
     foreach ($checked as $topic) {
       $values[$topic->id()] = 1;
     }

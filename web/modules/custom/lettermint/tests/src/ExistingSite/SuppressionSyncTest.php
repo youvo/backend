@@ -92,6 +92,30 @@ class SuppressionSyncTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a row added by a webhook during the sync is kept.
+   */
+  public function testRowAddedDuringSyncIsKept(): void {
+
+    $site_rows = $this->siteRows();
+    $listed_id = $this->suppressionId();
+    $added_id = $this->suppressionId();
+    $body = Json::encode([
+      'data' => [...$site_rows, $this->remote($listed_id, 'listed@example.org')],
+      'next_cursor' => NULL,
+      'per_page' => 25,
+    ]);
+    $mirror = $this->mirror([
+      function () use ($added_id, $body): Response {
+        $this->seed($added_id);
+        return new Response(200, [], $body);
+      },
+    ]);
+
+    $this->assertSame(0, $mirror->sync()['removed'] ?? NULL);
+    $this->assertNotNull($this->load($added_id));
+  }
+
+  /**
    * Tests that the sync mirrors only the suppressions of the site's project.
    */
   public function testSyncFiltersByProject(): void {
@@ -209,8 +233,8 @@ class SuppressionSyncTest extends ExistingSiteBase {
   /**
    * Builds the mirror on a client that answers with the given responses.
    *
-   * @param \GuzzleHttp\Psr7\Response[] $responses
-   *   The responses of the Lettermint API.
+   * @param array<int, \GuzzleHttp\Psr7\Response|\Closure> $responses
+   *   The responses of the Lettermint API, or closures that return one.
    * @param string|null $project_id
    *   The project ID of the site, if any.
    * @param \Psr\Log\LoggerInterface|null $logger

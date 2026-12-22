@@ -6,9 +6,14 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\DeliveryStatus;
+use Drupal\lettermint\Entity\LettermintRouteInterface;
+use Drupal\lettermint\Entity\LettermintSuppressionInterface;
 
 /**
  * Tells whether mails to an address are known not to arrive.
+ *
+ * This is about transactional mails: a suppression that blocks only broadcast
+ * mails, such as an unsubscribe from a newsletter, is no problem.
  */
 class MailHealth {
 
@@ -16,6 +21,7 @@ class MailHealth {
 
   public function __construct(
     protected EntityTypeManagerInterface $entityTypeManager,
+    protected LettermintSync $lettermintSync,
     protected SuppressionMirror $suppressionMirror,
   ) {}
 
@@ -27,11 +33,12 @@ class MailHealth {
    */
   public function problem(string $email): ?TranslatableMarkup {
 
-    $suppressions = $this->suppressionMirror->forEmail($email);
-    if ($suppressions !== []) {
-      return $this->t('Lettermint does not deliver mails to this address (@reason).', [
-        '@reason' => reset($suppressions)->getReason(),
-      ]);
+    foreach ($this->suppressionMirror->forEmail($email) as $suppression) {
+      if ($this->blocksTransactional($suppression)) {
+        return $this->t('Lettermint does not deliver mails to this address (@reason).', [
+          '@reason' => $suppression->getReason(),
+        ]);
+      }
     }
 
     $storage = $this->entityTypeManager->getStorage('lettermint_message');
@@ -55,6 +62,34 @@ class MailHealth {
     }
 
     return NULL;
+  }
+
+  /**
+   * Checks whether a suppression blocks transactional mails.
+   *
+   * One of a single route counts only for a known transactional route.
+   */
+  protected function blocksTransactional(LettermintSuppressionInterface $suppression): bool {
+
+    if ($suppression->getAppliesTo() === 'broadcast') {
+      return FALSE;
+    }
+    if ($suppression->getScope() !== 'route') {
+      return TRUE;
+    }
+
+    $routes = $this->entityTypeManager
+      ->getStorage('lettermint_route')
+      ->loadByProperties([
+        'route_type' => LettermintRouteInterface::ROUTE_TYPE_TRANSACTIONAL,
+      ]);
+    foreach ($routes as $route) {
+      $route_id = $this->lettermintSync->getRouteId((string) $route->id());
+      if ($route_id !== NULL && $route_id === $suppression->getRouteId()) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
 }
