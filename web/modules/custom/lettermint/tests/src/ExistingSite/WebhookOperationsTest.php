@@ -69,26 +69,61 @@ class WebhookOperationsTest extends ExistingSiteBase {
       'scope' => 'project',
       'project_ids' => [static::PROJECT_ID],
       'events' => $webhook_config->getEvents(),
-      'enabled' => $webhook_config->isEnabled(),
+      'enabled' => TRUE,
       'include_machine_events' => FALSE,
-      'delivery_mode_filter' => 'live',
+      'delivery_mode_filter' => $webhook_config->getDeliveryMode(),
     ], Json::decode((string) $request->getBody()));
   }
 
   /**
-   * Tests that a failed retry gives its error and the others still run.
+   * Tests that failed retries give their error and the others still run.
+   *
+   * The retries are paced: the operations wait before each one but the
+   * first. A 429 of Lettermint's rate limit waits as long as Retry-After
+   * says, at most RATE_LIMIT_MAX_WAIT, and retries once; a second 429 stays
+   * the error of its delivery.
    */
   public function testRetry(): void {
 
-    $operations = $this->operations([
+    $arguments = $this->arguments([
       $this->json(['message' => 'Retry queued.', 'delivery_id' => 'delivery-1']),
       new Response(404, [], Json::encode(['message' => 'Delivery not found.'])),
+      new Response(429, ['Retry-After' => '7'], Json::encode(['message' => 'Too Many Attempts.'])),
+      $this->json(['message' => 'Retry queued.', 'delivery_id' => 'delivery-3']),
+      new Response(429, [], Json::encode(['message' => 'Too Many Attempts.'])),
+      new Response(429, [], Json::encode(['message' => 'Too Many Attempts.'])),
+      new Response(429, ['Retry-After' => '86400'], Json::encode(['message' => 'Too Many Attempts.'])),
+      $this->json(['message' => 'Retry queued.', 'delivery_id' => 'delivery-5']),
     ]);
+    $operations = new class(...$arguments) extends WebhookOperations {
+
+      /**
+       * The seconds of each wait.
+       *
+       * @var int[]
+       */
+      public array $waits = [];
+
+      /**
+       * Records the wait instead of sleeping.
+       */
+      protected function wait(int $seconds): void {
+        $this->waits[] = $seconds;
+      }
+
+    };
 
     $this->assertSame([
       'delivery-1' => 'retried',
       'delivery-2' => 'Delivery not found.',
-    ], $operations->retry(['delivery-1', 'delivery-2']));
+      'delivery-3' => 'retried',
+      'delivery-4' => 'Too Many Attempts.',
+      'delivery-5' => 'retried',
+    ], $operations->retry(['delivery-1', 'delivery-2', 'delivery-3', 'delivery-4', 'delivery-5']));
+    $interval = WebhookOperations::RETRY_INTERVAL;
+    $limited = WebhookOperations::RATE_LIMIT_WAIT;
+    $max = WebhookOperations::RATE_LIMIT_MAX_WAIT;
+    $this->assertSame([$interval, $interval, 7, $interval, $limited, $interval, $max], $operations->waits);
   }
 
   /**
@@ -117,7 +152,6 @@ class WebhookOperationsTest extends ExistingSiteBase {
    * Tests that only the configured clients are pinged.
    */
   public function testPing(): void {
-
     $operations = $this->operations([new Response(200, [], 'pong')], FALSE);
     $this->assertSame([
       'runtime' => ['ok' => TRUE, 'result' => 'pong'],
@@ -178,7 +212,7 @@ class WebhookOperationsTest extends ExistingSiteBase {
 
     $stored_event->set('payload', NULL)->save();
     $this->expectException(\RuntimeException::class);
-    $this->expectExceptionMessage('The payload of event ' . $stored_event->id() . ' was removed by the 30-day cleanup.');
+    $this->expectExceptionMessage('The payload of event ' . $stored_event->id() . ' was removed by the privacy cleanup.');
     $operations->exportEvent((int) $stored_event->id());
   }
 
@@ -191,6 +225,21 @@ class WebhookOperationsTest extends ExistingSiteBase {
    *   Whether the sync client is configured besides the runtime client.
    */
   protected function operations(array $responses, bool $with_sync_client = TRUE): WebhookOperations {
+    return new WebhookOperations(...$this->arguments($responses, $with_sync_client));
+  }
+
+  /**
+   * Builds the constructor arguments of the operations.
+   *
+   * @param \GuzzleHttp\Psr7\Response[] $responses
+   *   The responses of the Lettermint API.
+   * @param bool $with_sync_client
+   *   Whether the sync client is configured besides the runtime client.
+   *
+   * @return array{0: \Drupal\lettermint\Service\LettermintClientFactory, 1: \Drupal\Core\Config\ConfigFactoryInterface, 2: \Drupal\Core\Entity\EntityTypeManagerInterface, 3: \Drupal\lettermint\Service\WebhookConfig}
+   *   The arguments.
+   */
+  protected function arguments(array $responses, bool $with_sync_client = TRUE): array {
 
     $handler_stack = HandlerStack::create(new MockHandler($responses));
     $handler_stack->push(Middleware::history($this->history));
@@ -205,12 +254,12 @@ class WebhookOperationsTest extends ExistingSiteBase {
     $factory->method('getProjectId')->willReturn(static::PROJECT_ID);
     $factory->method('getWebhookId')->willReturn(static::WEBHOOK_ID);
 
-    return new WebhookOperations(
+    return [
       $factory,
       \Drupal::service('config.factory'),
       \Drupal::service('entity_type.manager'),
       \Drupal::service('lettermint.webhook_config'),
-    );
+    ];
   }
 
   /**

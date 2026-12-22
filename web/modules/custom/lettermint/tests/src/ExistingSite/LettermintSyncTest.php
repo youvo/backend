@@ -79,9 +79,12 @@ class LettermintSyncTest extends ExistingSiteBase {
     $this->createRoute('test-sync-drift', 'Drift');
 
     $webhook_config = \Drupal::service('lettermint.webhook_config');
+    // A webhook disabled at Lettermint is enabled again: the site's own
+    // switch pauses receiving.
     $webhook = $this->webhook([
       'events' => array_slice($webhook_config->getEvents(), 1),
-      'enabled' => $webhook_config->isEnabled(),
+      'enabled' => FALSE,
+      'delivery_mode_filter' => $webhook_config->getDeliveryMode() === 'live' ? 'both' : 'live',
     ]);
 
     // The responses follow the order of the requests: the route list, the
@@ -132,10 +135,62 @@ class LettermintSyncTest extends ExistingSiteBase {
     $this->assertNull($sync->getRouteId('test-sync-new'));
     $this->assertSame([
       'events' => $webhook_config->getEvents(),
-      'enabled' => $webhook_config->isEnabled(),
+      'enabled' => TRUE,
       'include_machine_events' => FALSE,
-      'delivery_mode_filter' => 'live',
+      'delivery_mode_filter' => $webhook_config->getDeliveryMode(),
     ], $webhook_payload);
+  }
+
+  /**
+   * Tests that a different default route at Lettermint is reported.
+   *
+   * The site's default route is used, or a test route when it has none.
+   */
+  public function testDefaultRoute(): void {
+
+    $default = LettermintRoute::loadDefault();
+    if ($default === NULL) {
+      $default = LettermintRoute::create([
+        'id' => 'test-sync-default',
+        'label' => 'Default',
+        'route_type' => LettermintRouteInterface::ROUTE_TYPE_TRANSACTIONAL,
+        'default' => TRUE,
+      ]);
+      $default->save();
+      $this->markEntityForCleanup($default);
+    }
+    $slug = (string) $default->id();
+    $name = (string) $default->label();
+    $type = $default->getRouteType();
+
+    foreach ([FALSE, TRUE] as $is_default) {
+      $sync = $this->sync([
+        $this->json([
+          'data' => [
+            $this->remoteRoute('route-default', $slug, $name, $type, $is_default),
+            $this->remoteRoute('route-other', 'test-sync-other', 'Other', 'transactional', !$is_default),
+          ],
+          'next_cursor' => NULL,
+          'per_page' => 25,
+        ]),
+        $this->json($this->remoteRoute('route-default', $slug, $name, $type, $is_default)),
+        $this->json($this->webhook()),
+      ]);
+      $default_changes = [];
+      foreach ($sync->plan() as $change) {
+        if ($change['action'] === 'default_route') {
+          $default_changes[] = $change;
+        }
+      }
+
+      if ($is_default) {
+        $this->assertSame([], $default_changes);
+        continue;
+      }
+      $this->assertCount(1, $default_changes);
+      $this->assertSame($slug, $default_changes[0]['target']);
+      $this->assertStringContainsString('"test-sync-other"', $default_changes[0]['details']);
+    }
   }
 
   /**
@@ -146,10 +201,7 @@ class LettermintSyncTest extends ExistingSiteBase {
     $webhook_config = \Drupal::service('lettermint.webhook_config');
     $events = array_reverse($webhook_config->getEvents());
     $this->assertGreaterThan(1, count($events));
-    $webhook = $this->webhook([
-      'events' => $events,
-      'enabled' => $webhook_config->isEnabled(),
-    ]);
+    $webhook = $this->webhook(['events' => $events]);
     $sync = $this->sync([
       $this->json(['data' => [], 'next_cursor' => NULL, 'per_page' => 25]),
       $this->json($webhook),
@@ -308,14 +360,14 @@ class LettermintSyncTest extends ExistingSiteBase {
    * @return array<string, mixed>
    *   The route.
    */
-  protected function remoteRoute(string $id, string $slug, string $name, string $route_type = 'transactional'): array {
+  protected function remoteRoute(string $id, string $slug, string $name, string $route_type = 'transactional', bool $is_default = FALSE): array {
     return [
       'id' => $id,
       'project_id' => static::PROJECT_ID,
       'slug' => $slug,
       'name' => $name,
       'route_type' => $route_type,
-      'is_default' => FALSE,
+      'is_default' => $is_default,
       'settings' => ['track_opens' => FALSE, 'track_clicks' => FALSE],
       'webhooks_count' => 0,
       'suppressed_recipients_count' => 0,
@@ -345,7 +397,7 @@ class LettermintSyncTest extends ExistingSiteBase {
       'events' => [],
       'enabled' => TRUE,
       'include_machine_events' => FALSE,
-      'delivery_mode_filter' => 'live',
+      'delivery_mode_filter' => \Drupal::service('lettermint.webhook_config')->getDeliveryMode(),
       'last_called_at' => NULL,
       'created_at' => '2026-11-08T10:00:00Z',
       'updated_at' => '2026-11-08T10:00:00Z',

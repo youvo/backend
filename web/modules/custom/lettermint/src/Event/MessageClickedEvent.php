@@ -3,9 +3,9 @@
 namespace Drupal\lettermint\Event;
 
 /**
- * Dispatched for a message.clicked webhook.
+ * Dispatched for a message.clicked webhook event.
  */
-class MessageClickedEvent extends LettermintWebhookEventBase {
+class MessageClickedEvent extends WebhookEventBase {
 
   /**
    * Gets the ID of the clicked link, if it was matched.

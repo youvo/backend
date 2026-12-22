@@ -3,6 +3,8 @@ services:
   # Lettermint API client and logging.
   lettermint.client_factory:
     class: Drupal\lettermint\Service\LettermintClientFactory
+    arguments:
+      - '@http_client_factory'
   Drupal\lettermint\Service\LettermintClientFactory: '@lettermint.client_factory'
 
   logger.channel.lettermint:
@@ -60,12 +62,28 @@ services:
     tags:
       - { name: event_subscriber }
 
+  # Rendering: the theme, language and base URL of mails rendered outside a
+  # request.
+  lettermint.mail_render_context:
+    class: Drupal\lettermint\Service\MailRenderContext
+    arguments:
+      - '@config.factory'
+      - '@language_manager'
+      - '@logger.channel.lettermint'
+      - '@router.request_context'
+      - '@request_stack'
+      - '@theme.initialization'
+      - '@theme.manager'
+      - '@string_translation'
+  Drupal\lettermint\Service\MailRenderContext: '@lettermint.mail_render_context'
+
   # Suppressions: the mirror of Lettermint's suppression list.
   lettermint.suppression_mirror:
     class: Drupal\lettermint\Service\SuppressionMirror
     arguments:
       - '@lettermint.client_factory'
       - '@entity_type.manager'
+      - '@logger.channel.lettermint'
   Drupal\lettermint\Service\SuppressionMirror: '@lettermint.suppression_mirror'
 
   lettermint.suppression_mirror_subscriber:
@@ -75,12 +93,21 @@ services:
     tags:
       - { name: event_subscriber }
 
+  # Mail health: whether mails to an address are known not to arrive.
+  lettermint.mail_health:
+    class: Drupal\lettermint\Service\MailHealth
+    arguments:
+      - '@entity_type.manager'
+      - '@lettermint.suppression_mirror'
+  Drupal\lettermint\Service\MailHealth: '@lettermint.mail_health'
+
   # Privacy: anonymization of messages and events.
   lettermint.privacy_cleanup:
     class: Drupal\lettermint\Service\PrivacyCleanup
     arguments:
       - '@database'
       - '@entity_type.manager'
+      - '@datetime.time'
   Drupal\lettermint\Service\PrivacyCleanup: '@lettermint.privacy_cleanup'
 
   # Health: the check of the webhook and its deliveries, and the status shown
@@ -92,6 +119,7 @@ services:
       - '@database'
       - '@event_dispatcher'
       - '@logger.channel.lettermint'
+      - '@module_handler'
       - '@state'
       - '@lettermint.webhook_config'
   Drupal\lettermint\Service\WebhookHealth: '@lettermint.webhook_health'

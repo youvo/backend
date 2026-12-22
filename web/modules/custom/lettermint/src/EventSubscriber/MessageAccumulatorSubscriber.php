@@ -8,7 +8,6 @@ use Drupal\Core\Entity\FieldableEntityInterface;
 use Drupal\lettermint\DeliveryStatus;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintMessageLinkInterface;
-use Drupal\lettermint\Event\LettermintWebhookEventBase;
 use Drupal\lettermint\Event\MessageClickedEvent;
 use Drupal\lettermint\Event\MessageCreatedEvent;
 use Drupal\lettermint\Event\MessageDeliveredEvent;
@@ -20,15 +19,16 @@ use Drupal\lettermint\Event\MessageSoftBouncedEvent;
 use Drupal\lettermint\Event\MessageSpamComplaintEvent;
 use Drupal\lettermint\Event\MessageSuppressedEvent;
 use Drupal\lettermint\Event\MessageUnsubscribedEvent;
+use Drupal\lettermint\Event\WebhookEventBase;
 use Drupal\lettermint\Service\TrackingPolicy;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
  * Writes delivery state, times and engagement counts onto messages and links.
  *
- * Webhooks arrive late, out of order and repeated, so every write keeps the
- * earliest time, lets the stronger delivery status win and recounts opens and
- * clicks from the stored events instead of adding one.
+ * Webhook events arrive late, out of order and repeated, so every write keeps
+ * the earliest time, lets the stronger delivery status win and recounts opens
+ * and clicks from the stored events instead of adding one.
  */
 class MessageAccumulatorSubscriber implements EventSubscriberInterface {
 
@@ -132,7 +132,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
   }
 
   /**
-   * Records a delivery to a suppressed address.
+   * Records a message that a suppression blocked.
    */
   public function onSuppressed(MessageSuppressedEvent $event): void {
     $this->updateDeliveryStatus($event, DeliveryStatus::Suppressed);
@@ -208,7 +208,9 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     if ($link_id === NULL) {
       return;
     }
-    $link = $this->entityTypeManager->getStorage('lettermint_message_link')->loadUnchanged($link_id);
+    $link = $this->entityTypeManager
+      ->getStorage('lettermint_message_link')
+      ->loadUnchanged($link_id);
     if (!$link instanceof LettermintMessageLinkInterface) {
       return;
     }
@@ -218,22 +220,26 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     $link->save();
   }
 
+  /* Messages. */
+
   /**
    * Loads the current state of the event's message.
    */
-  protected function loadMessage(LettermintWebhookEventBase $event): ?LettermintMessageInterface {
+  protected function loadMessage(WebhookEventBase $event): ?LettermintMessageInterface {
     $message_id = $event->getMessageEntityId();
     if ($message_id === NULL) {
       return NULL;
     }
-    $message = $this->entityTypeManager->getStorage('lettermint_message')->loadUnchanged($message_id);
+    $message = $this->entityTypeManager
+      ->getStorage('lettermint_message')
+      ->loadUnchanged($message_id);
     return $message instanceof LettermintMessageInterface ? $message : NULL;
   }
 
   /**
    * Loads the message of an open or click that counts.
    *
-   * @param \Drupal\lettermint\Event\LettermintWebhookEventBase $event
+   * @param \Drupal\lettermint\Event\WebhookEventBase $event
    *   The open or click event.
    * @param 'opens'|'clicks' $kind
    *   The kind of engagement.
@@ -243,9 +249,9 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    *   doesn't track this kind. A revision that no longer counts still loads
    *   the message, so the recount drops the earlier revision.
    */
-  protected function loadEngagedMessage(LettermintWebhookEventBase $event, string $kind): ?LettermintMessageInterface {
+  protected function loadEngagedMessage(WebhookEventBase $event, string $kind): ?LettermintMessageInterface {
 
-    if (!$event->countsForMetrics() && !$event->isRevision()) {
+    if (!$event->countsForMetrics() && !$event->hasEarlierRevision()) {
       return NULL;
     }
     $message = $this->loadMessage($event);
@@ -260,10 +266,12 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     return $message;
   }
 
+  /* Delivery status and times. */
+
   /**
    * Sets the delivery status of the event's message, if it wins.
    */
-  protected function updateDeliveryStatus(LettermintWebhookEventBase $event, DeliveryStatus $status): void {
+  protected function updateDeliveryStatus(WebhookEventBase $event, DeliveryStatus $status): void {
     $message = $this->loadMessage($event);
     if ($message === NULL) {
       return;
@@ -309,19 +317,22 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
     }
   }
 
+  /* Engagement. */
+
   /**
    * Checks whether a higher revision of the open or click was stored.
    *
    * A revision that arrives late carries an outdated classification, so it
    * must not set the time of the first privacy open.
    */
-  protected function isSuperseded(LettermintWebhookEventBase $event): bool {
+  protected function isSuperseded(WebhookEventBase $event): bool {
     $tracking_event_id = $event->getTrackingEventId();
     $message_id = $event->getMessageId();
     if (empty($tracking_event_id) || empty($message_id)) {
       return FALSE;
     }
-    $count = $this->database->select('lettermint_event', 'e')
+    $count = $this->database
+      ->select('lettermint_event', 'e')
       ->condition('e.tracking_event_id', $tracking_event_id)
       ->condition('e.message_id', $message_id)
       ->condition('e.classification_revision', $event->getClassificationRevision(), '>')
@@ -340,7 +351,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    * The current event is not saved as processed yet and has no message or
    * link reference in the database, so it is included by its envelope ID.
    *
-   * @param \Drupal\lettermint\Event\LettermintWebhookEventBase $event
+   * @param \Drupal\lettermint\Event\WebhookEventBase $event
    *   The open or click event being processed.
    * @param 'message'|'link' $column
    *   The column that references the counted entity.
@@ -350,7 +361,7 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
    * @return array{count: int, first: int|null}
    *   The number of human opens or clicks and the time of the first one.
    */
-  protected function humanEngagement(LettermintWebhookEventBase $event, string $column, int $id): array {
+  protected function humanEngagement(WebhookEventBase $event, string $column, int $id): array {
 
     $fields = [
       'id',
@@ -360,7 +371,8 @@ class MessageAccumulatorSubscriber implements EventSubscriberInterface {
       'counts_for_metrics',
       'occurred_at',
     ];
-    $query = $this->database->select('lettermint_event', 'e')
+    $query = $this->database
+      ->select('lettermint_event', 'e')
       ->fields('e', $fields)
       ->condition('e.type', $event->getType());
     $processed = $query->andConditionGroup()

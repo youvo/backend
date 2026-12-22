@@ -3,9 +3,9 @@
 namespace Drupal\lettermint\Event;
 
 /**
- * Dispatched for a message.policy_rejected webhook.
+ * Dispatched for a message.policy_rejected webhook event.
  */
-class MessagePolicyRejectedEvent extends LettermintWebhookEventBase {
+class MessagePolicyRejectedEvent extends WebhookEventBase {
 
   use PersonEventTrait;
 

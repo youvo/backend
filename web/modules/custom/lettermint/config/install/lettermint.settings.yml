@@ -1,6 +1,7 @@
 webhook:
   enabled: true
   processing: true
+  delivery_mode: live
   events:
     - message.created
     - message.delivered

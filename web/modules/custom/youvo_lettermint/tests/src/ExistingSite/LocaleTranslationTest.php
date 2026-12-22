@@ -15,6 +15,7 @@ class LocaleTranslationTest extends ExistingSiteBase {
    * Tests that the server pattern points at the shipped German .po file.
    */
   public function testServerPatternFindsGermanFile(): void {
+
     $projects = ['youvo_lettermint' => ['info' => []]];
     \Drupal::moduleHandler()->alter('locale_translation_projects', $projects);
 

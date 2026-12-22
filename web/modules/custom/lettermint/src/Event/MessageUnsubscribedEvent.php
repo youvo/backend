@@ -3,9 +3,9 @@
 namespace Drupal\lettermint\Event;
 
 /**
- * Dispatched for a message.unsubscribed webhook.
+ * Dispatched for a message.unsubscribed webhook event.
  */
-class MessageUnsubscribedEvent extends LettermintWebhookEventBase {
+class MessageUnsubscribedEvent extends WebhookEventBase {
 
   use PersonEventTrait;
 

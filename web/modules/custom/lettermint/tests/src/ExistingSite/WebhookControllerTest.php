@@ -48,7 +48,6 @@ class WebhookControllerTest extends ExistingSiteBase {
    * Removes the stored events and their queue items, restores the settings.
    */
   protected function tearDown(): void {
-
     $row_ids = [];
     foreach ($this->eventIds as $event_id) {
       $row_ids = array_merge($row_ids, $this->rowIds($event_id));
@@ -100,7 +99,7 @@ class WebhookControllerTest extends ExistingSiteBase {
     $this->assertSame([], $this->rowIds($envelope['id']));
 
     $envelope = $this->trackedEnvelope('message.delivered');
-    $response = $this->postWebhook($envelope, signedAt: time() - 301);
+    $response = $this->postWebhook($envelope, signed_at: time() - 301);
     $this->assertSame(503, $response->getStatusCode());
     $this->assertSame([], $this->rowIds($envelope['id']));
 
@@ -116,7 +115,7 @@ class WebhookControllerTest extends ExistingSiteBase {
     $signature = $this->signWebhook(Json::encode($envelope), static::SECRET, $signed_at);
     $envelope['id'] = substr($envelope['id'], 0, -1) . (str_ends_with($envelope['id'], 'x') ? 'y' : 'x');
     $this->eventIds[] = $envelope['id'];
-    $response = $this->postWebhook($envelope, signedAt: $signed_at, headers: ['X-Lettermint-Signature' => $signature]);
+    $response = $this->postWebhook($envelope, signed_at: $signed_at, headers: ['X-Lettermint-Signature' => $signature]);
     $this->assertSame(503, $response->getStatusCode());
     $this->assertSame([], $this->rowIds($envelope['id']));
   }
@@ -132,7 +131,6 @@ class WebhookControllerTest extends ExistingSiteBase {
    * Tests that deliveries are refused without a configured secret.
    */
   public function testNoSecret(): void {
-
     $this->setWebhookSecret(NULL);
     $envelope = $this->trackedEnvelope('message.delivered');
     $this->assertSame(503, $this->postWebhook($envelope, static::SECRET)->getStatusCode());
@@ -140,10 +138,12 @@ class WebhookControllerTest extends ExistingSiteBase {
   }
 
   /**
-   * Tests that events the site doesn't listen to are acknowledged only.
+   * Tests the answers to events the site doesn't take.
    *
-   * Required events are always on, so the switched-off event is an optional
-   * one.
+   * An event type the site doesn't listen to is acknowledged and dropped.
+   * Required events are always on, so it is an optional one. While the
+   * webhook is switched off, every event is refused with 503, so Lettermint
+   * retries it.
    */
   public function testSwitchedOff(): void {
 
@@ -157,13 +157,17 @@ class WebhookControllerTest extends ExistingSiteBase {
       $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
       $this->assertSame([], $this->rowIds($envelope['id']));
 
-      $config->set('webhook.events', $events)->set('webhook.enabled', FALSE)->save();
+      $config->set('webhook.events', $events)
+        ->set('webhook.enabled', FALSE)
+        ->save();
       $envelope = $this->trackedEnvelope('message.delivered');
-      $this->assertSame(200, $this->postWebhook($envelope)->getStatusCode());
+      $this->assertSame(503, $this->postWebhook($envelope)->getStatusCode());
       $this->assertSame([], $this->rowIds($envelope['id']));
     }
     finally {
-      $config->set('webhook.events', $events)->set('webhook.enabled', $enabled)->save();
+      $config->set('webhook.events', $events)
+        ->set('webhook.enabled', $enabled)
+        ->save();
     }
   }
 
@@ -171,7 +175,6 @@ class WebhookControllerTest extends ExistingSiteBase {
    * Tests that a storage failure answers 500, so Lettermint retries.
    */
   public function testStoreFailureAnswers500(): void {
-
     $store = $this->container->get('lettermint.event_store');
     $mock = $this->createMock(EventStore::class);
     $mock->method('storeOnce')->willThrowException(new \RuntimeException('The database is away.'));

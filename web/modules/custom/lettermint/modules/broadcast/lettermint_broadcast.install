@@ -1,0 +1,19 @@
+<?php
+
+/**
+ * @file
+ * Install hooks of the Lettermint Broadcast module.
+ */
+
+use Drupal\lettermint_broadcast\Service\BroadcastPayloads;
+use Drupal\lettermint_broadcast\Service\BroadcastQueue;
+
+/**
+ * Implements hook_uninstall().
+ *
+ * Deletes the broadcast queue and the payloads its items wait with.
+ */
+function lettermint_broadcast_uninstall(): void {
+  \Drupal::queue(BroadcastQueue::QUEUE)->deleteQueue();
+  \Drupal::keyValueExpirable(BroadcastPayloads::COLLECTION)->deleteAll();
+}

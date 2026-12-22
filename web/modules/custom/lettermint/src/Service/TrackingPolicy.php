@@ -26,11 +26,16 @@ class TrackingPolicy {
   public function decide(LettermintMessageInterface $message): array {
 
     $tracking = ['opens' => FALSE, 'clicks' => FALSE];
-    $route_id = $message->getRouteId();
-    if ($route_id !== '') {
-      $route = $this->entityTypeManager->getStorage('lettermint_route')->load($route_id);
+    $route_slug = $message->getRouteSlug();
+    if ($route_slug !== '') {
+      $route = $this->entityTypeManager
+        ->getStorage('lettermint_route')
+        ->load($route_slug);
       if ($route instanceof LettermintRouteInterface) {
-        $tracking = ['opens' => $route->tracksOpens(), 'clicks' => $route->tracksClicks()];
+        $tracking = [
+          'opens' => $route->tracksOpens(),
+          'clicks' => $route->tracksClicks(),
+        ];
       }
     }
 
@@ -48,7 +53,10 @@ class TrackingPolicy {
    *   The tracking settings.
    */
   public function stillTracked(LettermintMessageInterface $message): array {
-    $tracking = ['opens' => $message->tracksOpens(), 'clicks' => $message->tracksClicks()];
+    $tracking = [
+      'opens' => $message->tracksOpens(),
+      'clicks' => $message->tracksClicks(),
+    ];
     $this->moduleHandler->alter('lettermint_message_tracking', $tracking, $message);
     return $tracking;
   }

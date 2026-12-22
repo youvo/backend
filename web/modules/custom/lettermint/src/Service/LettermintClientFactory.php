@@ -2,22 +2,27 @@
 
 namespace Drupal\lettermint\Service;
 
+use Drupal\Core\Http\ClientFactory;
 use Drupal\Core\Site\Settings;
 use GuzzleHttp\ClientInterface;
 use Lettermint\Lettermint;
 
 /**
  * Builds Lettermint SDK clients from the site settings.
+ *
+ * The clients send through an HTTP client of core's factory, so the site's
+ * $settings['http_client_config'] applies, such as a proxy. The SDK still
+ * sets its own timeouts, redirect handling and User-Agent on every request.
  */
 class LettermintClientFactory {
 
   /**
-   * The client for sending.
+   * The client of the sending and team tokens.
    */
   protected ?Lettermint $client = NULL;
 
   /**
-   * The client for the team API.
+   * The client of the sync token.
    */
   protected ?Lettermint $syncClient = NULL;
 
@@ -32,9 +37,13 @@ class LettermintClientFactory {
   protected ?string $projectId = NULL;
 
   /**
-   * The HTTP client given at runtime for the SDK clients, if any.
+   * The HTTP client of the SDK clients, once built or given at runtime.
    */
   protected ?ClientInterface $httpClient = NULL;
+
+  public function __construct(
+    protected ClientFactory $httpClientFactory,
+  ) {}
 
   /**
    * Gets the client built from the sending and team tokens.
@@ -49,7 +58,7 @@ class LettermintClientFactory {
       $this->client = new Lettermint(
         sendingToken: $sending_token,
         teamToken: $team_token,
-        httpClient: $this->httpClient,
+        httpClient: $this->httpClient(),
       );
     }
     return $this->client;
@@ -66,14 +75,14 @@ class LettermintClientFactory {
       }
       $this->syncClient = new Lettermint(
         teamToken: $sync_token,
-        httpClient: $this->httpClient,
+        httpClient: $this->httpClient(),
       );
     }
     return $this->syncClient;
   }
 
   /**
-   * Checks whether a team token is set, which the team API needs.
+   * Checks whether a team token is set, which the Team API needs.
    *
    * The client of get() may hold only a sending token.
    */
@@ -96,7 +105,7 @@ class LettermintClientFactory {
   public function useSyncToken(string $token): void {
     $this->syncClient = new Lettermint(
       teamToken: $token,
-      httpClient: $this->httpClient,
+      httpClient: $this->httpClient(),
     );
   }
 
@@ -104,7 +113,8 @@ class LettermintClientFactory {
    * Uses an HTTP client for every SDK client built from now on.
    *
    * A test seam: tests pass a client on a Guzzle mock handler, so that no
-   * request reaches Lettermint. The cached clients are dropped.
+   * request reaches Lettermint. It replaces the client of core's factory, and
+   * the cached clients are dropped.
    */
   public function useHttpClient(ClientInterface $client): void {
     $this->httpClient = $client;
@@ -156,6 +166,17 @@ class LettermintClientFactory {
   public function getCheckRecipients(): array {
     $recipients = Settings::get('lettermint', [])['check_recipients'] ?? [];
     return is_array($recipients) ? array_values($recipients) : [];
+  }
+
+  /**
+   * Gets the HTTP client the SDK clients send through.
+   *
+   * Built by core's factory on first use, so that it carries the site's HTTP
+   * client settings.
+   */
+  protected function httpClient(): ClientInterface {
+    $this->httpClient ??= $this->httpClientFactory->fromOptions();
+    return $this->httpClient;
   }
 
   /**

@@ -42,8 +42,8 @@ msgstr "Projekte"
 msgid "How the projects are chosen"
 msgstr "So werden die Projekte ausgewählt"
 
-msgid "Each recipient gets up to the number of projects set below, filled in this order. Staff and test addresses skip the skill matches; organizations get no projects."
-msgstr "Jeder Empfänger bekommt bis zu der unten eingestellten Anzahl an Projekten, aufgefüllt in dieser Reihenfolge. Mitarbeitende und Testadressen überspringen die Skill-Treffer; Organisationen bekommen keine Projekte."
+msgid "Each recipient gets up to the number of projects set below, filled in this order. Staff and test send recipients without a user skip the skill matches; organizations get no projects."
+msgstr "Jeder Empfänger bekommt bis zu der unten eingestellten Anzahl an Projekten, aufgefüllt in dieser Reihenfolge. Mitarbeitende und Testempfänger ohne Benutzerkonto überspringen die Skill-Treffer; Organisationen bekommen keine Projekte."
 
 msgid "Editorial picks: the projects chosen below, in their order. A pick is left out once it is no longer open, is archived or hidden."
 msgstr "Redaktionelle Auswahl: die unten gewählten Projekte, in ihrer Reihenfolge. Ein Projekt entfällt, sobald es nicht mehr offen ist, archiviert oder verborgen wird."
@@ -72,20 +72,11 @@ msgstr "Anzahl der Projekte"
 msgid "The most projects a recipient gets, picks included."
 msgstr "Die höchste Anzahl an Projekten, die ein Empfänger bekommt, die redaktionelle Auswahl eingeschlossen."
 
-msgid "Lettermint does not deliver mails to this address (@reason)."
-msgstr "Lettermint stellt keine E-Mails an diese Adresse zu (@reason)."
-
-msgid "The last mail to this address did not arrive."
-msgstr "Die letzte E-Mail an diese Adresse ist nicht angekommen."
-
 msgid "Newsletter"
 msgstr "Newsletter"
 
 msgid "Whether the user chose the newsletter topics."
 msgstr "Ob der Nutzer die Newsletter-Themen gewählt hat."
-
-msgid "Whether the user subscribed to a newsletter topic or awaits the confirmation."
-msgstr "Ob der Nutzer ein Newsletter-Thema abonniert hat oder dessen Bestätigung aussteht."
 
 msgid "Delivered"
 msgstr "Zugestellt"
@@ -95,3 +86,12 @@ msgstr "Zustellung verzögert"
 
 msgid "Not delivered"
 msgstr "Nicht zugestellt"
+
+msgid "Open projects"
+msgstr "Offene Projekte"
+
+msgid "View project"
+msgstr "Zum Projekt"
+
+msgid "You receive this email because you signed up for emails from youvo."
+msgstr "Du erhältst diese E-Mail, weil Du Dich für E-Mails von youvo angemeldet hast."

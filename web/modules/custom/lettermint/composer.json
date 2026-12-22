@@ -1,0 +1,29 @@
+{
+    "name": "drupal/lettermint",
+    "description": "Integrates the Lettermint email service: tracked transactional mail, broadcasts, campaigns with double opt-in, signed webhooks and stats.",
+    "type": "drupal-module",
+    "keywords": [
+        "Drupal",
+        "email",
+        "Lettermint",
+        "newsletter",
+        "webhooks"
+    ],
+    "homepage": "https://www.drupal.org/project/lettermint",
+    "license": "GPL-2.0-or-later",
+    "support": {
+        "issues": "https://www.drupal.org/project/issues/lettermint",
+        "source": "https://git.drupalcode.org/project/lettermint"
+    },
+    "require": {
+        "php": ">=8.3",
+        "drupal/core": "^11.2",
+        "lettermint/lettermint-php": "^3.3"
+    },
+    "require-dev": {
+        "drupal/symfony_mailer": "^2.0"
+    },
+    "suggest": {
+        "drupal/symfony_mailer": "Needed by the Lettermint Symfony Mailer submodule (lettermint_symfony_mailer), for sites that send their mail through Drupal Symfony Mailer."
+    }
+}

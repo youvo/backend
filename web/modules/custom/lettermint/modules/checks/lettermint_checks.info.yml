@@ -1,0 +1,10 @@
+name: Lettermint Checks
+type: module
+description: Proves on the live site that sending and the webhooks work, with check scenarios.
+package: Lettermint
+core_version_requirement: ^11.2
+dependencies:
+  - lettermint:lettermint
+  - lettermint:lettermint_broadcast
+  - lettermint:lettermint_transactional
+'interface translation project': lettermint_checks

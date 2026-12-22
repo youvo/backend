@@ -47,6 +47,31 @@ class LettermintMessageTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that tag names and values are case-sensitive.
+   */
+  public function testTagsAreCaseSensitive(): void {
+
+    $name = 'case' . $this->randomMachineName(4);
+    $upper = LettermintMessage::create(['message_type' => 'broadcast', 'email' => 'upper@example.com']);
+    $upper->addTag($name, 'Foo');
+    $upper->save();
+    $lower = LettermintMessage::create(['message_type' => 'broadcast', 'email' => 'lower@example.com']);
+    $lower->addTag($name, 'foo');
+    $lower->save();
+    $this->markEntityForCleanup($upper);
+    $this->markEntityForCleanup($lower);
+
+    $stats = \Drupal::service('lettermint.stats');
+    $counts = [];
+    foreach (['Foo', 'foo', 'FOO'] as $value) {
+      $counts[$value] = $stats->counts(['tags' => [$name => $value]])['recipients'];
+    }
+    $this->assertSame(['Foo' => 1, 'foo' => 1, 'FOO' => 0], $counts);
+    $other_name = strtoupper($name);
+    $this->assertSame(0, $stats->counts(['tags' => [$other_name => 'foo']])['recipients']);
+  }
+
+  /**
    * Tests that a tag outside Lettermint's rules is refused.
    */
   public function testInvalidTagsRefused(): void {

@@ -8,6 +8,7 @@ use Drupal\lettermint\Entity\LettermintEventInterface;
 use Drupal\lettermint\Entity\LettermintMessage;
 use Drupal\lettermint\Entity\LettermintMessageInterface;
 use Drupal\lettermint\Entity\LettermintMessageLink;
+use Drupal\lettermint\Service\PrivacyCleanup;
 use PHPUnit\Framework\Attributes\Group;
 use weitzman\DrupalTestTraits\ExistingSiteBase;
 
@@ -26,7 +27,7 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $user = $this->createUser();
     $expired = $this->createMessage($now - 2592001, (int) $user->id());
     $recent = $this->createMessage($now - 100, (int) $user->id());
-    $event = $this->createEvent(TRUE, $now - 2592001, $expired);
+    $stored_event = $this->createEvent(TRUE, $now - 2592001, $expired);
 
     \Drupal::service('lettermint.privacy_cleanup')->run($now);
 
@@ -36,16 +37,17 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $this->assertNull($expired->get('bounce_reason')->value);
     $this->assertNull($expired->getIdempotencyKey());
 
-    $event = $this->reloadEvent($event);
-    $this->assertNull($event->get('recipient')->value);
-    $this->assertNull($event->get('user_agent')->value);
-    $this->assertNull($event->get('payload')->value);
-    $this->assertNull($event->get('destination_url')->value);
-    $this->assertSame([], $event->getPayload());
-    $this->assertSame('message.opened', $event->getType());
-    $this->assertSame($now - 2592001, $event->getOccurredAt());
-    $this->assertSame('human', $event->get('classification')->value);
-    $this->assertSame('desktop', $event->get('device_type')->value);
+    $stored_event = $this->reloadEvent($stored_event);
+    $this->assertNull($stored_event->get('recipient')->value);
+    $this->assertNull($stored_event->get('user_agent')->value);
+    $this->assertNull($stored_event->get('payload')->value);
+    $this->assertNull($stored_event->get('destination_url')->value);
+    $this->assertNull($stored_event->get('anchor_text')->value);
+    $this->assertSame([], $stored_event->getPayload());
+    $this->assertSame('message.opened', $stored_event->getType());
+    $this->assertSame($now - 2592001, $stored_event->getOccurredAt());
+    $this->assertSame('human', $stored_event->get('classification')->value);
+    $this->assertSame('desktop', $stored_event->get('device_type')->value);
 
     $recent = $this->reloadMessage($recent);
     $this->assertSame((int) $user->id(), $recent->getUserId());
@@ -55,19 +57,48 @@ class PrivacyCleanupTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests that a run out of time stops, and the next one continues.
+   */
+  public function testRunContinues(): void {
+
+    $now = time();
+    $first = $this->createMessage($now - 2592001);
+    $second = $this->createMessage($now - 2592001);
+
+    // One row per batch and no time: the run stops after its first batch.
+    $no_time = new class(
+      \Drupal::database(),
+      \Drupal::entityTypeManager(),
+      \Drupal::time(),
+    ) extends PrivacyCleanup {
+
+      const int BATCH_SIZE = 1;
+
+      const int TIME_LIMIT = 0;
+
+    };
+    $this->assertFalse($no_time->run($now));
+
+    $cleanup = \Drupal::service('lettermint.privacy_cleanup');
+    $this->assertTrue($cleanup->run($now));
+    $this->assertNull($this->reloadMessage($first)->getEmail());
+    $this->assertNull($this->reloadMessage($second)->getEmail());
+  }
+
+  /**
    * Tests that an unprocessed event keeps its payload.
    */
   public function testUnprocessedEventKeepsPayload(): void {
 
     $now = time();
     $message = $this->createMessage($now - 2592001);
-    $event = $this->createEvent(FALSE, $now - 2592001, $message);
+    $stored_event = $this->createEvent(FALSE, $now - 2592001, $message);
 
     \Drupal::service('lettermint.privacy_cleanup')->run($now);
 
-    $event = $this->reloadEvent($event);
-    $this->assertSame('cleanup@example.com', $event->get('recipient')->value);
-    $this->assertSame('message.opened', $event->getPayload()['event']);
+    $stored_event = $this->reloadEvent($stored_event);
+    $this->assertSame('cleanup@example.com', $stored_event->get('recipient')->value);
+    $this->assertSame('message.opened', $stored_event->getPayload()['event']);
   }
 
   /**
@@ -98,11 +129,11 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $user = $this->createUser();
     $message = $this->createMessage($now - 100, (int) $user->id());
     $user->delete();
-    $event = $this->createEvent(TRUE, $now - 100, $message);
+    $stored_event = $this->createEvent(TRUE, $now - 100, $message);
 
     \Drupal::service('lettermint.privacy_cleanup')->run($now);
 
-    $this->assertNull($this->reloadEvent($event)->get('recipient')->value);
+    $this->assertNull($this->reloadEvent($stored_event)->get('recipient')->value);
   }
 
   /**
@@ -111,9 +142,14 @@ class PrivacyCleanupTest extends ExistingSiteBase {
   public function testUserDeletion(): void {
 
     $now = time();
-    $user = $this->createUser();
+    $address = 'Deleted.' . $this->randomMachineName() . '@Example.org';
+    $user = $this->createUser([], NULL, FALSE, ['mail' => $address]);
     $message = $this->createMessage($now - 100, (int) $user->id());
-    $event = $this->createEvent(TRUE, $now - 100, $message);
+    $stored_event = $this->createEvent(TRUE, $now - 100, $message);
+
+    // A suppression event has no message; it names the address in lowercase.
+    $suppression_event = $this->createEvent(TRUE, $now - 100, NULL, mb_strtolower($address));
+    $other_event = $this->createEvent(TRUE, $now - 100, NULL, 'other@example.org');
 
     $user->delete();
 
@@ -122,9 +158,13 @@ class PrivacyCleanupTest extends ExistingSiteBase {
     $this->assertNull($message->getEmail());
     $this->assertNull($message->get('bounce_reason')->value);
     $this->assertNull($message->getIdempotencyKey());
-    $event = $this->reloadEvent($event);
-    $this->assertNull($event->get('recipient')->value);
-    $this->assertNull($event->get('destination_url')->value);
+    $stored_event = $this->reloadEvent($stored_event);
+    $this->assertNull($stored_event->get('recipient')->value);
+    $this->assertNull($stored_event->get('destination_url')->value);
+    $suppression_event = $this->reloadEvent($suppression_event);
+    $this->assertNull($suppression_event->get('recipient')->value);
+    $other_recipient = $this->reloadEvent($other_event)->get('recipient');
+    $this->assertSame('other@example.org', $other_recipient->value);
   }
 
   /**
@@ -174,23 +214,24 @@ class PrivacyCleanupTest extends ExistingSiteBase {
    *
    * The destination URL carries a token, as a preference link's does.
    */
-  protected function createEvent(bool $processed, int $occurred_at, ?LettermintMessageInterface $message = NULL): LettermintEventInterface {
-    $event = LettermintEvent::create([
+  protected function createEvent(bool $processed, int $occurred_at, ?LettermintMessageInterface $message = NULL, string $recipient = 'cleanup@example.com'): LettermintEventInterface {
+    $stored_event = LettermintEvent::create([
       'event_id' => 'evt-test-' . $this->randomMachineName(16),
       'type' => 'message.opened',
       'message' => $message?->id(),
-      'recipient' => 'cleanup@example.com',
+      'recipient' => $recipient,
       'occurred_at' => $occurred_at,
       'classification' => 'human',
       'device_type' => 'desktop',
       'user_agent' => 'Mozilla/5.0',
       'destination_url' => 'https://example.com/preferences/1.2.abc',
+      'anchor_text' => 'Preferences of Jane',
       'payload' => Json::encode(['event' => 'message.opened']),
       'processed' => $processed,
     ]);
-    $event->save();
-    $this->markEntityForCleanup($event);
-    return $event;
+    $stored_event->save();
+    $this->markEntityForCleanup($stored_event);
+    return $stored_event;
   }
 
   /**
@@ -207,10 +248,10 @@ class PrivacyCleanupTest extends ExistingSiteBase {
   /**
    * Loads the stored state of an event.
    */
-  protected function reloadEvent(LettermintEventInterface $event): LettermintEventInterface {
+  protected function reloadEvent(LettermintEventInterface $stored_event): LettermintEventInterface {
     $reloaded = \Drupal::entityTypeManager()
       ->getStorage('lettermint_event')
-      ->loadUnchanged($event->id());
+      ->loadUnchanged($stored_event->id());
     $this->assertInstanceOf(LettermintEventInterface::class, $reloaded);
     return $reloaded;
   }

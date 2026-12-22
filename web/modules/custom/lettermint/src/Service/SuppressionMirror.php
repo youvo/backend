@@ -4,6 +4,7 @@ namespace Drupal\lettermint\Service;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\lettermint\Entity\LettermintSuppressionInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Mirrors the Lettermint suppressions in Drupal.
@@ -13,6 +14,7 @@ class SuppressionMirror {
   public function __construct(
     protected LettermintClientFactory $clientFactory,
     protected EntityTypeManagerInterface $entityTypeManager,
+    protected LoggerInterface $logger,
   ) {}
 
   /**
@@ -44,14 +46,26 @@ class SuppressionMirror {
       $created_at = strtotime($created_at) ?: NULL;
     }
 
-    $suppression->set('type', $data['type'] ?? 'email');
-    $suppression->set('value', mb_strtolower((string) ($data['value'] ?? '')));
-    $suppression->set('scope', $data['scope'] ?? NULL);
-    $suppression->set('route_id', $data['route_id'] ?? NULL);
-    $suppression->set('applies_to', $data['applies_to'] ?? NULL);
-    $suppression->set('reason', $data['reason'] ?? NULL);
-    $suppression->set('created_at', $created_at);
-    $suppression->save();
+    // The daily sync lists every row again; only changed rows are saved.
+    $values = [
+      'type' => $data['type'] ?? 'email',
+      'value' => mb_strtolower((string) ($data['value'] ?? '')),
+      'scope' => $data['scope'] ?? NULL,
+      'route_id' => $data['route_id'] ?? NULL,
+      'applies_to' => $data['applies_to'] ?? NULL,
+      'reason' => $data['reason'] ?? NULL,
+      'created_at' => $created_at,
+    ];
+    $changed = $suppression->isNew();
+    foreach ($values as $field_name => $value) {
+      if ((string) $suppression->get($field_name)->value !== (string) $value) {
+        $suppression->set($field_name, $value);
+        $changed = TRUE;
+      }
+    }
+    if ($changed) {
+      $suppression->save();
+    }
 
     return $suppression;
   }
@@ -66,11 +80,15 @@ class SuppressionMirror {
   /**
    * Replaces the mirror with the suppressions Lettermint lists.
    *
+   * Only the suppressions that apply to the site's project are mirrored:
+   * those of no project (global and team ones) and those of the project or
+   * one of its routes. Without a project ID in settings.php every
+   * suppression is mirrored.
    * The local rows missing from the list are deleted only after the whole
    * list was read. An API error propagates and deletes nothing.
    *
-   * @return array{saved: int, removed: int}|null
-   *   The numbers of saved and removed rows, or NULL without a team token.
+   * @return array{mirrored: int, removed: int}|null
+   *   The numbers of mirrored and removed rows, or NULL without a team token.
    */
   public function sync(): ?array {
 
@@ -80,24 +98,37 @@ class SuppressionMirror {
     }
 
     // Lettermint lists 30 suppressions per page by default, 100 at most.
+    // The list has filters for scope and project, but its docs don't say
+    // whether a project filter includes route rows, so the rows are
+    // filtered here.
     $seen = [];
     $page_query = ['page' => ['size' => 100]];
     foreach ($client->suppressions->iterate($page_query) as $remote) {
       /** @var array<string, mixed> $data */
       $data = $remote->toArray();
-      $this->upsert($data);
-      $seen[] = (string) $data['id'];
+      if ($this->appliesToSite($data)) {
+        $seen[] = $this->upsert($data)->id();
+      }
     }
 
     $storage = $this->entityTypeManager->getStorage('lettermint_suppression');
-    $query = $storage->getQuery()->accessCheck(FALSE);
-    if (!empty($seen)) {
-      $query->condition('suppression_id', $seen, 'NOT IN');
-    }
-    $stale = $storage->loadMultiple($query->execute());
-    $storage->delete($stale);
+    $local = $storage->getQuery()->accessCheck(FALSE)->execute();
+    $stale = array_diff($local, $seen);
 
-    return ['saved' => count($seen), 'removed' => count($stale)];
+    // An empty list for a filled mirror more likely means a token of
+    // another team than that every suppression was removed. The mirror
+    // stays; a real removal reaches it by webhook or by the next sync that
+    // lists any suppression.
+    if ($seen === [] && $stale !== []) {
+      $this->logger->warning(
+        'Lettermint lists no suppressions for this site, but the mirror holds @count. The mirror was kept; check that the team token belongs to the team of the project.',
+        ['@count' => count($stale)],
+      );
+      return ['mirrored' => 0, 'removed' => 0];
+    }
+
+    $storage->delete($storage->loadMultiple($stale));
+    return ['mirrored' => count($seen), 'removed' => count($stale)];
   }
 
   /**
@@ -129,6 +160,23 @@ class SuppressionMirror {
     /** @var \Drupal\lettermint\Entity\LettermintSuppressionInterface[] $suppressions */
     $suppressions = $storage->loadMultiple($ids);
     return $suppressions;
+  }
+
+  /**
+   * Checks whether a listed suppression applies to the site's project.
+   *
+   * A row without a project applies: a global or team one, or a route row
+   * whose project Lettermint doesn't name (not yet checked against the live
+   * API). Dropping one of the site's own route rows would be worse than
+   * keeping another's.
+   *
+   * @param array<string, mixed> $data
+   *   The suppression as the Team API lists it.
+   */
+  protected function appliesToSite(array $data): bool {
+    $project_id = $this->clientFactory->getProjectId();
+    $row_project_id = $data['project_id'] ?? NULL;
+    return $project_id === NULL || $row_project_id === NULL || $row_project_id === $project_id;
   }
 
   /**

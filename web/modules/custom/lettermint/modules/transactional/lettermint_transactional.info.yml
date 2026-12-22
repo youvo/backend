@@ -1,0 +1,8 @@
+name: Lettermint Transactional
+type: module
+description: Tracks the mails of the site as Lettermint messages.
+package: Lettermint
+core_version_requirement: ^11.2
+dependencies:
+  - lettermint:lettermint
+'interface translation project': lettermint_transactional

@@ -13,7 +13,8 @@ use Lettermint\Types\WebhookData;
  * Syncs the config routes and the webhook settings to Lettermint.
  *
  * The plan lists the changes; apply() writes the ones it may apply. Route
- * type drift and remote routes without config are only reported.
+ * type drift, a different default route and remote routes without config
+ * are only reported.
  *
  * Both keep a map from route slug to Lettermint route ID in State, since
  * suppressions and webhooks name routes by their ID. State, not config,
@@ -111,9 +112,13 @@ class LettermintSync {
 
     $changes = [];
     $route_ids = [];
+    $remote_default = NULL;
     $routes = LettermintRoute::loadMultiple();
     foreach ($client->routes->iterate($project_id) as $remote_route) {
       $route_ids[$remote_route->slug] = $remote_route->id;
+      if ($remote_route->is_default) {
+        $remote_default = $remote_route->slug;
+      }
       $route = $routes[$remote_route->slug] ?? NULL;
       unset($routes[$remote_route->slug]);
       if ($route !== NULL) {
@@ -131,6 +136,11 @@ class LettermintSync {
       }
     }
     $this->state->set(static::ROUTE_IDS_STATE, $route_ids);
+
+    $default_change = $this->defaultRouteChange($remote_default, $route_ids);
+    if ($default_change !== NULL) {
+      $changes[] = $default_change;
+    }
 
     foreach ($routes as $route) {
       $tracking = $this->tracking($route->tracksOpens(), $route->tracksClicks());
@@ -169,39 +179,7 @@ class LettermintSync {
     return $this->state->get(static::ROUTE_IDS_STATE, [])[$slug] ?? NULL;
   }
 
-  /**
-   * Gets the sync client, the project ID and the webhook ID.
-   *
-   * @return array{0: Lettermint, 1: string, 2: string}
-   *   The client, the project ID and the webhook ID.
-   *
-   * @throws \RuntimeException
-   *   When one is not set. The message names only the setting key.
-   */
-  protected function requireSettings(): array {
-
-    $client = $this->clientFactory->getSync();
-    if ($client === NULL) {
-      throw $this->missingSetting('sync_token');
-    }
-    $project_id = $this->clientFactory->getProjectId();
-    if ($project_id === NULL) {
-      throw $this->missingSetting('project_id');
-    }
-    $webhook_id = $this->clientFactory->getWebhookId();
-    if ($webhook_id === NULL) {
-      throw $this->missingSetting('webhook_id');
-    }
-
-    return [$client, $project_id, $webhook_id];
-  }
-
-  /**
-   * Builds the exception for a missing setting, naming only its key.
-   */
-  protected function missingSetting(string $key): \RuntimeException {
-    return new \RuntimeException("The setting \$settings['lettermint']['$key'] is missing.");
-  }
+  /* Changes. */
 
   /**
    * Compares a config route with its remote route.
@@ -257,6 +235,82 @@ class LettermintSync {
   }
 
   /**
+   * Compares the local default route with the default route of the project.
+   *
+   * Mail without a route goes to the project's default route at Lettermint,
+   * so both should be the same. Lettermint changes it only in the dashboard
+   * or with a token that may change projects, so this is only reported. A
+   * default route that is not at Lettermint yet is left to create_route.
+   *
+   * @param string|null $remote_default
+   *   The slug of the project's default route.
+   * @param array<string, string> $route_ids
+   *   The Lettermint route IDs, keyed by slug.
+   *
+   * @return array{action: string, target: string, details: string}|null
+   *   The note, or NULL when the default routes match or there is none.
+   */
+  protected function defaultRouteChange(?string $remote_default, array $route_ids): ?array {
+
+    $default = LettermintRoute::loadDefault();
+    if ($default === NULL || !isset($route_ids[$default->id()]) || $default->id() === $remote_default) {
+      return NULL;
+    }
+
+    return [
+      'action' => 'default_route',
+      'target' => $default->id(),
+      'details' => sprintf("The default route at Lettermint is \"%s\".\nMail without a route header goes there. Make this route the default in the Lettermint dashboard.", $remote_default ?? 'none'),
+    ];
+  }
+
+  /**
+   * Compares the webhook with the webhook config.
+   *
+   * The events are compared as a set. The webhook stays enabled, because the
+   * site's own switch pauses receiving, sends no machine events and filters
+   * the delivery mode as configured.
+   *
+   * @return array{action: string, target: string, details: string, payload: array<string, mixed>}|null
+   *   The change, or NULL when the webhook is in sync.
+   */
+  protected function webhookChange(WebhookData $webhook): ?array {
+
+    $events = $this->webhookConfig->getEvents();
+    $local = [
+      'enabled' => TRUE,
+      'include_machine_events' => FALSE,
+      'delivery_mode_filter' => $this->webhookConfig->getDeliveryMode(),
+    ];
+    $differences = $this->differences([
+      'enabled' => $webhook->enabled,
+      'include_machine_events' => $webhook->include_machine_events,
+      'delivery_mode_filter' => $webhook->delivery_mode_filter,
+    ], $local);
+
+    $missing = array_diff($events, $webhook->events);
+    if (!empty($missing)) {
+      $differences[] = 'Events to add: ' . implode(', ', $missing);
+    }
+    $extra = array_diff($webhook->events, $events);
+    if (!empty($extra)) {
+      $differences[] = 'Events to remove: ' . implode(', ', $extra);
+    }
+    if (empty($differences)) {
+      return NULL;
+    }
+
+    return [
+      'action' => 'update_webhook',
+      'target' => $webhook->id,
+      'details' => implode("\n", $differences),
+      'payload' => ['events' => $events, ...$local],
+    ];
+  }
+
+  /* Comparison. */
+
+  /**
    * Describes the values that differ, as "key: remote -> local".
    *
    * @param array<string, mixed> $remote
@@ -297,47 +351,40 @@ class LettermintSync {
     };
   }
 
+  /* Settings. */
+
   /**
-   * Compares the webhook with the webhook config.
+   * Gets the sync client, the project ID and the webhook ID.
    *
-   * The events are compared as a set. The webhook sends no machine events and
-   * only events of live messages.
+   * @return array{0: Lettermint, 1: string, 2: string}
+   *   The client, the project ID and the webhook ID.
    *
-   * @return array{action: string, target: string, details: string, payload: array<string, mixed>}|null
-   *   The change, or NULL when the webhook is in sync.
+   * @throws \RuntimeException
+   *   When one is not set. The message names only the setting key.
    */
-  protected function webhookChange(WebhookData $webhook): ?array {
+  protected function requireSettings(): array {
 
-    $events = $this->webhookConfig->getEvents();
-    $local = [
-      'enabled' => $this->webhookConfig->isEnabled(),
-      'include_machine_events' => FALSE,
-      'delivery_mode_filter' => 'live',
-    ];
-    $differences = $this->differences([
-      'enabled' => $webhook->enabled,
-      'include_machine_events' => $webhook->include_machine_events,
-      'delivery_mode_filter' => $webhook->delivery_mode_filter,
-    ], $local);
-
-    $missing = array_diff($events, $webhook->events);
-    if (!empty($missing)) {
-      $differences[] = 'Events to add: ' . implode(', ', $missing);
+    $client = $this->clientFactory->getSync();
+    if ($client === NULL) {
+      throw $this->missingSetting('sync_token');
     }
-    $extra = array_diff($webhook->events, $events);
-    if (!empty($extra)) {
-      $differences[] = 'Events to remove: ' . implode(', ', $extra);
+    $project_id = $this->clientFactory->getProjectId();
+    if ($project_id === NULL) {
+      throw $this->missingSetting('project_id');
     }
-    if (empty($differences)) {
-      return NULL;
+    $webhook_id = $this->clientFactory->getWebhookId();
+    if ($webhook_id === NULL) {
+      throw $this->missingSetting('webhook_id');
     }
 
-    return [
-      'action' => 'update_webhook',
-      'target' => $webhook->id,
-      'details' => implode("\n", $differences),
-      'payload' => ['events' => $events, ...$local],
-    ];
+    return [$client, $project_id, $webhook_id];
+  }
+
+  /**
+   * Builds the exception for a missing setting, naming only its key.
+   */
+  protected function missingSetting(string $key): \RuntimeException {
+    return new \RuntimeException("The setting \$settings['lettermint']['$key'] is missing.");
   }
 
 }

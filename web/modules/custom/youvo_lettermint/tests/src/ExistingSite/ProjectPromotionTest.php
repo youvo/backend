@@ -6,6 +6,7 @@ use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\creatives\Entity\Creative;
 use Drupal\file\Entity\File;
 use Drupal\lettermint\Entity\LettermintMessage;
+use Drupal\lettermint_broadcast\BroadcastContent;
 use Drupal\lettermint_campaign\Entity\CampaignInterface;
 use Drupal\logbook\Entity\Log;
 use Drupal\projects\ProjectInterface;
@@ -17,6 +18,7 @@ use Drupal\Tests\projects\ExistingSite\Resource\ProjectResourceTestBase;
 use Drupal\user\UserInterface;
 use Drupal\youvo_lettermint\Plugin\CampaignPromotion\ProjectPromotion;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Tests the promotion of open projects to creatives.
@@ -258,16 +260,12 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
     $this->assertStringEndsWith('…', $description);
     $this->assertLessThanOrEqual(ProjectPromotion::DESCRIPTION_LENGTH, mb_strlen($description));
 
-    $uri = 'public://youvo_lettermint_teaser_' . $this->randomMachineName() . '.png';
-    copy(DRUPAL_ROOT . '/core/misc/druplicon.png', $uri);
-    $file = File::create(['uri' => $uri]);
-    $file->save();
-    $this->markEntityForCleanup($file);
+    $file = $this->createImageFile();
     $project->set('field_image', $file->id());
 
     $image_url = $promotion->teaser($project)['image_url'];
     $this->assertMatchesRegularExpression('#^https?://#', $image_url);
-    $path = '/styles/' . ProjectPromotion::IMAGE_STYLE . '/public/' . basename($uri);
+    $path = '/styles/' . ProjectPromotion::IMAGE_STYLE . '/public/' . basename($file->getFileUri());
     $this->assertStringContainsString($path, $image_url);
   }
 
@@ -309,22 +307,9 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
       'settings' => ['picks' => [(int) $pick->id()], 'limit' => 2],
     ],
     ])->save();
-    $message = LettermintMessage::create([
-      'message_type' => 'broadcast',
-      'route' => $topic->getRouteId(),
-      'user' => $creative->id(),
-      'email' => $creative->getEmail(),
-      'idempotency_key' => 'test-campaign-' . $this->randomMachineName(16),
-    ]);
-    $message->addTag('campaign', (string) $campaign->id());
-    $message->addTag('topic', (string) $topic->id());
-    $message->save();
-    $this->markEntityForCleanup($message);
+    $message = $this->createCampaignMessage($campaign, $creative);
 
-    $content = $this->container
-      ->get('plugin.manager.lettermint_broadcast_builder')
-      ->createInstance('lettermint_campaign')
-      ->build($message);
+    $content = $this->buildMessage($message);
 
     $storage = $this->container
       ->get('entity_type.manager')
@@ -352,6 +337,71 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
       $this->assertSame('project', $link->get('plugin')->value);
       $this->assertStringContainsString($project->uuid(), $content->html);
     }
+  }
+
+  /**
+   * The yv campaign mail follows the campaign's language.
+   *
+   * The process negotiated English from its request, as a cron run after an
+   * English page would: the logo URL still gets no language prefix. The text
+   * part names each project once, on a line of its own.
+   */
+  public function testCampaignMailLanguageAndText(): void {
+
+    $titles = [];
+    $picks = [];
+    foreach ([100, 200] as $offset) {
+      $project = $this->createOpenProject([], time() + $offset);
+      $title = "O'Neil & <Sons> " . $this->randomMachineName();
+      $project->set('title', $title)
+        ->set('field_image', $this->createImageFile()->id())
+        ->save();
+      $titles[] = $title;
+      $picks[] = (int) $project->id();
+    }
+    $creative = $this->createSkilledCreative([]);
+    $topic = $this->createCampaignTopic();
+
+    $request_stack = $this->container->get('request_stack');
+    $language_manager = $this->container->get('language_manager');
+    $request_stack->push(Request::create('/en/user'));
+    $language_manager->reset();
+    $contents = [];
+    try {
+      foreach (['de', 'en'] as $langcode) {
+        $campaign = $this->createCampaign([
+          'topic' => $topic->id(),
+          'langcode' => $langcode,
+        ]);
+        $campaign->setPromotions([[
+          'plugin_id' => 'project',
+          'settings' => ['picks' => $picks, 'limit' => 2],
+        ],
+        ])->save();
+        $message = $this->createCampaignMessage($campaign, $creative);
+        $contents[$langcode] = $this->buildMessage($message);
+      }
+    }
+    finally {
+      $request_stack->pop();
+      $language_manager->reset();
+    }
+
+    $logo = '#src="https?://[^/"]+/assets/logo_email_v2\.png"#';
+    foreach ($contents as $langcode => $content) {
+      $this->assertStringContainsString('<html lang="' . $langcode . '"', $content->html);
+      $heading = $this->t('Open projects', [], ['langcode' => $langcode]);
+      $this->assertStringContainsString('>' . $heading . '</div>', $content->html);
+      $this->assertMatchesRegularExpression($logo, $content->html);
+      foreach ($titles as $title) {
+        $this->assertSame(1, substr_count($content->text, $title));
+        $line = '/^' . preg_quote($title, '/') . ' \[\d+\]$/m';
+        $this->assertMatchesRegularExpression($line, $content->text);
+      }
+      $this->assertDoesNotMatchRegularExpression('/^\[\d+\]$/m', $content->text);
+    }
+    $german = $this->t('Open projects', [], ['langcode' => 'de']);
+    $this->assertSame('Offene Projekte', (string) $german);
   }
 
   /**
@@ -467,6 +517,46 @@ class ProjectPromotionTest extends ProjectResourceTestBase {
     ]);
     $log->setArchived(!$active)->save();
     $this->markEntityForCleanup($log);
+  }
+
+  /**
+   * Creates an image file and marks it for cleanup.
+   */
+  protected function createImageFile(): File {
+    $uri = 'public://youvo_lettermint_teaser_' . $this->randomMachineName() . '.png';
+    copy(DRUPAL_ROOT . '/core/misc/druplicon.png', $uri);
+    $file = File::create(['uri' => $uri]);
+    $file->save();
+    $this->markEntityForCleanup($file);
+    return $file;
+  }
+
+  /**
+   * Creates the message of a campaign to a creative and marks it for cleanup.
+   */
+  protected function createCampaignMessage(CampaignInterface $campaign, Creative $creative): LettermintMessage {
+    $message = LettermintMessage::create([
+      'message_type' => 'broadcast',
+      'route' => $campaign->getTopic()?->getRouteSlug(),
+      'user' => $creative->id(),
+      'email' => $creative->getEmail(),
+      'idempotency_key' => 'test-campaign-' . $this->randomMachineName(16),
+    ]);
+    $message->addTag('campaign', (string) $campaign->id());
+    $message->addTag('topic', $campaign->getTopicId());
+    $message->save();
+    $this->markEntityForCleanup($message);
+    return $message;
+  }
+
+  /**
+   * Builds the mail of a campaign message.
+   */
+  protected function buildMessage(LettermintMessage $message): BroadcastContent {
+    return $this->container
+      ->get('plugin.manager.lettermint_broadcast_builder')
+      ->createInstance('lettermint_campaign')
+      ->build($message);
   }
 
   /**

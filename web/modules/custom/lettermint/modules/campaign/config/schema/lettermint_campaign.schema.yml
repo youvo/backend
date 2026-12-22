@@ -1,0 +1,46 @@
+lettermint_campaign.settings:
+  type: config_object
+  label: 'Lettermint campaign settings'
+  mapping:
+    unsubscribe:
+      type: string
+      label: 'Unsubscribe'
+      constraints:
+        Choice:
+          - own
+          - hosted
+
+lettermint_campaign.topic.*:
+  type: config_entity
+  label: 'Lettermint topic'
+  mapping:
+    id:
+      type: machine_name
+      label: 'ID'
+    label:
+      type: label
+      label: 'Label'
+    description:
+      type: text
+      label: 'Description'
+    route:
+      type: string
+      label: 'Route'
+    from_name:
+      type: label
+      label: 'From name'
+    from_address:
+      type: email
+      label: 'From address'
+    double_opt_in:
+      type: boolean
+      label: 'Double opt-in'
+    consent_text:
+      type: text
+      label: 'Consent text'
+    consent_version:
+      type: integer
+      label: 'Consent version'
+    weight:
+      type: integer
+      label: 'Weight'

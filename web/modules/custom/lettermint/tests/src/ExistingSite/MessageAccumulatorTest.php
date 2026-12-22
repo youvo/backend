@@ -396,8 +396,8 @@ class MessageAccumulatorTest extends ExistingSiteBase {
     ]);
 
     $storage = \Drupal::entityTypeManager()->getStorage('lettermint_event');
-    foreach ([$delivered, $opened] as $event) {
-      $reloaded = $storage->loadUnchanged($event->id());
+    foreach ([$delivered, $opened] as $stored_event) {
+      $reloaded = $storage->loadUnchanged($stored_event->id());
       $this->assertInstanceOf(LettermintEventInterface::class, $reloaded);
       $this->assertTrue($reloaded->isProcessed());
     }
@@ -409,17 +409,25 @@ class MessageAccumulatorTest extends ExistingSiteBase {
    * @param string $type
    *   The event type.
    * @param array<string, mixed> $data
-   *   The event data. Its first key ending in _at sets the occurred time.
+   *   The event data. Its first key ending in _at sets the envelope time,
+   *   which is the occurred time of event types without an own time.
    *
    * @return \Drupal\lettermint\Entity\LettermintEventInterface
    *   The stored event.
    */
   protected function process(string $type, array $data): LettermintEventInterface {
-    $event = \Drupal::service('lettermint.event_store')->storeOnce($this->envelope($type, $data));
-    $this->assertInstanceOf(LettermintEventInterface::class, $event);
-    $this->markEntityForCleanup($event);
-    \Drupal::service('lettermint.event_processor')->process($event);
-    return $event;
+    $envelope = $this->envelope($type, $data);
+    foreach ($data as $key => $value) {
+      if (str_ends_with($key, '_at')) {
+        $envelope['timestamp'] = $value;
+        break;
+      }
+    }
+    $stored_event = \Drupal::service('lettermint.event_store')->storeOnce($envelope);
+    $this->assertInstanceOf(LettermintEventInterface::class, $stored_event);
+    $this->markEntityForCleanup($stored_event);
+    \Drupal::service('lettermint.event_processor')->process($stored_event);
+    return $stored_event;
   }
 
   /**
@@ -432,13 +440,13 @@ class MessageAccumulatorTest extends ExistingSiteBase {
   /**
    * Creates a message on the tracked route that Lettermint accepted.
    */
-  protected function createMessage(bool $trackOpens = TRUE, bool $trackClicks = TRUE): LettermintMessageInterface {
+  protected function createMessage(bool $track_opens = TRUE, bool $track_clicks = TRUE): LettermintMessageInterface {
     $message = LettermintMessage::create([
       'message_type' => 'transactional',
       'email' => 'accumulator@example.com',
       'route' => $this->route->id(),
-      'track_opens' => $trackOpens,
-      'track_clicks' => $trackClicks,
+      'track_opens' => $track_opens,
+      'track_clicks' => $track_clicks,
     ]);
     $message->markAccepted('lm-' . $this->randomMachineName(), time());
     $message->save();
@@ -450,7 +458,9 @@ class MessageAccumulatorTest extends ExistingSiteBase {
    * Loads the stored state of a message.
    */
   protected function reload(LettermintMessageInterface $message): LettermintMessageInterface {
-    $reloaded = \Drupal::entityTypeManager()->getStorage('lettermint_message')->loadUnchanged($message->id());
+    $reloaded = \Drupal::entityTypeManager()
+      ->getStorage('lettermint_message')
+      ->loadUnchanged($message->id());
     $this->assertInstanceOf(LettermintMessageInterface::class, $reloaded);
     return $reloaded;
   }
@@ -459,7 +469,9 @@ class MessageAccumulatorTest extends ExistingSiteBase {
    * Loads the stored state of a link.
    */
   protected function reloadLink(LettermintMessageLinkInterface $link): LettermintMessageLinkInterface {
-    $reloaded = \Drupal::entityTypeManager()->getStorage('lettermint_message_link')->loadUnchanged($link->id());
+    $reloaded = \Drupal::entityTypeManager()
+      ->getStorage('lettermint_message_link')
+      ->loadUnchanged($link->id());
     $this->assertInstanceOf(LettermintMessageLinkInterface::class, $reloaded);
     return $reloaded;
   }

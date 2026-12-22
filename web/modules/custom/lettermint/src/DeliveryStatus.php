@@ -28,8 +28,8 @@ enum DeliveryStatus: string {
   /**
    * Resolves the status of a message when a new outcome arrives.
    *
-   * Webhooks arrive in any order, so a later but weaker outcome, such as a
-   * soft bounce after a delivery, must not replace a stronger one.
+   * Webhook events arrive in any order, so a later but weaker outcome, such
+   * as a soft bounce after a delivery, must not replace a stronger one.
    */
   public static function resolve(?string $current, string $incoming): string {
 

@@ -1,0 +1,16 @@
+# German translation of Lettermint Transactional.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: lettermint_transactional\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+
+msgid "Lettermint (tracked SMTP)"
+msgstr "Lettermint (SMTP mit Tracking)"
+
+msgid "The Lettermint mail plugin sends the mails of %interfaces; choose another mail plugin for them in the system.mail configuration first"
+msgstr "Das Lettermint-Mail-Plugin versendet die Mails von %interfaces; zuerst in der Konfiguration system.mail ein anderes Mail-Plugin dafür wählen"

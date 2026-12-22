@@ -12,6 +12,14 @@ lettermint.settings:
         processing:
           type: boolean
           label: 'Process webhook events'
+        delivery_mode:
+          type: string
+          label: 'Delivery mode'
+          constraints:
+            Choice:
+              - live
+              - sandbox
+              - both
         events:
           type: sequence
           label: 'Subscribed events'

@@ -27,6 +27,11 @@ use weitzman\DrupalTestTraits\ExistingSiteBase;
 class WebhookHealthTest extends ExistingSiteBase {
 
   /**
+   * The Lettermint project ID of the tests.
+   */
+  const string PROJECT_ID = 'project-test';
+
+  /**
    * The state of the latest check before the test.
    *
    * @var array<string, mixed>|null
@@ -76,6 +81,9 @@ class WebhookHealthTest extends ExistingSiteBase {
     $this->assertNotNull($result);
     $this->assertSame([], $this->problems($result, 'Webhook disabled'));
     $this->assertSame([], $this->problems($result, 'Webhook events differ:'));
+    $this->assertSame([], $this->problems($result, 'Webhook URL differs:'));
+    $this->assertSame([], $this->problems($result, 'Webhook scope differs:'));
+    $this->assertSame([], $this->problems($result, 'Webhook delivery mode differs:'));
     $this->assertSame([], $this->problems($result, 'No webhook call since:'));
     $this->assertSame([], $this->problems($result, 'Failed deliveries:'));
     $this->assertSame([], $this->problems($result, 'Lettermint API error:'));
@@ -124,7 +132,7 @@ class WebhookHealthTest extends ExistingSiteBase {
     foreach ([$now, $now + 3600] as $run_at) {
       $body = Json::encode(['message' => 'Unauthenticated at ' . $run_at . '.']);
       $unauthenticated = new Response(401, [], $body);
-      $health = $this->health([$unauthenticated], event_dispatcher: $event_dispatcher);
+      $health = $this->health([$unauthenticated], $event_dispatcher);
       $health->run($run_at);
       $last_result = \Drupal::state()->get(WebhookHealth::STATE);
       $this->assertSame($run_at, $last_result['checked_at']);
@@ -189,19 +197,79 @@ class WebhookHealthTest extends ExistingSiteBase {
   }
 
   /**
+   * Tests the problems of a webhook with other settings than the site's.
+   *
+   * The texts name only the settings, so they stay the same from run to run.
+   */
+  public function testSettingsProblems(): void {
+
+    $now = time();
+    $delivery_mode = \Drupal::service('lettermint.webhook_config')->getDeliveryMode();
+    $other_mode = $delivery_mode === 'sandbox' ? 'live' : 'sandbox';
+    $health = $this->health([
+      $this->webhook([
+        'url' => 'https://other.example.org/lettermint/webhook',
+        'scope' => 'team',
+        'project_ids' => [],
+        'delivery_mode_filter' => $other_mode,
+        'last_called_at' => gmdate('Y-m-d\TH:i:s\Z', $now),
+      ]),
+      ...$this->noDeliveries(),
+    ]);
+    $result = $health->check($now, $now - 3600);
+
+    $this->assertNotNull($result);
+    $url = \Drupal::service('lettermint.webhook_config')->getUrl();
+    $this->assertSame([
+      'Webhook URL differs: Lettermint posts to https://other.example.org/lettermint/webhook, not to ' . $url . '.',
+    ], $this->problems($result, 'Webhook URL differs:'));
+    $this->assertSame([
+      'Webhook scope differs: team with the projects none, not the project ' . static::PROJECT_ID . ' only.',
+    ], $this->problems($result, 'Webhook scope differs:'));
+    $this->assertSame([
+      'Webhook delivery mode differs: ' . $other_mode . ', not ' . $delivery_mode . '.',
+    ], $this->problems($result, 'Webhook delivery mode differs:'));
+  }
+
+  /**
+   * Tests that the URL of the webhook is compared without its scheme.
+   *
+   * Lettermint posts only to HTTPS, while cron may build http URLs.
+   */
+  public function testUrlSchemeIgnored(): void {
+
+    $now = time();
+    $url = \Drupal::service('lettermint.webhook_config')->getUrl();
+    $other_scheme = str_starts_with($url, 'https://')
+      ? 'http://' . substr($url, 8)
+      : preg_replace('#^http://#', 'https://', $url);
+    $health = $this->health([
+      $this->webhook([
+        'url' => $other_scheme,
+        'last_called_at' => gmdate('Y-m-d\TH:i:s\Z', $now),
+      ]),
+      ...$this->noDeliveries(),
+    ]);
+    $result = $health->check($now, $now - 3600);
+
+    $this->assertNotNull($result);
+    $this->assertSame([], $this->problems($result, 'Webhook URL differs:'));
+  }
+
+  /**
    * Tests that an event unprocessed for two hours is reported as stuck.
    */
   public function testStuckEvents(): void {
 
     $now = time();
-    $event = LettermintEvent::create([
+    $stored_event = LettermintEvent::create([
       'event_id' => 'evt-test-' . $this->randomMachineName(16),
       'type' => 'message.delivered',
       'processed' => FALSE,
       'created' => $now - 7200,
     ]);
-    $event->save();
-    $this->markEntityForCleanup($event);
+    $stored_event->save();
+    $this->markEntityForCleanup($stored_event);
 
     $health = $this->health([
       $this->webhook(['last_called_at' => gmdate('Y-m-d\TH:i:s\Z', $now)]),
@@ -211,54 +279,6 @@ class WebhookHealthTest extends ExistingSiteBase {
 
     $this->assertNotNull($result);
     $this->assertCount(1, $this->problems($result, 'Stuck events:'));
-  }
-
-  /**
-   * Tests that a broadcast without progress for two hours is stalled.
-   *
-   * The check runs at a time long before the site's own messages, so only
-   * the test's messages fall into its windows.
-   */
-  public function testStalledBroadcast(): void {
-
-    $now = 1000000000;
-    $this->broadcastMessage(['created' => $now - 3600]);
-    $this->broadcastMessage([
-      'message_type' => 'transactional',
-      'created' => $now - 3 * 3600,
-    ]);
-    $this->broadcastMessage(['test' => TRUE, 'created' => $now - 3 * 3600]);
-    $this->assertSame([], $this->stalledProblems($now));
-
-    $this->broadcastMessage(['created' => $now - 3 * 3600]);
-    $this->assertCount(1, $this->stalledProblems($now));
-    $this->assertSame([], $this->stalledProblems($now, FALSE));
-
-    // A test send's acceptance is no progress.
-    $test_send = $this->broadcastMessage(['test' => TRUE, 'created' => $now - 3 * 3600]);
-    $test_send->markAccepted('lm-' . $this->randomMachineName(), $now - 3600);
-    $test_send->save();
-    $this->assertCount(1, $this->stalledProblems($now));
-
-    $accepted = $this->broadcastMessage(['created' => $now - 3 * 3600]);
-    $accepted->markAccepted('lm-' . $this->randomMachineName(), $now - 5400);
-    $accepted->save();
-    $this->assertSame([], $this->stalledProblems($now));
-  }
-
-  /**
-   * Tests that a broadcast outcome counts while it became unknown recently.
-   */
-  public function testUnknownBroadcastOutcome(): void {
-
-    $now = 1000000000;
-    $old_unknown = $this->broadcastMessage(['created' => $now - 8 * 86400]);
-    $old_unknown->markOutcomeUnknown($now - 8 * 86400)->save();
-    $this->assertSame([], $this->stalledProblems($now));
-
-    $recent_unknown = $this->broadcastMessage(['created' => $now - 86400]);
-    $recent_unknown->markOutcomeUnknown($now - 86400)->save();
-    $this->assertCount(1, $this->stalledProblems($now));
   }
 
   /**
@@ -347,12 +367,10 @@ class WebhookHealthTest extends ExistingSiteBase {
    *
    * @param \GuzzleHttp\Psr7\Response[] $responses
    *   The responses of the Lettermint API, in the order of the requests.
-   * @param bool $sending_token
-   *   Whether the site also has a sending token.
    * @param \Symfony\Contracts\EventDispatcher\EventDispatcherInterface|null $event_dispatcher
    *   The event dispatcher, if the test listens to the events.
    */
-  protected function health(array $responses, bool $sending_token = FALSE, ?EventDispatcherInterface $event_dispatcher = NULL): WebhookHealth {
+  protected function health(array $responses, ?EventDispatcherInterface $event_dispatcher = NULL): WebhookHealth {
     $client = new Lettermint(
       teamToken: 'lm_team_test',
       httpClient: new Client(['handler' => HandlerStack::create(new MockHandler($responses))]),
@@ -360,7 +378,7 @@ class WebhookHealthTest extends ExistingSiteBase {
     $factory = $this->createMock(LettermintClientFactory::class);
     $factory->method('get')->willReturn($client);
     $factory->method('hasTeamToken')->willReturn(TRUE);
-    $factory->method('hasSendingToken')->willReturn($sending_token);
+    $factory->method('getProjectId')->willReturn(static::PROJECT_ID);
     $factory->method('getWebhookId')->willReturn('wh-test');
     return $this->build($factory, $event_dispatcher);
   }
@@ -377,69 +395,31 @@ class WebhookHealthTest extends ExistingSiteBase {
       \Drupal::database(),
       $event_dispatcher ?? new EventDispatcher(),
       $logger ?? new NullLogger(),
+      \Drupal::moduleHandler(),
       \Drupal::state(),
       \Drupal::service('lettermint.webhook_config'),
     );
   }
 
   /**
-   * Creates a queued broadcast message for the test.
-   *
-   * @param array<string, mixed> $values
-   *   The values that differ from a queued non-test broadcast message.
-   */
-  protected function broadcastMessage(array $values): LettermintMessage {
-    $message = LettermintMessage::create($values + [
-      'message_type' => 'broadcast',
-      'email' => 'Health.Test+' . $this->randomMachineName() . '@Example.org',
-      'test' => FALSE,
-    ]);
-    $message->save();
-    $this->markEntityForCleanup($message);
-    return $message;
-  }
-
-  /**
-   * Checks a healthy webhook and gets the broadcast problems.
-   *
-   * @param int $now
-   *   The time of the check.
-   * @param bool $sending_token
-   *   Whether the site has a sending token.
-   *
-   * @return string[]
-   *   The broadcast problems.
-   */
-  protected function stalledProblems(int $now, bool $sending_token = TRUE): array {
-    $health = $this->health([
-      $this->webhook(['last_called_at' => gmdate('Y-m-d\TH:i:s\Z', $now)]),
-      ...$this->noDeliveries(),
-    ], $sending_token);
-    $result = $health->check($now, $now - 3600);
-    $this->assertNotNull($result);
-    return $this->problems($result, 'Broadcast stalled:');
-  }
-
-  /**
    * Builds the response of the webhook as the Lettermint API returns it.
    *
    * @param array<string, mixed> $overrides
-   *   The fields that differ from an enabled webhook with the configured
-   *   events.
+   *   The fields that differ from a webhook with the site's settings.
    */
   protected function webhook(array $overrides): Response {
     $webhook = $overrides + [
       'id' => 'wh-test',
       'scope' => 'project',
-      'project_ids' => [],
+      'project_ids' => [static::PROJECT_ID],
       'route_ids' => [],
       'name' => 'Test',
-      'url' => 'https://example.com/lettermint/webhook',
+      'url' => \Drupal::service('lettermint.webhook_config')->getUrl(),
       'has_basic_auth' => FALSE,
       'events' => $this->configuredEvents(),
       'enabled' => TRUE,
       'include_machine_events' => FALSE,
-      'delivery_mode_filter' => 'live',
+      'delivery_mode_filter' => \Drupal::service('lettermint.webhook_config')->getDeliveryMode(),
       'last_called_at' => NULL,
       'created_at' => '2026-11-01T10:00:00Z',
       'updated_at' => '2026-11-01T10:00:00Z',

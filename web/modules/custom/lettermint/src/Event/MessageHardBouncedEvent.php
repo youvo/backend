@@ -3,9 +3,9 @@
 namespace Drupal\lettermint\Event;
 
 /**
- * Dispatched for a message.hard_bounced webhook.
+ * Dispatched for a message.hard_bounced webhook event.
  */
-class MessageHardBouncedEvent extends LettermintWebhookEventBase {
+class MessageHardBouncedEvent extends WebhookEventBase {
 
   use PersonEventTrait;
 

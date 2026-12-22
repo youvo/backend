@@ -40,14 +40,18 @@ class EventProcessorTest extends ExistingSiteBase {
     $this->listener = static function (MessageDeliveredEvent $event) use ($received): void {
       $received->append($event);
     };
-    $this->container->get('event_dispatcher')->addListener(MessageDeliveredEvent::class, $this->listener);
+    $this->container
+      ->get('event_dispatcher')
+      ->addListener(MessageDeliveredEvent::class, $this->listener);
   }
 
   /**
    * Removes the recording listener.
    */
   protected function tearDown(): void {
-    $this->container->get('event_dispatcher')->removeListener(MessageDeliveredEvent::class, $this->listener);
+    $this->container
+      ->get('event_dispatcher')
+      ->removeListener(MessageDeliveredEvent::class, $this->listener);
     parent::tearDown();
   }
 
@@ -66,8 +70,8 @@ class EventProcessorTest extends ExistingSiteBase {
     ]);
 
     $processor = \Drupal::service('lettermint.event_processor');
-    foreach ([$by_uuid, $by_id, $unknown] as $event) {
-      $processor->process($event);
+    foreach ([$by_uuid, $by_id, $unknown] as $stored_event) {
+      $processor->process($stored_event);
     }
 
     $this->assertCount(3, $this->received);
@@ -76,8 +80,8 @@ class EventProcessorTest extends ExistingSiteBase {
     $this->assertNull($this->received[2]->getMessage());
     $this->assertSame('test', $this->received[0]->getRouteId());
 
-    foreach ([$by_uuid, $by_id, $unknown] as $event) {
-      $this->assertTrue($this->reload($event)->isProcessed());
+    foreach ([$by_uuid, $by_id, $unknown] as $stored_event) {
+      $this->assertTrue($this->reload($stored_event)->isProcessed());
     }
     $this->assertSame((int) $message->id(), $this->reload($by_uuid)->getMessageEntityId());
     $this->assertNull($this->reload($unknown)->getMessageEntityId());
@@ -88,11 +92,11 @@ class EventProcessorTest extends ExistingSiteBase {
    */
   public function testProcessedOnce(): void {
 
-    $event = $this->store('message.delivered');
+    $stored_event = $this->store('message.delivered');
     $unknown = $this->store('message.unheard_of');
     $processor = \Drupal::service('lettermint.event_processor');
-    $processor->process($event);
-    $processor->process($event);
+    $processor->process($stored_event);
+    $processor->process($stored_event);
     $processor->process($unknown);
 
     $this->assertCount(1, $this->received);
@@ -120,13 +124,13 @@ class EventProcessorTest extends ExistingSiteBase {
     $dispatcher->addListener(MessageClickedEvent::class, $listener);
 
     try {
-      $event = $this->store('message.clicked', [
+      $stored_event = $this->store('message.clicked', [
         'message_id' => $message->getMessageId(),
         'recipient' => 'click@example.com',
         'destination_url' => 'https://example.com/projects/1',
         'tracking_event_id' => 'te-' . $this->randomMachineName(),
       ]);
-      \Drupal::service('lettermint.event_processor')->process($event);
+      \Drupal::service('lettermint.event_processor')->process($stored_event);
     }
     finally {
       $dispatcher->removeListener(MessageClickedEvent::class, $listener);
@@ -136,7 +140,7 @@ class EventProcessorTest extends ExistingSiteBase {
     $this->assertSame((int) $link->id(), $clicked[0]->getLinkId());
     $this->assertSame((int) $message->id(), $clicked[0]->getMessageEntityId());
     $this->assertSame('https://example.com/projects/1', $clicked[0]->getDestinationUrl());
-    $this->assertFalse($clicked[0]->isRevision());
+    $this->assertFalse($clicked[0]->hasEarlierRevision());
 
     foreach ([MessageOpenedEvent::class, MessageClickedEvent::class] as $class) {
       $reflection = new \ReflectionClass($class);
@@ -185,8 +189,8 @@ class EventProcessorTest extends ExistingSiteBase {
 
     $this->assertCount(2, $opened);
     $this->assertTrue($opened[0]->isPrivacyProxy());
-    $this->assertFalse($opened[0]->isRevision());
-    $this->assertTrue($opened[1]->isRevision());
+    $this->assertFalse($opened[0]->hasEarlierRevision());
+    $this->assertTrue($opened[1]->hasEarlierRevision());
   }
 
   /**
@@ -197,7 +201,7 @@ class EventProcessorTest extends ExistingSiteBase {
     $tracking_event_id = 'te-' . $this->randomMachineName();
     $message_id = 'lm-' . $this->randomMachineName();
     foreach ([1, 2] as $revision) {
-      $event = $this->store('message.opened', [
+      $stored_event = $this->store('message.opened', [
         'message_id' => $message_id,
         'tracking_event_id' => $tracking_event_id,
         'classification_revision' => $revision,
@@ -212,14 +216,14 @@ class EventProcessorTest extends ExistingSiteBase {
     $dispatcher->addListener(MessageOpenedEvent::class, $listener);
 
     try {
-      \Drupal::service('lettermint.event_processor')->process($event);
+      \Drupal::service('lettermint.event_processor')->process($stored_event);
     }
     finally {
       $dispatcher->removeListener(MessageOpenedEvent::class, $listener);
     }
 
     $this->assertCount(1, $opened);
-    $this->assertTrue($opened[0]->isRevision());
+    $this->assertTrue($opened[0]->hasEarlierRevision());
   }
 
   /**
@@ -228,7 +232,7 @@ class EventProcessorTest extends ExistingSiteBase {
   public function testSubscriberFailureKeepsRowUnprocessed(): void {
 
     $message = $this->createMessage('lm-' . $this->randomMachineName());
-    $event = $this->store('message.delivered', ['message_id' => $message->getMessageId()]);
+    $stored_event = $this->store('message.delivered', ['message_id' => $message->getMessageId()]);
     $failing = static function (): void {
       throw new \RuntimeException('Subscriber failed.');
     };
@@ -237,14 +241,41 @@ class EventProcessorTest extends ExistingSiteBase {
 
     try {
       $this->expectException(\RuntimeException::class);
-      \Drupal::service('lettermint.event_processor')->process($event);
+      \Drupal::service('lettermint.event_processor')->process($stored_event);
     }
     finally {
       $dispatcher->removeListener(MessageDeliveredEvent::class, $failing);
-      $reloaded = $this->reload($event);
+      $reloaded = $this->reload($stored_event);
       $this->assertFalse($reloaded->isProcessed());
       $this->assertNull($reloaded->getMessageEntityId());
     }
+  }
+
+  /**
+   * Tests that the queue worker records a failure and does not retry.
+   */
+  public function testWorkerRecordsFailure(): void {
+
+    $message = $this->createMessage('lm-' . $this->randomMachineName());
+    $stored_event = $this->store('message.delivered', ['message_id' => $message->getMessageId()]);
+    $failing = static function (): void {
+      throw new \RuntimeException('Subscriber failed.');
+    };
+    $dispatcher = $this->container->get('event_dispatcher');
+    $dispatcher->addListener(MessageDeliveredEvent::class, $failing);
+
+    $worker = \Drupal::service('plugin.manager.queue_worker')->createInstance('lettermint_event');
+    try {
+      // No exception: the queue deletes the item instead of retrying it.
+      $worker->processItem(['event' => $stored_event->id()]);
+    }
+    finally {
+      $dispatcher->removeListener(MessageDeliveredEvent::class, $failing);
+    }
+
+    $reloaded = $this->reload($stored_event);
+    $this->assertFalse($reloaded->isProcessed());
+    $this->assertSame('Subscriber failed.', $reloaded->getError());
   }
 
   /**
@@ -260,17 +291,19 @@ class EventProcessorTest extends ExistingSiteBase {
    */
   protected function store(string $type, array $data = []): LettermintEventInterface {
     $envelope = $this->envelope($type, $data);
-    $event = \Drupal::service('lettermint.event_store')->storeOnce($envelope);
-    $this->assertNotNull($event);
-    $this->markEntityForCleanup($event);
-    return $event;
+    $stored_event = \Drupal::service('lettermint.event_store')->storeOnce($envelope);
+    $this->assertNotNull($stored_event);
+    $this->markEntityForCleanup($stored_event);
+    return $stored_event;
   }
 
   /**
    * Loads the stored state of an event.
    */
-  protected function reload(LettermintEventInterface $event): LettermintEventInterface {
-    $reloaded = \Drupal::entityTypeManager()->getStorage('lettermint_event')->loadUnchanged($event->id());
+  protected function reload(LettermintEventInterface $stored_event): LettermintEventInterface {
+    $reloaded = \Drupal::entityTypeManager()
+      ->getStorage('lettermint_event')
+      ->loadUnchanged($stored_event->id());
     $this->assertInstanceOf(LettermintEventInterface::class, $reloaded);
     return $reloaded;
   }

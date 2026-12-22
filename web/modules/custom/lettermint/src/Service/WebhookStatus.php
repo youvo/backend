@@ -63,26 +63,26 @@ class WebhookStatus {
   public function receiving(): array {
 
     if ($this->clientFactory->getWebhookSecret() === NULL) {
-      return $this->state($this->t('Secret missing'), RequirementSeverity::Warning);
+      return $this->buildState($this->t('Secret missing'), RequirementSeverity::Warning);
     }
 
     $received_at = $this->eventStore->lastReceivedAt();
     $tested_at = $this->state->get(static::TEST_STATE)['received_at'] ?? NULL;
     if ($received_at === NULL && $tested_at === NULL) {
-      return $this->state($this->t('Waiting for events'), RequirementSeverity::Info);
+      return $this->buildState($this->t('Waiting for events'), RequirementSeverity::Info);
     }
 
     if ($received_at === NULL || ($tested_at !== NULL && $tested_at > $received_at)) {
       $label = $this->t('Test received @ago ago', [
         '@ago' => $this->ago($tested_at),
       ]);
-      return $this->state($label, RequirementSeverity::OK);
+      return $this->buildState($label, RequirementSeverity::OK);
     }
 
     $label = $this->t('Last event @ago ago', [
       '@ago' => $this->ago($received_at),
     ]);
-    return $this->state($label, RequirementSeverity::OK);
+    return $this->buildState($label, RequirementSeverity::OK);
   }
 
   /**
@@ -97,7 +97,7 @@ class WebhookStatus {
    */
   public function health(): array {
 
-    $health = $this->checkState();
+    $health = $this->latestCheckState();
     $webhook_id = $this->clientFactory->getWebhookId();
     $test = $this->state->get(static::TEST_STATE);
     if ($webhook_id === NULL || !isset($test['webhook_id']) || $test['webhook_id'] === $webhook_id) {
@@ -117,7 +117,7 @@ class WebhookStatus {
       ? RequirementSeverity::Error
       : RequirementSeverity::Warning;
 
-    return $this->state($label, $severity, $health['checked'], $problems);
+    return $this->buildState($label, $severity, $health['checked'], $problems);
   }
 
   /**
@@ -136,15 +136,15 @@ class WebhookStatus {
    * @return array{label: \Drupal\Core\StringTranslation\TranslatableMarkup, severity: \Drupal\Core\Extension\Requirement\RequirementSeverity, checked: ?\Drupal\Core\StringTranslation\TranslatableMarkup, problems: string[]}
    *   The state.
    */
-  protected function checkState(): array {
+  protected function latestCheckState(): array {
 
     if (!$this->canCheckHealth()) {
-      return $this->state($this->t('Health check off'), RequirementSeverity::Warning);
+      return $this->buildState($this->t('Health check off'), RequirementSeverity::Warning);
     }
 
     $result = $this->webhookHealth->lastResult();
     if ($result === NULL) {
-      return $this->state($this->t('Waiting for health check'), RequirementSeverity::Info);
+      return $this->buildState($this->t('Waiting for health check'), RequirementSeverity::Info);
     }
 
     $checked = $this->t('Checked @ago ago', [
@@ -152,10 +152,10 @@ class WebhookStatus {
     ]);
     if ($result['problems']) {
       $label = $this->formatPlural(count($result['problems']), '1 health problem', '@count health problems');
-      return $this->state($label, RequirementSeverity::Error, $checked, $result['problems']);
+      return $this->buildState($label, RequirementSeverity::Error, $checked, $result['problems']);
     }
 
-    return $this->state($this->t('Healthy'), RequirementSeverity::OK, $checked);
+    return $this->buildState($this->t('Healthy'), RequirementSeverity::OK, $checked);
   }
 
   /**
@@ -173,7 +173,7 @@ class WebhookStatus {
    * @return array{label: \Drupal\Core\StringTranslation\TranslatableMarkup, severity: \Drupal\Core\Extension\Requirement\RequirementSeverity, checked: ?\Drupal\Core\StringTranslation\TranslatableMarkup, problems: string[]}
    *   The state.
    */
-  protected function state(TranslatableMarkup $label, RequirementSeverity $severity, ?TranslatableMarkup $checked = NULL, array $problems = []): array {
+  protected function buildState(TranslatableMarkup $label, RequirementSeverity $severity, ?TranslatableMarkup $checked = NULL, array $problems = []): array {
     return [
       'label' => $label,
       'severity' => $severity,

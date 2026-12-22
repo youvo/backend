@@ -1,7 +1,0 @@
-name: Lettermint Dev
-type: module
-description: Logs the webhook deliveries of a development site and shows how they were handled.
-package: Lettermint
-core_version_requirement: ^11
-dependencies:
-  - lettermint:lettermint

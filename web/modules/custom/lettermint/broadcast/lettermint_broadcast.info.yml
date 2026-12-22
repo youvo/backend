@@ -1,8 +1,0 @@
-name: Lettermint Broadcast
-type: module
-description: Sends broadcast messages through Lettermint in batches.
-package: Lettermint
-core_version_requirement: ^11
-dependencies:
-  - lettermint:lettermint
-'interface translation project': lettermint_broadcast

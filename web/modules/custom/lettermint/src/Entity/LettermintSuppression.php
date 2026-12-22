@@ -9,11 +9,12 @@ use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\LettermintSuppressionAccessControlHandler;
 use Drupal\lettermint\LettermintSuppressionStorageSchema;
+use Drupal\views\EntityViewsData;
 
 /**
  * Defines the Lettermint suppression entity.
  *
- * One row per suppression at Lettermint, kept up to date by the webhooks.
+ * One row per suppression at Lettermint, kept up to date by webhook events.
  */
 #[ContentEntityType(
   id: 'lettermint_suppression',
@@ -26,6 +27,7 @@ use Drupal\lettermint\LettermintSuppressionStorageSchema;
     'uuid' => 'uuid',
   ],
   handlers: [
+    'views_data' => EntityViewsData::class,
     'access' => LettermintSuppressionAccessControlHandler::class,
     'storage_schema' => LettermintSuppressionStorageSchema::class,
   ],

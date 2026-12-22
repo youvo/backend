@@ -49,25 +49,6 @@ class UserFieldHooks {
   }
 
   /**
-   * Implements hook_views_data_alter().
-   *
-   * Views knows no computed fields, so the filter queries the subscriptions.
-   */
-  #[Hook('views_data_alter')]
-  public function viewsDataAlter(array &$data): void {
-    $data['users_field_data']['lettermint_newsletter'] = [
-      'title' => $this->t('Newsletter'),
-      'help' => $this->t('Whether the user subscribed to a newsletter topic or awaits the confirmation.'),
-      'real field' => 'uid',
-      'filter' => [
-        'id' => 'lettermint_newsletter',
-        'real field' => 'uid',
-        'type' => 'yes-no',
-      ],
-    ];
-  }
-
-  /**
    * Implements hook_ENTITY_TYPE_update() for user.
    *
    * Passes a changed newsletter choice to the subscription manager after the

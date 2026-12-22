@@ -110,12 +110,12 @@ class LettermintModulesKernelTest extends KernelTestBase {
 
     $mails = $this->getMails();
     $this->assertCount(4, $mails);
-    $this->assertSame('lettermint_campaign_confirmation', $mails[0]['id']);
+    $this->assertSame('lettermint_campaign_subscription.confirmation', $mails[0]['id']);
     $this->assertSame('Kernel.Subscriber+topic@example.org', $mails[0]['to']);
     $this->assertSame('Please confirm your subscription to News & "Updates"', $mails[0]['subject']);
     $this->assertStringContainsString('Thank you for subscribing to News & "Updates".', $mails[0]['body']);
     $this->assertStringContainsString($confirm_url, $mails[0]['body']);
-    $this->assertSame('lettermint_campaign_reminder', $mails[1]['id']);
+    $this->assertSame('lettermint_campaign_subscription.reminder', $mails[1]['id']);
     $this->assertSame('Reminder: please confirm your subscription to News & "Updates"', $mails[1]['subject']);
     $this->assertStringContainsString('You have not confirmed your subscription to News & "Updates" yet.', $mails[1]['body']);
     $this->assertStringContainsString($confirm_url, $mails[1]['body']);
@@ -138,11 +138,11 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $GLOBALS['config']['system.mail']['interface']['lettermint_checks'] = 'lettermint';
     $this->setMailerHost('null', 'smtp.lettermint.co');
     $this->assertTrue($transport->sendsThroughLettermint('lettermint_checks', CheckMailerInterface::KEY));
-    $this->assertFalse($transport->sendsThroughLettermint('lettermint_campaign', 'confirmation'));
+    $this->assertFalse($transport->sendsThroughLettermint('lettermint_campaign', 'subscription.confirmation'));
     unset($GLOBALS['config']['system.mail']['interface']['lettermint_checks']);
     $GLOBALS['config']['system.mail']['interface']['default'] = 'lettermint';
     $this->setMailerHost('null', 'smtp.lettermint.co');
-    $this->assertTrue($transport->sendsThroughLettermint('lettermint_campaign', 'confirmation'));
+    $this->assertTrue($transport->sendsThroughLettermint('lettermint_campaign', 'subscription.confirmation'));
 
     // A mail to one address through a Lettermint host is tracked, accepted
     // and sent with the Lettermint headers.
@@ -155,8 +155,8 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $headers = $this->recordedMail()['headers'];
     $this->assertSame($accepted_message->uuid(), $headers[TransactionalMessages::METADATA_HEADER]);
     $this->assertSame('mail=lettermint_transactional_test-notice', $headers[TransactionalMessages::TAGS_HEADER]);
-    $this->assertNotSame('', $accepted_message->getRouteId());
-    $this->assertSame($accepted_message->getRouteId(), $headers[TransactionalMessages::ROUTE_HEADER]);
+    $this->assertNotSame('', $accepted_message->getRouteSlug());
+    $this->assertSame($accepted_message->getRouteSlug(), $headers[TransactionalMessages::ROUTE_HEADER]);
     $track_opens = $headers[TransactionalMessages::TRACK_OPENS_HEADER] ?? NULL;
     $this->assertSame($accepted_message->tracksOpens() ? NULL : 'false', $track_opens);
     $track_clicks = $headers[TransactionalMessages::TRACK_CLICKS_HEADER] ?? NULL;
@@ -281,7 +281,12 @@ class LettermintModulesKernelTest extends KernelTestBase {
     $this->assertSame('delivered', $delivery_status);
 
     // On a site with its own default route, the install keeps that one.
+    // The uninstall is refused while the default mail interface uses the
+    // module's plugin, so the test switches it back first.
     $this->installSchema('user', ['users_data']);
+    $GLOBALS['config']['system.mail']['interface']['default'] = 'test_mail_collector';
+    $this->container->get('config.factory')->reset('system.mail');
+    $module_installer = $this->container->get('module_installer');
     $module_installer->uninstall(['lettermint_transactional']);
     LettermintRoute::load('outgoing')->delete();
     LettermintRoute::create([

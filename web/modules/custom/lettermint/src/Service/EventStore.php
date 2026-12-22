@@ -45,34 +45,40 @@ class EventStore {
     // A NULL never collides in the unique key, so it would not dedupe.
     $event_id = $envelope['id'] ?? NULL;
     if (!is_string($event_id) || $event_id === '') {
-      $this->logger->warning('Dropped a @type Lettermint event without an ID.', [
-        '@type' => $envelope['event'] ?? 'untyped',
-      ]);
+      $this->logger
+        ->warning('Dropped a @type Lettermint event without an ID.', [
+          '@type' => $envelope['event'] ?? 'untyped',
+        ]);
       return NULL;
     }
     // A truncated ID could collide with another envelope.
     if (mb_strlen($event_id) > static::EVENT_ID_LENGTH) {
-      $this->logger->warning('Dropped the Lettermint event @id: the ID is longer than @length characters.', [
-        '@id' => $event_id,
-        '@length' => static::EVENT_ID_LENGTH,
-      ]);
+      $this->logger
+        ->warning('Dropped the Lettermint event @id: the ID is longer than @length characters.', [
+          '@id' => $event_id,
+          '@length' => static::EVENT_ID_LENGTH,
+        ]);
       return NULL;
     }
 
-    /** @var \Drupal\lettermint\Entity\LettermintEventInterface $event */
-    $event = $this->entityTypeManager->getStorage('lettermint_event')
+    /** @var \Drupal\lettermint\Entity\LettermintEventInterface $stored_event */
+    $stored_event = $this->entityTypeManager
+      ->getStorage('lettermint_event')
       ->create($this->extract($envelope));
     try {
-      $event->save();
+      $stored_event->save();
     }
     catch (EntityStorageException $e) {
       if ($e->getPrevious() instanceof IntegrityConstraintViolationException) {
-        $this->logger->debug('Skipped the repeated Lettermint event @id.', ['@id' => $event_id]);
+        $this->logger
+          ->debug('Skipped the repeated Lettermint event @id.', [
+            '@id' => $event_id,
+          ]);
         return NULL;
       }
       throw $e;
     }
-    return $event;
+    return $stored_event;
   }
 
   /**
@@ -91,6 +97,8 @@ class EventStore {
       ->fetchField();
     return $created === FALSE ? NULL : (int) $created;
   }
+
+  /* Envelope. */
 
   /**
    * Extracts the column values from an envelope.
@@ -141,8 +149,9 @@ class EventStore {
   /**
    * Gets the time the event occurred.
    *
-   * Takes the first time in the data, such as delivered_at or clicked_at,
-   * then the envelope time, then the request time.
+   * Engagement events name their time in the data (opened_at, clicked_at,
+   * unsubscribed_at); every other event takes the envelope time, then the
+   * request time.
    *
    * @param array<string, mixed> $envelope
    *   The webhook envelope.
@@ -151,13 +160,15 @@ class EventStore {
    */
   protected function occurredAt(array $envelope, array $data): int {
 
-    foreach ($data as $key => $value) {
-      if (is_string($key) && str_ends_with($key, '_at')) {
-        $time = $this->parseTime($value);
-        if ($time !== NULL) {
-          return $time;
-        }
-      }
+    $key = match ($envelope['event'] ?? NULL) {
+      'message.opened' => 'opened_at',
+      'message.clicked' => 'clicked_at',
+      'message.unsubscribed' => 'unsubscribed_at',
+      default => NULL,
+    };
+    $time = $key === NULL ? NULL : $this->parseTime($data[$key] ?? NULL);
+    if ($time !== NULL) {
+      return $time;
     }
 
     $timestamp = $envelope['timestamp'] ?? NULL;
@@ -182,6 +193,8 @@ class EventStore {
       return NULL;
     }
   }
+
+  /* Values. */
 
   /**
    * Converts a value to a string, cut to a length.

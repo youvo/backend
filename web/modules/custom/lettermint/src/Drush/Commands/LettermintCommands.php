@@ -20,7 +20,7 @@ class LettermintCommands extends DrushCommands {
   /**
    * The seconds of failed deliveries that --failed retries: 7 days.
    */
-  const int RETRY_PERIOD = 604800;
+  const int RETRY_PERIOD = 7 * 86400;
 
   public function __construct(
     protected LettermintClientFactory $clientFactory,
@@ -49,8 +49,8 @@ class LettermintCommands extends DrushCommands {
    * Syncs the config routes and the webhook settings to Lettermint.
    *
    * Prints the plan and applies its route and webhook changes after
-   * confirmation. Route type drift and remote routes without config are only
-   * reported.
+   * confirmation. Route type drift, a different default route and remote
+   * routes without config are only reported.
    */
   #[CLI\Command(name: 'lettermint:sync')]
   #[CLI\Usage(name: 'drush lettermint:sync', description: 'Show the changes and apply them after confirmation.')]
@@ -70,8 +70,8 @@ class LettermintCommands extends DrushCommands {
       return static::EXIT_FAILURE;
     }
 
-    // Changes are applied; notes (drift, routes without config) are only
-    // reported, because Lettermint can't change or shouldn't lose them.
+    // Changes are applied; notes (drift, default route, routes without config)
+    // are only reported, because sync can't change or shouldn't lose them.
     $change_rows = [];
     $note_rows = [];
     $drift = FALSE;
@@ -82,7 +82,7 @@ class LettermintCommands extends DrushCommands {
       }
       else {
         $note_rows[] = $row;
-        $drift = $drift || $change['action'] === 'route_drift';
+        $drift = $drift || $change['action'] !== 'unmanaged_route';
       }
     }
     $applicable = count($change_rows);
@@ -94,7 +94,7 @@ class LettermintCommands extends DrushCommands {
 
     if ($applicable === 0) {
       if ($drift) {
-        $this->io()->warning('Nothing to apply, but route types differ. Lettermint cannot change a route type.');
+        $this->io()->warning('Nothing to apply, but Lettermint differs from the config in ways sync cannot change. See the notes.');
         return static::EXIT_SUCCESS;
       }
       $this->io()->success('Nothing to apply. Lettermint matches the config.');
@@ -146,7 +146,7 @@ class LettermintCommands extends DrushCommands {
     $this->io()->table(['Setting', 'Value'], [
       ['Endpoint URL', $url],
       ['Events', implode(', ', $this->webhookConfig->getEvents())],
-      ['Enabled', $this->webhookConfig->isEnabled() ? 'On' : 'Off'],
+      ['Delivery mode', $this->webhookConfig->getDeliveryMode()],
     ]);
     if (!$this->io()->confirm('Create this webhook at Lettermint?')) {
       $this->io()->warning('Nothing created.');
@@ -316,6 +316,8 @@ class LettermintCommands extends DrushCommands {
     $this->output()->writeln($json);
     return static::EXIT_SUCCESS;
   }
+
+  /* Settings. */
 
   /**
    * Makes sure the sync token is available, asking for it if needed.

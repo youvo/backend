@@ -3,12 +3,12 @@
 namespace Drupal\lettermint\Event;
 
 /**
- * Dispatched for a suppression.added webhook.
+ * Dispatched for a suppression.added webhook event.
  *
  * The data holds the suppression; its scope and route are in the envelope
  * context, and the envelope time is the time it was added.
  */
-class SuppressionAddedEvent extends LettermintWebhookEventBase {
+class SuppressionAddedEvent extends WebhookEventBase {
 
   use PersonEventTrait;
 

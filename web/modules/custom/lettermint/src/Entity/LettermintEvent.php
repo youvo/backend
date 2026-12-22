@@ -10,6 +10,7 @@ use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\LettermintEventAccessControlHandler;
 use Drupal\lettermint\LettermintEventStorageSchema;
+use Drupal\views\EntityViewsData;
 
 /**
  * Defines the Lettermint event entity.
@@ -27,6 +28,7 @@ use Drupal\lettermint\LettermintEventStorageSchema;
     'uuid' => 'uuid',
   ],
   handlers: [
+    'views_data' => EntityViewsData::class,
     'access' => LettermintEventAccessControlHandler::class,
     'storage_schema' => LettermintEventStorageSchema::class,
   ],
@@ -119,13 +121,15 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
    * Checks whether an earlier revision of this event was stored.
    */
   public function hasEarlierRevision(): bool {
+
     $tracking_event_id = $this->getTrackingEventId();
     $message_id = $this->get('message_id')->value;
     if (empty($tracking_event_id) || empty($message_id)) {
       return FALSE;
     }
 
-    $count = $this->entityTypeManager()->getStorage('lettermint_event')
+    $count = $this->entityTypeManager()
+      ->getStorage('lettermint_event')
       ->getQuery()
       ->accessCheck(FALSE)
       ->condition('tracking_event_id', $tracking_event_id)
@@ -162,6 +166,21 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
    */
   public function setProcessed(bool $processed): static {
     $this->set('processed', $processed);
+    return $this;
+  }
+
+  /**
+   * Gets the error that stopped the processing, or NULL.
+   */
+  public function getError(): ?string {
+    return $this->get('error')->value;
+  }
+
+  /**
+   * Sets the error that stopped the processing.
+   */
+  public function setError(?string $error): static {
+    $this->set('error', $error);
     return $this;
   }
 
@@ -247,6 +266,10 @@ class LettermintEvent extends ContentEntityBase implements LettermintEventInterf
     $fields['processed'] = BaseFieldDefinition::create('boolean')
       ->setLabel(new TranslatableMarkup('Processed'))
       ->setDefaultValue(FALSE);
+
+    $fields['error'] = BaseFieldDefinition::create('string_long')
+      ->setLabel(new TranslatableMarkup('Error'))
+      ->setDescription(new TranslatableMarkup('Why processing failed. The queue does not retry a failed event.'));
 
     $fields['created'] = BaseFieldDefinition::create('created')
       ->setLabel(new TranslatableMarkup('Created'));

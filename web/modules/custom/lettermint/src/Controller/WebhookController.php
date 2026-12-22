@@ -26,7 +26,12 @@ use Symfony\Component\HttpFoundation\Response;
  * Lettermint retries only some answers, such as 5xx, and gives up a delivery
  * on any other 4xx. A failed signature check therefore answers 503: after a
  * rotated secret, clock drift or a proxy that drops a header, the deliveries
- * arrive again once the cause is fixed.
+ * arrive again once the cause is fixed. The same goes for the webhook switch:
+ * while it is off, events are answered with 503, so Lettermint retries them
+ * for about 14 hours; after about 72 hours of failures it disables the
+ * webhook and the events of that time are lost. An event type the site
+ * doesn't listen to is answered with 200 and dropped; the health check
+ * reports the mismatch.
  */
 class WebhookController implements ContainerInjectionInterface {
 
@@ -48,9 +53,9 @@ class WebhookController implements ContainerInjectionInterface {
   public function __construct(
     protected LettermintClientFactory $clientFactory,
     protected EventStore $eventStore,
-    protected WebhookConfig $webhookConfig,
-    protected QueueFactory $queueFactory,
     protected LoggerInterface $logger,
+    protected QueueFactory $queueFactory,
+    protected WebhookConfig $webhookConfig,
     protected WebhookStatus $webhookStatus,
   ) {}
 
@@ -61,9 +66,9 @@ class WebhookController implements ContainerInjectionInterface {
     return new static(
       $container->get('lettermint.client_factory'),
       $container->get('lettermint.event_store'),
-      $container->get('lettermint.webhook_config'),
-      $container->get('queue'),
       $container->get('logger.channel.lettermint'),
+      $container->get('queue'),
+      $container->get('lettermint.webhook_config'),
       $container->get('lettermint.webhook_status'),
     );
   }
@@ -84,7 +89,8 @@ class WebhookController implements ContainerInjectionInterface {
 
     $secret = $this->clientFactory->getWebhookSecret();
     if ($secret === NULL) {
-      $this->logger->error('Refused a Lettermint webhook: no webhook secret is configured.');
+      $this->logger
+        ->error('Refused a Lettermint webhook delivery: no webhook secret is configured.');
       return new Response('', 503);
     }
 
@@ -100,17 +106,25 @@ class WebhookController implements ContainerInjectionInterface {
       if (($envelope['test'] ?? NULL) === TRUE) {
         return new Response('', 200);
       }
+      if (!$this->webhookConfig->isEnabled()) {
+        return new Response('', 503);
+      }
       if (!$this->webhookConfig->accepts($payload->event)) {
         return new Response('', 200);
       }
-      $event = $this->eventStore->storeOnce($envelope);
-      if ($event !== NULL) {
-        $this->queueFactory->get(static::QUEUE)->createItem(['event' => (int) $event->id()]);
+      $stored_event = $this->eventStore->storeOnce($envelope);
+      if ($stored_event !== NULL) {
+        $this->queueFactory
+          ->get(static::QUEUE)
+          ->createItem(['event' => (int) $stored_event->id()]);
       }
     }
     catch (WebhookVerificationException $e) {
       // The reason only; the body and headers may hold personal data.
-      $this->logger->warning('Rejected a Lettermint webhook: @reason.', ['@reason' => $e->reason]);
+      $this->logger
+        ->warning('Rejected a Lettermint webhook delivery: @reason.', [
+          '@reason' => $e->reason,
+        ]);
       return new Response('', 503);
     }
     catch (\Throwable $e) {

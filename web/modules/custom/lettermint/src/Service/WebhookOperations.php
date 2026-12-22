@@ -7,6 +7,7 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\lettermint\Entity\LettermintEventInterface;
 use Lettermint\Exceptions\LettermintException;
+use Lettermint\Exceptions\RateLimitException;
 use Lettermint\Lettermint;
 
 /**
@@ -18,6 +19,23 @@ class WebhookOperations {
    * The result of a delivery that was retried.
    */
   const string RETRIED = 'retried';
+
+  /**
+   * The seconds between two retries.
+   *
+   * Lettermint allows 10 retries per minute and IP.
+   */
+  const int RETRY_INTERVAL = 6;
+
+  /**
+   * The seconds to wait after a rate limit answer without Retry-After.
+   */
+  const int RATE_LIMIT_WAIT = 60;
+
+  /**
+   * The most seconds to wait after a rate limit answer, whatever it says.
+   */
+  const int RATE_LIMIT_MAX_WAIT = 120;
 
   /**
    * The address an exported event gets instead of the real one.
@@ -39,6 +57,9 @@ class WebhookOperations {
   /**
    * Creates the webhook that posts the events of the project to this site.
    *
+   * The webhook is created enabled; the site's own switch pauses receiving
+   * (see WebhookConfig::isEnabled()).
+   *
    * @return array{id: string, secret: string}
    *   The ID and the signing secret of the webhook. Lettermint returns the
    *   secret only once.
@@ -58,9 +79,9 @@ class WebhookOperations {
       'scope' => 'project',
       'project_ids' => [$project_id],
       'events' => $this->webhookConfig->getEvents(),
-      'enabled' => $this->webhookConfig->isEnabled(),
+      'enabled' => TRUE,
       'include_machine_events' => FALSE,
-      'delivery_mode_filter' => 'live',
+      'delivery_mode_filter' => $this->webhookConfig->getDeliveryMode(),
     ];
     $webhook = $client->webhooks->create($body)->data;
 
@@ -69,6 +90,9 @@ class WebhookOperations {
 
   /**
    * Retries webhook deliveries.
+   *
+   * The retries are paced to stay within Lettermint's limit of 10 per minute.
+   * A delivery Lettermint refuses, e.g. with a 429, gets the error message.
    *
    * @param string[] $delivery_ids
    *   The IDs of the deliveries.
@@ -85,9 +109,12 @@ class WebhookOperations {
     $webhook_id = $this->webhookId();
 
     $results = [];
-    foreach ($delivery_ids as $delivery_id) {
+    foreach (array_values($delivery_ids) as $index => $delivery_id) {
+      if ($index > 0) {
+        $this->wait(static::RETRY_INTERVAL);
+      }
       try {
-        $client->webhooks->deliveries->retry($webhook_id, $delivery_id);
+        $this->retryDelivery($client, $webhook_id, $delivery_id);
         $results[$delivery_id] = static::RETRIED;
       }
       catch (LettermintException $e) {
@@ -208,7 +235,7 @@ class WebhookOperations {
 
     $payload = $stored_event->getPayload();
     if (empty($payload)) {
-      throw new \RuntimeException("The payload of event $id was removed by the 30-day cleanup.");
+      throw new \RuntimeException("The payload of event $id was removed by the privacy cleanup.");
     }
     unset($payload['data']['user_agent'], $payload['data']['ip']);
 
@@ -223,6 +250,39 @@ class WebhookOperations {
     return Json::encode($payload);
   }
 
+  /* Retries. */
+
+  /**
+   * Retries one delivery, once more after Lettermint's rate limit.
+   *
+   * The wait after a 429 is at least 1 and at most RATE_LIMIT_MAX_WAIT
+   * seconds.
+   *
+   * @throws \Lettermint\Exceptions\LettermintException
+   *   When the retry fails, or is limited a second time.
+   */
+  protected function retryDelivery(Lettermint $client, string $webhook_id, string $delivery_id): void {
+    try {
+      $client->webhooks->deliveries->retry($webhook_id, $delivery_id);
+    }
+    catch (RateLimitException $e) {
+      // Another run used up the limit: wait as Lettermint says, within
+      // bounds, then once more.
+      $seconds = $e->retryAfter ?? static::RATE_LIMIT_WAIT;
+      $this->wait(min(max($seconds, 1), static::RATE_LIMIT_MAX_WAIT));
+      $client->webhooks->deliveries->retry($webhook_id, $delivery_id);
+    }
+  }
+
+  /**
+   * Waits before the next API call.
+   */
+  protected function wait(int $seconds): void {
+    sleep($seconds);
+  }
+
+  /* Settings. */
+
   /**
    * Gets the sync client.
    *
@@ -235,13 +295,6 @@ class WebhookOperations {
   }
 
   /**
-   * Builds the exception for a missing setting, naming only its key.
-   */
-  protected function missingSetting(string $key): \RuntimeException {
-    return new \RuntimeException("The setting \$settings['lettermint']['$key'] is missing.");
-  }
-
-  /**
    * Gets the webhook ID.
    *
    * @throws \RuntimeException
@@ -250,6 +303,13 @@ class WebhookOperations {
   protected function webhookId(): string {
     return $this->clientFactory->getWebhookId()
       ?? throw $this->missingSetting('webhook_id');
+  }
+
+  /**
+   * Builds the exception for a missing setting, naming only its key.
+   */
+  protected function missingSetting(string $key): \RuntimeException {
+    return new \RuntimeException("The setting \$settings['lettermint']['$key'] is missing.");
   }
 
 }

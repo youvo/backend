@@ -1,6 +1,6 @@
 name: youvo Lettermint
 type: module
-description: Connects the youvo correspondence and logbook with Lettermint.
+description: Connects youvo's correspondence, newsletter, campaigns and manager rules with Lettermint.
 package: youvo
 core_version_requirement: ^11
 dependencies:

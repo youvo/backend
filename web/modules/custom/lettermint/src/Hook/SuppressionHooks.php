@@ -61,7 +61,7 @@ class SuppressionHooks {
     }
     catch (\Throwable $e) {
       $this->logger->error('The suppression sync failed: @class: @message', [
-        '@class' => get_class($e),
+        '@class' => $e::class,
         '@message' => $e->getMessage(),
       ]);
       return;

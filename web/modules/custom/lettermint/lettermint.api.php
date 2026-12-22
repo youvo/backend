@@ -71,6 +71,25 @@ function hook_lettermint_required_webhook_events(): array {
 }
 
 /**
+ * Adds problems to the hourly webhook health check.
+ *
+ * Runs after the core checks, also when the Lettermint API failed. Each
+ * problem is a sentence that starts with a fixed prefix and stays the same
+ * while the situation is unchanged: the check dispatches a
+ * WebhookHealthEvent only when the problems differ from the check before.
+ *
+ * @param string[] $problems
+ *   The problems found so far.
+ * @param int $now
+ *   The time of the check.
+ */
+function hook_lettermint_health_problems_alter(array &$problems, int $now): void {
+  if (\Drupal::queue('mymodule_export')->numberOfItems() > 1000) {
+    $problems[] = 'Export stalled: more than 1000 items wait for export.';
+  }
+}
+
+/**
  * @} End of "addtogroup hooks".
  */
 
@@ -81,7 +100,9 @@ function hook_lettermint_required_webhook_events(): array {
  *   check found problems that differ from those of the check before,
  *   including when they were resolved. getProblems() returns sentences that
  *   start with a fixed prefix ("Webhook disabled", "Webhook events differ:",
- *   "No webhook call since:", "Failed deliveries:", "Stuck events:",
- *   "Broadcast stalled:", "Lettermint API error:"), and getFailedDeliveries()
+ *   "Webhook URL differs:", "Webhook scope differs:", "Webhook delivery mode
+ *   differs:", "No webhook call since:", "Failed deliveries:", "Stuck
+ *   events:", "Lettermint API error:", and those other modules add, such as
+ *   lettermint_broadcast's "Broadcast stalled:"), and getFailedDeliveries()
  *   the failed deliveries since the check before.
  */

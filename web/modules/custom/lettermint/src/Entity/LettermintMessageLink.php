@@ -8,6 +8,7 @@ use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\lettermint\LettermintMessageAccessControlHandler;
+use Drupal\views\EntityViewsData;
 
 /**
  * Defines the Lettermint message link entity.
@@ -26,6 +27,7 @@ use Drupal\lettermint\LettermintMessageAccessControlHandler;
     'uuid' => 'uuid',
   ],
   handlers: [
+    'views_data' => EntityViewsData::class,
     'access' => LettermintMessageAccessControlHandler::class,
   ],
   base_table: 'lettermint_message_link',
