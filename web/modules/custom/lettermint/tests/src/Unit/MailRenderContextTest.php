@@ -5,6 +5,7 @@ namespace Drupal\Tests\lettermint\Unit;
 use Drupal\Core\Language\Language;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Routing\RequestContext;
+use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\TranslationManager;
 use Drupal\Core\Theme\ActiveTheme;
 use Drupal\Core\Theme\ThemeInitializationInterface;
@@ -14,6 +15,7 @@ use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 
@@ -103,6 +105,7 @@ class MailRenderContextTest extends UnitTestCase {
    */
   public function testBaseUrl(): void {
 
+    new Settings(['trusted_host_patterns' => ['.*']]);
     $previous = Request::create('http://default/');
     $request_stack = new RequestStack();
     $request_stack->push($previous);
@@ -154,6 +157,27 @@ class MailRenderContextTest extends UnitTestCase {
     // Without a base URL the callback runs as it is, with one warning.
     $this->assertSame('default', $render_context->withBaseUrl(NULL, static fn () => $request_context->getHost()));
     $this->assertSame('default', $render_context->withBaseUrl('ftp://example.test', static fn () => $request_context->getHost()));
+
+    // Without trusted_host_patterns, a request's host may be forged.
+    $request_stack->push(Request::create('https://example.test/'));
+    $this->assertSame('https://example.test', $render_context->currentBaseUrl());
+    new Settings([]);
+    $this->assertNull($render_context->currentBaseUrl());
+
+    // A base URL outside the trusted hosts fails, and leaves nothing behind.
+    $request_stack->pop();
+    Request::setTrustedHosts(['^default$']);
+    try {
+      $render_context->withBaseUrl('https://untrusted.test', static fn () => NULL);
+      $this->fail('An untrusted host renders.');
+    }
+    catch (SuspiciousOperationException) {
+      $this->assertSame($previous, $request_stack->getCurrentRequest());
+      $this->assertSame('default', $request_context->getHost());
+    }
+    finally {
+      Request::setTrustedHosts([]);
+    }
   }
 
 }

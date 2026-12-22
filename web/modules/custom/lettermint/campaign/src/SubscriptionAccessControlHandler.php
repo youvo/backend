@@ -68,8 +68,9 @@ class SubscriptionAccessControlHandler extends EntityAccessControlHandler {
       return AccessResult::allowed();
     }
 
-    // Only the subscription manager writes the consent fields, with access
-    // checks off. Nobody else does, staff included.
+    // Only the subscription manager writes the consent fields and the base
+    // URL of the confirmation links, with access checks off. Nobody else
+    // does, staff included.
     $field_name = $field_definition->getName();
     $consent_fields = [
       'subscribed_at',
@@ -79,6 +80,7 @@ class SubscriptionAccessControlHandler extends EntityAccessControlHandler {
       'consent_version',
       'source',
       'revision_created',
+      'base_url',
     ];
     if (in_array($field_name, $consent_fields, TRUE)) {
       return AccessResult::forbidden();

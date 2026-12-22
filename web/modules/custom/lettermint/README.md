@@ -144,7 +144,8 @@ hourly health check, the nightly suppression sync and the cleanup of
 personal data after 30 days, so cron must run regularly. The campaign
 mails and the confirmation reminders are built during cron; their links
 use the site URL a campaign was saved with and the one a subscriber
-subscribed on, so cron needs no `--uri` for them. A site with several
+subscribed on, so cron needs no `--uri` for them. Those are stored only
+when `trusted_host_patterns` is set in settings.php. A site with several
 domains offers them in the campaign form through
 `hook_lettermint_campaign_base_urls_alter()`.
 

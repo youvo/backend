@@ -117,7 +117,9 @@ function hook_lettermint_campaign_promotion_info_alter(array &$definitions): voi
  * The campaign form offers them as a choice when there are several, for
  * example one per domain of the Domain module. The mail's links then use the
  * chosen one, also when cron sends the mail. A URL the campaign already has
- * stays offered; one that is not an absolute http(s) URL is left out.
+ * stays offered; one that is not an absolute http(s) URL is left out. Its
+ * host must match the site's trusted_host_patterns, or rendering the mail
+ * fails.
  *
  * @param array<string, string> $base_urls
  *   The labels, keyed by the scheme, host, port and base path without a

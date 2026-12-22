@@ -7,6 +7,7 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Routing\RequestContext;
+use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\TranslationInterface;
 use Drupal\Core\StringTranslation\TranslationManager;
 use Drupal\Core\Theme\ActiveTheme;
@@ -103,29 +104,36 @@ class MailRenderContext {
     if ($previous?->hasSession()) {
       $request->setSession($previous->getSession());
     }
+    $context = clone $this->requestContext;
     $this->requestStack->push($request);
-    $this->requestContext->fromRequest($request);
     try {
+      // Reading the host throws for one outside trusted_host_patterns.
+      $this->requestContext->fromRequest($request);
       return $callback();
     }
     finally {
       $this->requestStack->pop();
-      if ($previous !== NULL) {
-        $this->requestContext->fromRequest($previous);
-      }
+      $this->restoreRequestContext($context);
     }
   }
 
   /**
    * Gets the base URL of the current request, if it is one of the site.
    *
+   * Only a site with trusted_host_patterns has one: core then refuses a
+   * request with another Host header before it gets here, so a forged host
+   * can't be stored for later mails.
+   *
    * @return string|null
-   *   The scheme, host, port and base path, or NULL without a request or
-   *   with Drush's fallback host "default".
+   *   The scheme, host, port and base path, or NULL without a request,
+   *   with Drush's fallback host "default" or without trusted_host_patterns.
    */
   public function currentBaseUrl(): ?string {
     $request = $this->requestStack->getCurrentRequest();
-    if ($request === NULL || $request->getHost() === static::FALLBACK_HOST) {
+    if ($request === NULL || Settings::get('trusted_host_patterns', []) === []) {
+      return NULL;
+    }
+    if ($request->getHost() === static::FALLBACK_HOST) {
       return NULL;
     }
     return static::baseUrlOf($request);
@@ -206,6 +214,22 @@ class MailRenderContext {
   }
 
   /* Base URL. */
+
+  /**
+   * Sets the request context back to the values of a copy.
+   */
+  protected function restoreRequestContext(RequestContext $context): void {
+    $this->requestContext->setBaseUrl($context->getBaseUrl());
+    $this->requestContext->setPathInfo($context->getPathInfo());
+    $this->requestContext->setMethod($context->getMethod());
+    $this->requestContext->setHost($context->getHost());
+    $this->requestContext->setScheme($context->getScheme());
+    $this->requestContext->setHttpPort($context->getHttpPort());
+    $this->requestContext->setHttpsPort($context->getHttpsPort());
+    $this->requestContext->setQueryString($context->getQueryString());
+    $this->requestContext->setParameters($context->getParameters());
+    $this->requestContext->setCompleteBaseUrl($context->getCompleteBaseUrl());
+  }
 
   /**
    * Gets the scheme, host, port and base path of a request.
