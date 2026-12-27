@@ -26,6 +26,7 @@ module:
   diff: 0
   dynamic_page_cache: 0
   entity: 0
+  faq: 0
   feedback: 0
   field: 0
   field_ui: 0

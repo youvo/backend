@@ -11,6 +11,7 @@ dependencies:
     - content_translation
     - contextual
     - dashboard
+    - faq
     - logbook
     - navigation
     - system
@@ -27,6 +28,7 @@ permissions:
   - 'access navigation'
   - 'access site'
   - 'access taxonomy overview'
+  - 'administer faq'
   - 'create content translations'
   - 'create terms in tags'
   - 'delete terms in tags'

@@ -1,0 +1,5 @@
+faq.dashboard.faq:
+  title: FAQs
+  route_name: entity.faq.collection
+  menu_name: dashboard-configuration
+  weight: 4

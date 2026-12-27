@@ -1,0 +1,9 @@
+name: FAQ
+type: module
+description: Frequently asked questions for creatives and organizations.
+package: youvo
+
+core_version_requirement: ^11.1
+
+dependencies:
+  - drupal:options
