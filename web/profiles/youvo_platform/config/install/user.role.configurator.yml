@@ -1,9 +1,12 @@
 langcode: en
 status: true
-dependencies: {  }
+dependencies:
+  module:
+    - faq
 id: configurator
 label: 'Configurator'
 weight: 1
 is_admin: false
 permissions:
   - 'access content'
+  - 'administer faq'
